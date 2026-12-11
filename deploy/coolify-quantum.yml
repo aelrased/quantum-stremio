@@ -31,6 +31,15 @@ services:
       traefik.http.routers.quantum-http.rule: "Host(`qntm.okaycha.mp`)"
       traefik.http.routers.quantum-http.entrypoints: http
       traefik.http.routers.quantum-http.middlewares: quantum-redirect
+      traefik.http.routers.quantum-sh.rule: "Host(`qntm.sh`)"
+      traefik.http.routers.quantum-sh.entrypoints: https
+      traefik.http.routers.quantum-sh.tls: "true"
+      traefik.http.routers.quantum-sh.tls.certresolver: letsencrypt
+      traefik.http.routers.quantum-sh.service: quantum
+      traefik.http.routers.quantum-sh.middlewares: quantum-secure,quantum-compress
+      traefik.http.routers.quantum-sh-http.rule: "Host(`qntm.sh`)"
+      traefik.http.routers.quantum-sh-http.entrypoints: http
+      traefik.http.routers.quantum-sh-http.middlewares: quantum-redirect
       traefik.http.middlewares.quantum-redirect.redirectscheme.scheme: https
       traefik.http.middlewares.quantum-redirect.redirectscheme.permanent: "true"
       traefik.http.middlewares.quantum-secure.headers.stsSeconds: "31536000"
