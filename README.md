@@ -121,8 +121,8 @@ Mount a volume at `/data` and set `SECRET_FILE=/data/quantum-secret` if you want
 
 Production runs on `ultra` inside the existing Coolify `coolify` Docker network. `coolify-proxy` (Traefik v3.7) terminates TLS with its `letsencrypt` HTTP-01 resolver; the app publishes **no host port**, so only Traefik can reach it.
 
-- URL: `https://qntm.okaycha.mp`
-- DNS: the `*.okaycha.mp` wildcard already points at the host (`45.136.213.58`), DNS-only, so Traefik issues a real Let's Encrypt certificate.
+- URL: `https://qntm.sh` (primary); `https://qntm.okaycha.mp` stays as an alias. Both hit the same container.
+- DNS: `qntm.sh` is a Cloudflare zone with `A @ → 45.136.213.58`, DNS-only, so Traefik issues a real Let's Encrypt certificate. The `*.okaycha.mp` wildcard already points at the host.
 - Source: `/opt/quantum`, data: `/opt/quantum/data` (`quantum-secret`, mode `0600`).
 - Container: `quantum`, non-root `node` user, healthcheck, `restart: unless-stopped`.
 
@@ -138,8 +138,8 @@ Traefik labels in [`deploy/coolify-quantum.yml`](deploy/coolify-quantum.yml) add
 Verify from outside the host:
 
 ```bash
-curl -sS https://qntm.okaycha.mp/health
-curl -sS https://qntm.okaycha.mp/manifest.json | head -c 200
+curl -sS https://qntm.sh/health
+curl -sS https://qntm.sh/manifest.json | head -c 200
 ```
 
 ## How it works
