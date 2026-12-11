@@ -5,7 +5,7 @@ import { USER_AGENT, VERSION } from "./version.js";
 
 const logger = createLogger({ module: "quantum" });
 const envConfig = configFromEnv();
-const port = Number(process.env.PORT ?? 7000);
+const port = Number(process.env.PORT ?? 7010);
 const host = process.env.HOST ?? "0.0.0.0";
 
 const app = buildServer({ logger, envConfig });

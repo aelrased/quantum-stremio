@@ -4,11 +4,11 @@ services:
     container_name: quantum
     restart: unless-stopped
     ports:
-      - "7000:7000"
+      - "7010:7010"
     env_file:
       - .env
     environment:
-      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:7000}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:7010}
       - SECRET_FILE=/data/quantum-secret
     volumes:
       - quantum-data:/data

@@ -12,10 +12,10 @@
 
 ```bash
 npm install
-npm run dev          # http://localhost:7000
+npm run dev          # http://localhost:7010
 ```
 
-Open <http://localhost:7000/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7000/manifest.json> works with no configuration and falls back to P2P torrents.
+Open <http://localhost:7010/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7010/manifest.json> works with no configuration and falls back to P2P torrents.
 
 Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-dlp`) to enable direct adult-site search.
 
@@ -24,7 +24,7 @@ Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-d
 Everything is stored in the addon URL, so the server keeps no per-user state. The manifest path is a base64url-encoded JSON config:
 
 ```
-http://localhost:7000/<encoded-config>/manifest.json
+http://localhost:7010/<encoded-config>/manifest.json
 ```
 
 Server-side defaults can be set with environment variables. A user config fills in anything it leaves blank unless `useServerKeys` is `false`.
@@ -35,7 +35,7 @@ Server-side defaults can be set with environment variables. A user config fills 
 
 | Variable | Purpose |
 | --- | --- |
-| `PORT` / `HOST` | Listen address (default `0.0.0.0:7000`) |
+| `PORT` / `HOST` | Listen address (default `0.0.0.0:7010`) |
 | `PUBLIC_URL` | Public URL used in generated links (behind a proxy) |
 | `RD_KEY` | Real-Debrid API token |
 | `TB_KEY` | TorBox API key |
@@ -80,11 +80,33 @@ The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are presen
 | `/configure` | Web configuration |
 | `/health` | Readiness/config summary |
 
+## Access it from any device
+
+The addon is a live Node server, so GitHub Pages alone cannot host it (Pages only serves static files). The easiest way to get a public HTTPS URL for both the configurator and Stremio is **Tailscale Funnel**:
+
+```bash
+# with the server running on port 7010
+tailscale funnel --bg --https=10000 http://127.0.0.1:7010
+```
+
+Then open `https://<machine>.<tailnet>.ts.net:10000/configure` on your phone, tablet or TV. Funnel stays configured across restarts; keep the Tailscale client and the addon running.
+
+On macOS, port `7000` is taken by AirPlay, which is why Quantum defaults to `7010`.
+
+To keep the server alive at login, copy the LaunchAgent example and load it:
+
+```bash
+cp deploy/com.quantum.stremio.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.quantum.stremio.plist
+```
+
+Edit the paths, port and `PUBLIC_URL` in the plist first.
+
 ## Docker
 
 ```bash
 docker build -t quantum .
-docker run --rm -p 7000:7000 --env-file .env quantum
+docker run --rm -p 7010:7010 --env-file .env quantum
 ```
 
 Or with Compose:
