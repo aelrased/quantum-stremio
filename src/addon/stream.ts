@@ -1,0 +1,226 @@
+import { resolvePlayback } from "../core/config.js";
+import type { AddonMeta, AddonStream, Candidate, Config, Logger, MediaType, SearchQuery } from "../core/types.js";
+import type { HttpClient } from "../core/http.js";
+import { seal } from "../core/tokens.js";
+import { parseReleaseName } from "../core/title.js";
+import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
+import { fetchCinemetaMeta } from "../meta/cinemeta.js";
+import { runSearch } from "../pipeline/search.js";
+import { buildAdultProviders } from "../sources/index.js";
+import { providerBadge } from "../debrid/types.js";
+import { createDebridProviders } from "../debrid/index.js";
+import type { AdultScene } from "../sources/types.js";
+import { parseStremioId, unpackReleaseMeta } from "./ids.js";
+import { unpackWebScene } from "../sources/adult/tpdb.js";
+
+export interface StreamDeps {
+  http: HttpClient;
+  logger: Logger;
+  baseUrl: string;
+  clientIp?: string;
+  signal?: AbortSignal;
+}
+
+export interface PlayToken {
+  c: Config;
+  k: Candidate;
+  q: SearchQuery;
+  /** s = stream, d = download */
+  m: "s" | "d";
+}
+
+async function findScene(
+  config: Config,
+  id: string,
+  deps: StreamDeps,
+): Promise<AdultScene | undefined> {
+  const ctx = {
+    config,
+    http: deps.http,
+    logger: deps.logger,
+    baseUrl: deps.baseUrl,
+    ...(deps.signal ? { signal: deps.signal } : {}),
+  };
+  for (const provider of buildAdultProviders(config)) {
+    if (!provider.find) continue;
+    try {
+      const scene = await provider.find(id, ctx);
+      if (scene) return scene;
+    } catch (error) {
+      deps.logger.debug({ err: String(error), id }, "adult scene lookup failed");
+    }
+  }
+  return undefined;
+}
+
+function metaYear(meta: AddonMeta | undefined): number | undefined {
+  const match = meta?.year?.match(/\b(19\d{2}|20\d{2})\b/);
+  return match?.[1] ? Number(match[1]) : undefined;
+}
+
+function p2pSupported(candidate: Candidate, config: Config): boolean {
+  if (candidate.protocol !== "torrent") return false;
+  return !Object.values(config.debrid).some(Boolean);
+}
+
+function streamEntry(
+  config: Config,
+  query: SearchQuery,
+  candidate: Candidate,
+  deps: StreamDeps,
+  mode: "s" | "d",
+): AddonStream {
+  const playback = resolvePlayback(config);
+  const token = seal({ c: config, k: candidate, q: query, m: mode } satisfies PlayToken);
+  const url = `${deps.baseUrl}/${mode === "s" ? "p" : "d"}/${token}`;
+  const quality = candidate.parsed.quality ?? candidate.parsed.source ?? "";
+  const details: string[] = [];
+  if (quality) details.push(quality);
+  if (candidate.size) details.push(formatBytes(candidate.size));
+  if (candidate.seeders !== undefined) details.push(`${candidate.seeders} seeders`);
+  if (candidate.cachedBy?.length) {
+    details.push(`💾 ${candidate.cachedBy.map(providerBadge).join("+")}`);
+  }
+  if (candidate.parsed.adult || candidate.adult) details.push("Adult");
+  if (candidate.sourceLabel) details.push(candidate.sourceLabel);
+  return {
+    name: mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇",
+    title: details.join(" · "),
+    url,
+    behaviorHints: {
+      bingeGroup: `quantum-${candidate.protocol}`,
+      ...(playback.downloads ? { notWebReady: candidate.protocol === "web" ? false : undefined } : {}),
+    },
+  };
+}
+
+function p2pEntry(candidate: Candidate, query: SearchQuery): AddonStream | undefined {
+  if (!candidate.infoHash) return undefined;
+  const magnet = candidate.magnet ?? buildMagnet(candidate.infoHash, candidate.title);
+  const trackers = trackersFromMagnet(magnet).map((tracker) =>
+    tracker.startsWith("tracker:") ? tracker : `tracker:${tracker}`,
+  );
+  const details = [
+    candidate.parsed.quality ?? candidate.parsed.source,
+    candidate.size ? formatBytes(candidate.size) : undefined,
+    candidate.seeders !== undefined ? `${candidate.seeders} seeders` : undefined,
+    "P2P",
+  ].filter(Boolean);
+  return {
+    name: `Quantum P2P${candidate.parsed.quality ? ` ${candidate.parsed.quality}` : ""}`,
+    title: details.join(" · ") || candidate.title,
+    infoHash: candidate.infoHash,
+    fileIdx: candidate.fileIdx ?? 0,
+    ...(trackers.length ? { sources: trackers } : {}),
+    behaviorHints: {
+      filename: candidate.title,
+      bingeGroup: `quantum-p2p-${query.title}`,
+    },
+  };
+}
+
+export async function handleStream(
+  config: Config,
+  type: MediaType,
+  id: string,
+  deps: StreamDeps,
+): Promise<{ streams: AddonStream[] }> {
+  const { baseId, season, episode } = parseStremioId(id);
+  let query: SearchQuery | undefined;
+  let fixed: Candidate | undefined;
+
+  if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:")) {
+    const scene = await findScene(config, id, deps);
+    if (!scene) return { streams: [] };
+    query = {
+      type: "movie",
+      title: scene.title,
+      adult: true,
+      ...(scene.performers.length ? { performers: scene.performers } : {}),
+      ...(scene.site ? { site: scene.site } : {}),
+      ...(scene.tags.length ? { extraTerms: scene.tags.slice(0, 4) } : {}),
+      ...(scene.year ? { year: scene.year } : {}),
+    };
+  } else if (id.startsWith("quantum:w:")) {
+    const scene = unpackWebScene(id);
+    if (!scene) return { streams: [] };
+    query = { type: "movie", title: scene.title, adult: true };
+    fixed = {
+      key: `web:${scene.url}`,
+      title: scene.title,
+      parsed: { ...parseReleaseName(scene.title), adult: true },
+      protocol: "web",
+      sourceId: "web",
+      sourceLabel: scene.extractor ?? "Stream",
+      webUrl: scene.url,
+      adult: true,
+      ...(scene.poster ? { poster: scene.poster } : {}),
+      ...(scene.extractor ? { webExtractor: scene.extractor } : {}),
+      metadataId: id,
+    };
+  } else if (id.startsWith("quantum:r:")) {
+    fixed = unpackReleaseMeta(id);
+    if (!fixed) return { streams: [] };
+    query = {
+      type: "movie",
+      title: fixed.parsed.cleanTitle || fixed.title,
+      ...(fixed.parsed.adult || fixed.adult ? { adult: true } : {}),
+      ...(fixed.parsed.year ? { year: fixed.parsed.year } : {}),
+    };
+  } else {
+    const meta = await fetchCinemetaMeta(deps.http, type, baseId, deps.signal);
+    const title = meta?.name ?? baseId;
+    const year = metaYear(meta);
+    query = {
+      type,
+      title,
+      ...(year ? { year } : {}),
+      ...(season !== undefined ? { season } : {}),
+      ...(episode !== undefined ? { episode } : {}),
+      ...(baseId.startsWith("tt") ? { imdbId: baseId } : {}),
+    };
+  }
+
+  if (!query) return { streams: [] };
+
+  const candidates = await runSearch(config, query, {
+    http: deps.http,
+    logger: deps.logger,
+    baseUrl: deps.baseUrl,
+    ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
+    ...(deps.signal ? { signal: deps.signal } : {}),
+  });
+
+  if (fixed && !candidates.some((candidate) => candidate.key === fixed.key)) {
+    candidates.unshift(fixed);
+  }
+
+  const playback = resolvePlayback(config);
+  const providers = createDebridProviders(config);
+  const usenet = providers.some((provider) => provider.supportsUsenet);
+  const streams: AddonStream[] = [];
+  for (const candidate of candidates) {
+    if (candidate.protocol === "nzb" && !usenet) continue;
+    if (candidate.protocol === "web") {
+      streams.push(streamEntry(config, query, candidate, deps, "s"));
+      if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+      continue;
+    }
+    if (p2pSupported(candidate, config)) {
+      const p2p = p2pEntry(candidate, query);
+      if (p2p) streams.push(p2p);
+      continue;
+    }
+    streams.push(streamEntry(config, query, candidate, deps, "s"));
+    if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+  }
+
+  deps.logger.debug(
+    { id, type, query: query.title, candidates: candidates.length, streams: streams.length },
+    "streams built",
+  );
+
+  return { streams };
+}
+
+export { parseReleaseName };

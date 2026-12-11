@@ -1,0 +1,187 @@
+import { createCache, cacheKey } from "../core/cache.js";
+import { pace } from "../core/pacer.js";
+import { extractHashFromMagnet, pickVideoFile, sleep } from "../core/util.js";
+import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
+import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
+
+const BASE = "https://debrid-link.com/api/v2";
+
+const linkCache = createCache<ResolvedLink>({ max: 1200, ttlMs: 5 * 60 * 60_000 });
+const listCache = createCache<DlTorrent[]>({ max: 20, ttlMs: 30_000 });
+const materialCache = createCache<{ id: string }>({ max: 800, ttlMs: 24 * 60 * 60_000 });
+
+interface DlEnvelope<T> {
+  success?: boolean;
+  error?: string;
+  error_description?: string;
+  value?: T;
+}
+
+interface DlFile {
+  id?: string | number;
+  name?: string;
+  size?: number;
+  downloadUrl?: string;
+  downloadPercent?: number;
+}
+
+interface DlTorrent {
+  id?: string;
+  hashString?: string;
+  name?: string;
+  status?: number;
+  downloadPercent?: number;
+  isZip?: boolean;
+  files?: DlFile[];
+}
+
+function headers(key: string): Record<string, string> {
+  return { authorization: `Bearer ${key}`, accept: "application/json" };
+}
+
+async function request<T>(
+  ctx: DebridContext,
+  path: string,
+  init: { method?: string; json?: unknown; timeoutMs?: number } = {},
+): Promise<T> {
+  await pace(`dl:${ctx.key}`, 180);
+  const envelope = await ctx.http.json<DlEnvelope<T>>(`${BASE}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      ...headers(ctx.key),
+      ...(init.json !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+    timeoutMs: init.timeoutMs ?? 22_000,
+    signal: ctx.signal,
+  });
+  if (envelope.success === false) {
+    throw new Error(`Debrid-Link: ${envelope.error_description ?? envelope.error ?? "request failed"}`);
+  }
+  return envelope.value as T;
+}
+
+async function listTorrents(ctx: DebridContext, id?: string): Promise<DlTorrent[]> {
+  const cacheId = cacheKey(["dl-list", ctx.key, id]);
+  return listCache.getOrSet(cacheId, id ? 1_500 : 30_000, async () => {
+    const path = id ? `/seedbox/list?ids=${encodeURIComponent(id)}` : "/seedbox/list?perPage=100";
+    const value = await request<DlTorrent | DlTorrent[]>(ctx, path, { timeoutMs: 18_000 });
+    return Array.isArray(value) ? value : value ? [value] : [];
+  });
+}
+
+function isReady(torrent: DlTorrent): boolean {
+  return torrent.status === 100 || torrent.downloadPercent === 100;
+}
+
+async function waitReady(ctx: DebridContext, id: string, deadline: number): Promise<DlTorrent> {
+  let last = "";
+  while (Date.now() < deadline) {
+    if (ctx.signal?.aborted) throw new Error("Debrid-Link resolve aborted");
+    const torrent = (await listTorrents(ctx, id))[0];
+    if (torrent) {
+      last = `status ${torrent.status ?? "?"} / ${torrent.downloadPercent ?? "?"}%`;
+      if (isReady(torrent)) return torrent;
+    }
+    await sleep(900, ctx.signal);
+  }
+  throw new Error(`Debrid-Link timed out (last: ${last || "unknown"})`);
+}
+
+async function addTorrent(ctx: DebridContext, magnet: string): Promise<string | undefined> {
+  const value = await request<DlTorrent>(ctx, "/seedbox/add", {
+    method: "POST",
+    json: { url: magnet },
+    timeoutMs: 30_000,
+  });
+  return value?.id;
+}
+
+export const debridLinkProvider: DebridProvider = {
+  id: "debridlink",
+  label: "Debrid-Link",
+  supportsTorrent: true,
+  supportsUsenet: false,
+  supportsCacheCheck: true,
+  async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
+    const out = new Map<string, CachedResult>();
+    if (!hashes.length) return out;
+    for (let i = 0; i < hashes.length; i += 20) {
+      const batch = hashes.slice(i, i + 20);
+      try {
+        const value = await request<Record<string, unknown>>(
+          ctx,
+          `/seedbox/cached/${encodeURIComponent(batch.join(","))}`,
+          { timeoutMs: 9_000 },
+        );
+        for (const hash of batch) {
+          const entry = value?.[hash];
+          const cached =
+            typeof entry === "boolean"
+              ? entry
+              : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+          out.set(hash, { cached });
+        }
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "Debrid-Link cache check failed");
+      }
+    }
+    return out;
+  },
+  async resolve(
+    candidate: Candidate,
+    query: SearchQuery,
+    ctx: DebridContext,
+    opts: DebridResolveOptions,
+  ): Promise<ResolvedLink> {
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) throw new Error("Debrid-Link needs an info hash or magnet");
+    const cacheId = cacheKey(["dl-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
+    const cached = linkCache.get(cacheId);
+    if (cached) return cached;
+
+    const deadline = Date.now() + Math.max(10_000, opts.timeoutMs);
+    let id = materialCache.get(cacheKey(["dl-mat", ctx.key, hash]))?.id;
+    if (!id) {
+      const existing = (await listTorrents(ctx).catch(() => [])).find(
+        (torrent) => torrent.hashString?.toLowerCase() === hash,
+      );
+      id = existing?.id;
+      if (id) materialCache.set(cacheKey(["dl-mat", ctx.key, hash]), { id });
+    }
+    if (!id) {
+      id = await addTorrent(ctx, magnet);
+      if (!id) throw new Error("Debrid-Link did not return a torrent id");
+      materialCache.set(cacheKey(["dl-mat", ctx.key, hash]), { id });
+      listCache.delete(cacheKey(["dl-list", ctx.key]));
+    }
+    const torrent = await waitReady(ctx, id, deadline);
+    const files = (torrent.files ?? []).map((file) => ({
+      ...(file.id !== undefined ? { id: file.id } : {}),
+      name: file.name ?? "",
+      ...(file.size ? { size: file.size } : {}),
+      ...(file.downloadUrl ? { url: file.downloadUrl } : {}),
+      ...(file.downloadPercent !== undefined ? { percent: file.downloadPercent } : {}),
+    }));
+    const picked = pickVideoFile(files, query);
+    const chosen = picked ? files[picked.index] : files.find((file) => file.url);
+    if (!chosen?.url) throw new Error("Debrid-Link returned no downloadable file");
+    const resolved: ResolvedLink = {
+      url: chosen.url,
+      ...(chosen.name ? { filename: chosen.name } : {}),
+      ...(chosen.size ? { size: chosen.size } : {}),
+      provider: "debridlink",
+    };
+    linkCache.set(cacheId, resolved);
+    return resolved;
+  },
+};
+
+export function resetDebridLinkCachesForTests(): void {
+  linkCache.clear();
+  listCache.clear();
+  materialCache.clear();
+}
+
+export { DlFile };

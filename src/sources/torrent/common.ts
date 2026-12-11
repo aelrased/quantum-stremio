@@ -1,0 +1,117 @@
+import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
+import type { Candidate, SearchQuery } from "../../core/types.js";
+import { buildMagnet, normalizeHash, parseDate, parseSize } from "../../core/util.js";
+
+export function searchPhrase(query: SearchQuery): string {
+  let phrase = query.title.trim();
+  if (query.type === "series" && query.season !== undefined) {
+    phrase += ` ${seasonEpisodeLabel(query.season, query.episode)}`;
+  } else if (query.year && !query.adult) {
+    phrase += ` ${query.year}`;
+  }
+  if (query.extraTerms?.length) {
+    phrase += ` ${query.extraTerms.slice(0, 4).join(" ")}`;
+  }
+  return phrase.replace(/\s+/g, " ").trim();
+}
+
+export function titleOnly(query: SearchQuery): string {
+  return query.title.trim();
+}
+
+export function makeTorrentCandidate(opts: {
+  title: string;
+  sourceId: string;
+  sourceLabel: string;
+  hash?: string;
+  magnet?: string;
+  size?: number;
+  seeders?: number;
+  peers?: number;
+  pubDate?: string | number;
+  adult?: boolean;
+  poster?: string;
+  query: SearchQuery;
+  fileCount?: number;
+  description?: string;
+}): Candidate | undefined {
+  const hash = normalizeHash(opts.hash) ?? (opts.magnet ? normalizeHash(opts.magnet) : undefined);
+  if (!hash && !opts.magnet) return undefined;
+  const parsed = parseReleaseName(opts.title);
+  const adult = opts.adult ?? parsed.adult ?? looksAdult(opts.title);
+  const size = opts.size !== undefined && opts.size > 0 ? parseSize(opts.size) : undefined;
+  const pubDateMs = parseDate(opts.pubDate);
+  return {
+    key: hash ? `t:${hash}` : `t:${opts.sourceId}:${opts.title}:${size ?? 0}`,
+    title: opts.title,
+    parsed: {
+      ...parsed,
+      ...(adult ? { adult: true } : {}),
+      ...(parsed.season === undefined && opts.query.season !== undefined ? { season: opts.query.season } : {}),
+      ...(parsed.episode === undefined && opts.query.episode !== undefined ? { episode: opts.query.episode } : {}),
+    },
+    protocol: "torrent",
+    sourceId: opts.sourceId,
+    sourceLabel: opts.sourceLabel,
+    ...(hash ? { infoHash: hash } : {}),
+    ...(opts.magnet || hash ? { magnet: opts.magnet ?? buildMagnet(hash as string, opts.title) } : {}),
+    ...(size ? { size } : {}),
+    ...(opts.seeders !== undefined ? { seeders: Math.max(0, Math.round(opts.seeders)) } : {}),
+    ...(opts.peers !== undefined ? { peers: Math.max(0, Math.round(opts.peers)) } : {}),
+    ...(pubDateMs ? { pubDate: new Date(pubDateMs).toISOString() } : {}),
+    ...(adult ? { adult: true } : {}),
+    ...(parsed.year ? { year: parsed.year } : opts.query.year ? { year: opts.query.year } : {}),
+    ...(opts.poster ? { poster: opts.poster } : {}),
+    ...(opts.description ? { description: opts.description } : {}),
+    ...(opts.fileCount ? { fileCount: opts.fileCount } : {}),
+  };
+}
+
+export function isVideoCategory(categoryId: number | string | undefined): boolean {
+  const id = Number(categoryId);
+  if (!Number.isFinite(id)) return true;
+  return id >= 200 && id < 300;
+}
+
+export function isAdultCategory(categoryId: number | string | undefined): boolean {
+  const id = Number(categoryId);
+  if (!Number.isFinite(id)) return false;
+  return id >= 500 && id < 600;
+}
+
+export function normalizeCategoryIds(value: unknown): number[] {
+  if (Array.isArray(value)) {
+    return value.map((v) => Number(v)).filter((v) => Number.isFinite(v));
+  }
+  if (typeof value === "number") return [value];
+  if (typeof value === "string") {
+    return value
+      .split(/[,\s]+/)
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v));
+  }
+  return [];
+}
+
+export function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+export function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+export function firstNumber(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim()) {
+      const n = Number(value);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return undefined;
+}

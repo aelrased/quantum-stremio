@@ -1,5 +1,132 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Quantum
 
-# Quantum-stremio
+**The everything Stremio addon.** Quantum searches torrents, Usenet and adult sites in parallel, checks which results are already cached on your debrid accounts, and plays them through a stable, encrypted link.
 
-Created in [Invincible](https://unset.invalid).
+- **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV
+- **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …) and Prowlarr
+- **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud
+- **Adult:** ThePornDB, StashDB, and direct search on PornHub, XVideos, xHamster, Eporner, SpankBang via `yt-dlp`
+- **Playback:** cached results first, on-demand resolution for the rest, encrypted play tokens that survive restarts, and a built-in proxy for HLS/web sources
+
+## Quick start
+
+```bash
+npm install
+npm run dev          # http://localhost:7000
+```
+
+Open <http://localhost:7000/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7000/manifest.json> works with no configuration and falls back to P2P torrents.
+
+Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-dlp`) to enable direct adult-site search.
+
+## Configuration
+
+Everything is stored in the addon URL, so the server keeps no per-user state. The manifest path is a base64url-encoded JSON config:
+
+```
+http://localhost:7000/<encoded-config>/manifest.json
+```
+
+Server-side defaults can be set with environment variables. A user config fills in anything it leaves blank unless `useServerKeys` is `false`.
+
+> **Keep the manifest URL private.** It embeds your debrid and indexer keys (base64, not encrypted), so anyone holding the link can use them.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` / `HOST` | Listen address (default `0.0.0.0:7000`) |
+| `PUBLIC_URL` | Public URL used in generated links (behind a proxy) |
+| `RD_KEY` | Real-Debrid API token |
+| `TB_KEY` | TorBox API key |
+| `AD_KEY` | AllDebrid API key |
+| `DL_KEY` | Debrid-Link API key |
+| `OC_KEY` | Offcloud API key |
+| `NZB_INDEXERS` | JSON array of `{ "name", "url", "key", "categories"? }` |
+| `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server |
+| `TPDB_KEY` | ThePornDB API key |
+| `STASHDB_KEY` / `STASHDB_URL` | StashDB API key and GraphQL endpoint |
+| `SECRET` | Token encryption secret (optional; otherwise `.quantum-secret` is generated) |
+| `SECRET_FILE` | Path to the generated secret file (default `.quantum-secret`) |
+| `YTDLP_PATH` / `YTDLP_COOKIES` / `YTDLP_ARGS` | Optional `yt-dlp` binary, cookie file and extra arguments |
+| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (default `info`) |
+
+See [`.env.example`](.env.example).
+
+### Debrid notes
+
+- Cache checks are batched at stream-listing time, then the play endpoint materialises an uncached torrent.
+- Provider order is cached-first, then `realdebrid → torbox → alldebrid → debridlink → offcloud` by default. The first provider that succeeds wins; failures fall through.
+- Real-Debrid's instant-availability endpoint was retired in late 2024, so RD links are resolved on demand.
+- Usenet (NZB) results require **TorBox** or **Offcloud**.
+- Debrid links redirect straight to the CDN by default. Web/HLS links are proxied automatically.
+
+### Adult
+
+The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are present, and falls back to adult torrents plus direct site search. `Quantum · Recent Adult` lists recent scenes. Web scenes are resolved with `yt-dlp` on playback and proxied with the right `Referer`.
+
+## Endpoints
+
+| Path | Description |
+| --- | --- |
+| `/manifest.json` | Default manifest (server env config) |
+| `/:config/manifest.json` | Manifest for an encoded config |
+| `/:config/catalog/:type/:id.json` | Search catalog |
+| `/:config/meta/:type/:id.json` | Metadata |
+| `/:config/stream/:type/:id.json` | Streams |
+| `/p/:token` | Play (resolve + redirect/proxy) |
+| `/d/:token` | Download |
+| `/x/:token` | Proxy (HLS-aware) |
+| `/configure` | Web configuration |
+| `/health` | Readiness/config summary |
+
+## Docker
+
+```bash
+docker build -t quantum .
+docker run --rm -p 7000:7000 --env-file .env quantum
+```
+
+Or with Compose:
+
+```bash
+docker compose up -d
+```
+
+Mount a volume at `/data` and set `SECRET_FILE=/data/quantum-secret` if you want play tokens to survive container restarts without a fixed `SECRET`. Without a fixed secret, tokens are valid for the lifetime of the process.
+
+## How it works
+
+```
+catalog / search ──► sources (parallel) ──► cache-check (parallel) ──► rank
+                                                                          │
+stream list ◄─────────────────────────────────────────────────────────────┘
+   │
+   └─ /p/<sealed token> ─► resolve cached provider ─► redirect (debrid)
+                          └─ uncached ─► add + poll ─► redirect
+                          └─ web ─► yt-dlp ─► HLS proxy
+```
+
+The stream list stays fast: it only does batched cache checks. The play token carries the config, candidate and query, encrypted with AES-256-GCM, so playback can be resolved after a restart and debrid keys are never exposed to the client.
+
+## Development
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npm start
+```
+
+Tests run with the built-in Node test runner through `tsx`; upstream HTTP is mocked, so the suite is offline.
+
+## Limitations
+
+- Public indexers are best-effort; a dead tracker means fewer results, not an error.
+- Adult-site search depends on `yt-dlp` and the sites' HTML; selectors change.
+- Stremio's built-in player must support the returned container/codec (most 1080p H.264 MP4/MKV files do).
+- The P2P fallback (no debrid configured) needs Stremio's torrent engine; downloads via `/d` then require a debrid account.
+
+## License
+
+MIT

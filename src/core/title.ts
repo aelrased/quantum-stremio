@@ -1,0 +1,243 @@
+import type { ParsedRelease } from "./types.js";
+
+const QUALITY_PATTERNS: Array<[RegExp, string]> = [
+  [/\b(?:2160p?|4k|uhd)\b/i, "2160p"],
+  [/\b1080p?\b/i, "1080p"],
+  [/\b720p?\b/i, "720p"],
+  [/\b576p?\b/i, "576p"],
+  [/\b480p?\b/i, "480p"],
+  [/\b360p?\b/i, "360p"],
+];
+
+const SOURCE_PATTERNS: Array<[RegExp, string]> = [
+  [/\bremux\b/i, "REMUX"],
+  [/\bblu-?ray\b/i, "BluRay"],
+  [/\bweb-?dl\b/i, "WEB-DL"],
+  [/\bweb-?rip\b/i, "WEBRip"],
+  [/\bhdtv\b/i, "HDTV"],
+  [/\bdvd-?rip\b/i, "DVDRip"],
+  [/\bbr-?rip\b/i, "BRRip"],
+  [/\bhdcam\b/i, "HDCAM"],
+  [/\bcam\b/i, "CAM"],
+  [/\btele-?sync\b|\bts\b/i, "TS"],
+  [/\btc\b|\btelecine\b/i, "TC"],
+  [/\bpdvd\b/i, "PDVD"],
+  [/\br5\b/i, "R5"],
+  [/\bhdr10\+?\b/i, "HDR"],
+  [/\bdolby[ .]?vision\b|\bdv\b/i, "DV"],
+];
+
+const CODEC_PATTERNS: Array<[RegExp, string]> = [
+  [/\b(?:x265|h\.?265|hevc)\b/i, "x265"],
+  [/\b(?:x264|h\.?264|avc)\b/i, "x264"],
+  [/\bav1\b/i, "AV1"],
+  [/\bvp9\b/i, "VP9"],
+  [/\b(?:xvid|divx)\b/i, "XviD"],
+];
+
+const AUDIO_PATTERNS: Array<[RegExp, string]> = [
+  [/\batmos\b/i, "Atmos"],
+  [/\btrue-?hd\b/i, "TrueHD"],
+  [/\bdts-?hd\b/i, "DTS-HD"],
+  [/\bdts\b/i, "DTS"],
+  [/\b(?:ddp?5[ .]?1|eac3|ac3|dd\+)\b/i, "DD"],
+  [/\baac\b/i, "AAC"],
+  [/\bflac\b/i, "FLAC"],
+  [/\bmp3\b/i, "MP3"],
+];
+
+const ADULT_WORDS =
+  /\b(?:xxx|porn|porno|adult|hentai|jav|uncensored|milf|gilf|anal|creampie|threesome|gangbang|bdsm|fetish|lesbian|squirt|deepthroat|blowjob|handjob|dp|pov|interracial|ebony|latina|stepmom|stepsister|teen|big ?tits|big ?cock|trans|shemale|cumshot|orgy|bondage|latex|feet|footjob|cosplay)\b/i;
+
+const STOPWORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "and",
+  "of",
+  "in",
+  "on",
+  "at",
+  "to",
+  "for",
+  "with",
+  "from",
+  "by",
+  "is",
+  "are",
+  "vol",
+  "part",
+  "full",
+  "movie",
+  "film",
+]);
+
+export function normalizeText(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&/g, " and ")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function tokenize(value: string): string[] {
+  return normalizeText(value)
+    .split(" ")
+    .filter((token) => token.length > 0);
+}
+
+export function significantTokens(value: string): string[] {
+  return tokenize(value).filter((t) => t.length > 1 && !STOPWORDS.has(t));
+}
+
+function stripKnownTags(input: string): string {
+  let text = input;
+  for (const [re] of QUALITY_PATTERNS) text = text.replace(re, " ");
+  for (const [re] of SOURCE_PATTERNS) text = text.replace(re, " ");
+  for (const [re] of CODEC_PATTERNS) text = text.replace(re, " ");
+  for (const [re] of AUDIO_PATTERNS) text = text.replace(re, " ");
+  text = text
+    .replace(/\b(?:10bit|8bit|hdr|sdr|proper|repack|extended|uncut|unrated|remastered|imax|multi|dual|subs?|dubbed|dub)\b/gi, " ")
+    .replace(/\b(?:x|h)\.?26[45]\b/gi, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\([^)]*\)/g, " ");
+  return text;
+}
+
+function findYear(input: string): number | undefined {
+  const matches = [...input.matchAll(/\b(19\d{2}|20[0-2]\d)\b/g)];
+  if (!matches.length) return undefined;
+  const value = Number(matches[matches.length - 1]?.[1]);
+  if (value < 1900 || value > 2099) return undefined;
+  return value;
+}
+
+function findSeasonEpisode(input: string): {
+  season?: number;
+  episode?: number;
+  episodeEnd?: number;
+  pack?: boolean;
+} {
+  const sxe = input.match(/\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?(\d{1,3}))?\b/i);
+  if (sxe) {
+    return {
+      season: Number(sxe[1]),
+      episode: Number(sxe[2]),
+      ...(sxe[3] ? { episodeEnd: Number(sxe[3]) } : {}),
+    };
+  }
+  const x = input.match(/\b(\d{1,2})x(\d{1,3})\b/i);
+  if (x) return { season: Number(x[1]), episode: Number(x[2]) };
+  const seasonPack = input.match(/\bS(\d{1,2})\b(?!E)/i);
+  if (seasonPack) return { season: Number(seasonPack[1]), pack: true };
+  const seasonWord = input.match(/\bseason[ ._-]?(\d{1,2})\b/i);
+  if (seasonWord) return { season: Number(seasonWord[1]), pack: true };
+  const complete = /\b(?:complete|full)[ ._-]+(?:series|season)\b/i.test(input);
+  if (complete) return { pack: true };
+  return {};
+}
+
+function findGroup(input: string): string | undefined {
+  const bracket = [...input.matchAll(/[\[(]([a-z0-9@._-]{2,24})[\])]\s*$/gi)].pop();
+  if (bracket?.[1] && !/^\d{3,4}p?$/i.test(bracket[1])) return bracket[1];
+  const trailing = input.match(/-([a-z0-9@._]{2,20})$/i);
+  if (trailing?.[1] && !/^(?:mkv|mp4|avi)$/i.test(trailing[1])) return trailing[1];
+  return undefined;
+}
+
+function stripTrailingGroup(text: string): string {
+  // Scene groups are virtually always uppercase/digits (RARBG, YIFY, KOGi).
+  // Avoid eating the "Man" in Spider-Man.
+  const match = text.match(/-([A-Za-z0-9@._]{2,20})$/);
+  if (match?.[1] && /^[A-Z0-9@._]+$/.test(match[1])) {
+    return text.slice(0, match.index);
+  }
+  return text;
+}
+
+function cleanTitle(input: string, year?: number): string {
+  let text = stripKnownTags(input);
+  if (year) text = text.replace(new RegExp(`\\b${year}\\b`, "g"), " ");
+  text = text
+    .replace(/\bS\d{1,2}(?:[ ._-]?E\d{1,3})?(?:[ ._-]?E?\d{1,3})?\b/gi, " ")
+    .replace(/\b\d{1,2}x\d{1,3}\b/gi, " ")
+    .replace(/\bseason[ ._-]?\d{1,2}\b/gi, " ")
+    .replace(/\b(?:complete|full)[ ._-]+(?:series|season)\b/gi, " ")
+    .replace(/\bxxx\b/gi, " ")
+    .replace(/\b(?:1080|720|480|2160)[pi]\b/gi, " ")
+    .replace(/[._]+/g, " ");
+  text = stripTrailingGroup(text.trim());
+  text = text
+    .replace(/[-–—]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s\-–—]+|[\s\-–—]+$/g, "")
+    .trim();
+  text = stripTrailingGroup(text);
+  return text || input.trim();
+}
+
+export function parseReleaseName(rawTitle: string): ParsedRelease {
+  const raw = rawTitle.replace(/\.[a-z0-9]{2,5}$/i, "");
+  const spaced = raw.replace(/[._]+/g, " ");
+  const year = findYear(spaced);
+  const episodeInfo = findSeasonEpisode(spaced);
+  let quality: string | undefined;
+  for (const [re, value] of QUALITY_PATTERNS) {
+    if (re.test(spaced)) {
+      quality = value;
+      break;
+    }
+  }
+  let source: string | undefined;
+  for (const [re, value] of SOURCE_PATTERNS) {
+    if (re.test(spaced)) {
+      source = value;
+      break;
+    }
+  }
+  let codec: string | undefined;
+  for (const [re, value] of CODEC_PATTERNS) {
+    if (re.test(spaced)) {
+      codec = value;
+      break;
+    }
+  }
+  let audio: string | undefined;
+  for (const [re, value] of AUDIO_PATTERNS) {
+    if (re.test(spaced)) {
+      audio = value;
+      break;
+    }
+  }
+  const clean = cleanTitle(spaced, year);
+  return {
+    title: rawTitle,
+    cleanTitle: clean,
+    ...(year ? { year } : {}),
+    ...(episodeInfo.season !== undefined ? { season: episodeInfo.season } : {}),
+    ...(episodeInfo.episode !== undefined ? { episode: episodeInfo.episode } : {}),
+    ...(episodeInfo.episodeEnd !== undefined ? { episodeEnd: episodeInfo.episodeEnd } : {}),
+    ...(episodeInfo.pack ? { isPack: true } : {}),
+    ...(quality ? { quality } : {}),
+    ...(source ? { source } : {}),
+    ...(codec ? { codec } : {}),
+    ...(audio ? { audio } : {}),
+    group: findGroup(raw),
+    ...(ADULT_WORDS.test(spaced) ? { adult: true } : {}),
+    ...(/\b(?:cam|hdcam|ts|tc|pdvd|telecine)\b/i.test(spaced) ? { cam: true } : {}),
+    ...(/\b(?:3d|half[- .]?sbs|hsbs)\b/i.test(spaced) ? { threeD: true } : {}),
+  };
+}
+
+export function looksAdult(text: string): boolean {
+  return ADULT_WORDS.test(text);
+}
+
+export function seasonEpisodeLabel(season?: number, episode?: number): string {
+  if (season === undefined) return "";
+  if (episode === undefined) return `S${String(season).padStart(2, "0")}`;
+  return `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
+}

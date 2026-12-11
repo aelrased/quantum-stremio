@@ -1,0 +1,280 @@
+import { createCache, cacheKey } from "../core/cache.js";
+import { HttpError, formBody } from "../core/http.js";
+import { pace } from "../core/pacer.js";
+import { sleep, extractHashFromMagnet, pickVideoFile } from "../core/util.js";
+import type {
+  CachedFile,
+  CachedResult,
+  Candidate,
+  ResolvedLink,
+  SearchQuery,
+} from "../core/types.js";
+import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
+
+const BASE = "https://api.real-debrid.com/rest/1.0";
+const USER_AGENT = "QuantumStremio/1.0";
+
+const linkCache = createCache<ResolvedLink>({ max: 1500, ttlMs: 4 * 60 * 60_000 });
+const materialCache = createCache<{ id: string }>({ max: 800, ttlMs: 24 * 60 * 60_000 });
+const listCache = createCache<RdTorrent[]>({ max: 20, ttlMs: 45_000 });
+let availabilityDisabledUntil = 0;
+
+interface RdFile {
+  id: number;
+  path: string;
+  bytes: number;
+  selected: number;
+}
+
+interface RdTorrent {
+  id: string;
+  hash?: string;
+  status?: string;
+  filename?: string;
+  bytes?: number;
+  progress?: number;
+  files?: RdFile[];
+  links?: string[];
+}
+
+interface RdInfo extends RdTorrent {
+  files?: RdFile[];
+  links?: string[];
+}
+
+interface RdUnrestricted {
+  download?: string;
+  filename?: string;
+  filesize?: number;
+}
+
+interface RdAvailabilityFile {
+  filename?: string;
+  filesize?: number;
+}
+
+function headers(key: string): Record<string, string> {
+  return {
+    authorization: `Bearer ${key}`,
+    "user-agent": USER_AGENT,
+    accept: "application/json",
+  };
+}
+
+async function request<T>(
+  ctx: DebridContext,
+  path: string,
+  init: { method?: string; body?: BodyInit; timeoutMs?: number } = {},
+): Promise<T> {
+  await pace(`rd:${ctx.key}`, 120);
+  return ctx.http.json<T>(`${BASE}${path}`, {
+    method: init.method ?? "GET",
+    headers: headers(ctx.key),
+    ...(init.body ? { body: init.body } : {}),
+    timeoutMs: init.timeoutMs ?? 20_000,
+    signal: ctx.signal,
+  });
+}
+
+async function formRequest<T>(
+  ctx: DebridContext,
+  path: string,
+  fields: Record<string, string | number | boolean | string[] | undefined>,
+  timeoutMs = 20_000,
+): Promise<T> {
+  return request<T>(ctx, path, {
+    method: "POST",
+    body: formBody(fields),
+    timeoutMs,
+  });
+}
+
+async function getTorrentInfo(ctx: DebridContext, id: string): Promise<RdInfo> {
+  return request<RdInfo>(ctx, `/torrents/info/${encodeURIComponent(id)}`, { timeoutMs: 15_000 });
+}
+
+async function listTorrents(ctx: DebridContext): Promise<RdTorrent[]> {
+  return listCache.getOrSet(cacheKey(["rd-list", ctx.key]), 45_000, async () => {
+    const data = await request<RdTorrent[]>(ctx, "/torrents?limit=100", { timeoutMs: 15_000 });
+    return Array.isArray(data) ? data : [];
+  });
+}
+
+async function selectAllFiles(ctx: DebridContext, id: string): Promise<void> {
+  await formRequest<unknown>(ctx, `/torrents/selectFiles/${encodeURIComponent(id)}`, { files: "all" }, 15_000);
+}
+
+async function waitUntilReady(ctx: DebridContext, id: string, deadline: number): Promise<RdInfo> {
+  let selected = false;
+  let lastStatus = "";
+  while (Date.now() < deadline) {
+    if (ctx.signal?.aborted) throw new Error("Real-Debrid resolve aborted");
+    const info = await getTorrentInfo(ctx, id);
+    const status = info.status ?? "unknown";
+    lastStatus = status;
+    if (status === "downloaded") return info;
+    if (status === "waiting_files_selection") {
+      if (!selected) {
+        await selectAllFiles(ctx, id);
+        selected = true;
+      }
+    } else if (["magnet_error", "error", "virus", "dead"].includes(status)) {
+      throw new Error(`Real-Debrid torrent ${id} failed: ${status}`);
+    }
+    await sleep(850, ctx.signal);
+  }
+  throw new Error(`Real-Debrid timed out (last status: ${lastStatus || "unknown"})`);
+}
+
+async function ensureTorrent(ctx: DebridContext, hash: string, magnet: string, deadline: number): Promise<string> {
+  const cached = materialCache.get(cacheKey(["rd-mat", ctx.key, hash]));
+  if (cached) return cached.id;
+
+  const existing = (await listTorrents(ctx).catch(() => [])).find(
+    (torrent) => torrent.hash?.toLowerCase() === hash,
+  );
+  if (existing?.id) {
+    materialCache.set(cacheKey(["rd-mat", ctx.key, hash]), { id: existing.id });
+    return existing.id;
+  }
+
+  const added = await formRequest<{ id?: string; uri?: string }>(
+    ctx,
+    "/torrents/addMagnet",
+    {
+      magnet,
+      ...(ctx.clientIp ? { ip: ctx.clientIp } : {}),
+    },
+    30_000,
+  );
+  if (!added.id) throw new Error("Real-Debrid did not return a torrent id");
+  materialCache.set(cacheKey(["rd-mat", ctx.key, hash]), { id: added.id });
+  listCache.delete(cacheKey(["rd-list", ctx.key]));
+  return added.id;
+}
+
+function filesFromInfo(info: RdInfo): CachedFile[] {
+  return (info.files ?? []).map((file) => ({
+    id: file.id,
+    name: file.path,
+    size: file.bytes,
+  }));
+}
+
+async function unrestrict(ctx: DebridContext, link: string): Promise<RdUnrestricted> {
+  return formRequest<RdUnrestricted>(
+    ctx,
+    "/unrestrict/link",
+    {
+      link,
+      ...(ctx.clientIp ? { ip: ctx.clientIp } : {}),
+    },
+    30_000,
+  );
+}
+
+export const realDebridProvider: DebridProvider = {
+  id: "realdebrid",
+  label: "Real-Debrid",
+  supportsTorrent: true,
+  supportsUsenet: false,
+  supportsCacheCheck: true,
+  async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
+    const out = new Map<string, CachedResult>();
+    if (!hashes.length) return out;
+    if (Date.now() < availabilityDisabledUntil) return out;
+    const batch = hashes.slice(0, 40);
+    try {
+      await pace(`rd:${ctx.key}`, 120);
+      const data = await ctx.http.json<Record<string, { rd?: Array<Record<string, RdAvailabilityFile>> }>>(
+        `${BASE}/torrents/instantAvailability/${batch.join("/")}`,
+        {
+          headers: headers(ctx.key),
+          timeoutMs: 7_000,
+          signal: ctx.signal,
+        },
+      );
+      for (const hash of batch) {
+        const entry = data?.[hash];
+        const rd = entry?.rd;
+        if (!Array.isArray(rd) || !rd.length) {
+          out.set(hash, { cached: false });
+          continue;
+        }
+        const files: CachedFile[] = [];
+        for (const [fileId, file] of Object.entries(rd[0] ?? {})) {
+          const id = Number(fileId);
+          files.push({
+            ...(Number.isFinite(id) ? { id } : {}),
+            name: file.filename ?? "",
+            ...(file.filesize ? { size: file.filesize } : {}),
+          });
+        }
+        out.set(hash, { cached: true, ...(files.length ? { files } : {}) });
+      }
+      return out;
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 403 || error.status === 501 || error.status === 404)) {
+        availabilityDisabledUntil = Date.now() + 60 * 60_000;
+        ctx.logger.debug({ source: "realdebrid" }, "instant availability unavailable; using on-demand resolution");
+        return out;
+      }
+      ctx.logger.debug({ err: String(error) }, "Real-Debrid cache check failed");
+      return out;
+    }
+  },
+  async resolve(
+    candidate: Candidate,
+    query: SearchQuery,
+    ctx: DebridContext,
+    opts: DebridResolveOptions,
+  ): Promise<ResolvedLink> {
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) throw new Error("Real-Debrid needs an info hash or magnet");
+    const cacheId = cacheKey(["rd-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
+    const cached = linkCache.get(cacheId);
+    if (cached) return cached;
+
+    const deadline = Date.now() + Math.max(10_000, opts.timeoutMs);
+    const id = await ensureTorrent(ctx, hash, magnet, deadline);
+    let info = await waitUntilReady(ctx, id, deadline);
+    if (!info.files?.length) info = await getTorrentInfo(ctx, id);
+    const picked = pickVideoFile(filesFromInfo(info), query);
+    if (!picked) throw new Error("Real-Debrid torrent contains no video files");
+
+    let links = info.links ?? [];
+    if (!links.length) {
+      // Links can appear a moment after the status flips to downloaded.
+      await sleep(700, ctx.signal);
+      info = await getTorrentInfo(ctx, id);
+      links = info.links ?? [];
+    }
+    if (!links.length) throw new Error("Real-Debrid returned no download links");
+
+    const fileIndex = (info.files ?? []).findIndex((file) => file.id === picked.file.id);
+    const link = links[fileIndex >= 0 ? fileIndex : 0] ?? links[0];
+    if (!link) throw new Error("Real-Debrid returned no usable download link");
+    const unrestricted = await unrestrict(ctx, link);
+    if (!unrestricted.download) throw new Error("Real-Debrid did not return a download URL");
+    const resolved: ResolvedLink = {
+      url: unrestricted.download,
+      ...(unrestricted.filename ?? picked.file.name
+        ? { filename: unrestricted.filename ?? picked.file.name }
+        : {}),
+      ...(unrestricted.filesize ?? picked.file.size
+        ? { size: unrestricted.filesize ?? picked.file.size }
+        : {}),
+      provider: "realdebrid",
+    };
+    linkCache.set(cacheId, resolved);
+    return resolved;
+  },
+};
+
+export function resetRealDebridCachesForTests(): void {
+  linkCache.clear();
+  materialCache.clear();
+  listCache.clear();
+  availabilityDisabledUntil = 0;
+}

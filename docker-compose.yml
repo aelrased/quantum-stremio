@@ -1,0 +1,17 @@
+services:
+  quantum:
+    build: .
+    container_name: quantum
+    restart: unless-stopped
+    ports:
+      - "7000:7000"
+    env_file:
+      - .env
+    environment:
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:7000}
+      - SECRET_FILE=/data/quantum-secret
+    volumes:
+      - quantum-data:/data
+
+volumes:
+  quantum-data:

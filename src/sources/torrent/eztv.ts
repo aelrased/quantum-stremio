@@ -1,0 +1,70 @@
+import type { Candidate, SearchQuery } from "../../core/types.js";
+import type { Source, SourceContext } from "../types.js";
+import { makeTorrentCandidate, titleOnly } from "./common.js";
+
+interface EztvTorrent {
+  title?: string;
+  hash?: string;
+  magnet_url?: string;
+  seeds?: number;
+  peers?: number;
+  size_bytes?: number;
+  season?: string | number;
+  episode?: string | number;
+  filename?: string;
+  episode_url?: string;
+  date_released_unix?: number;
+}
+
+interface EztvResponse {
+  torrents?: EztvTorrent[];
+}
+
+const EZTV_BASE = "https://eztv.re";
+
+/** EZTV provides exact, well-labelled TV episode torrents by IMDb id. */
+export const eztvSource: Source = {
+  id: "eztv",
+  label: "EZTV",
+  protocol: "torrent",
+  supports(query) {
+    return query.type === "series" && !query.adult;
+  },
+  async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
+    if (ctx.config.torrent?.eztv === false) return [];
+    const url = new URL(`${EZTV_BASE}/api/get-torrents`);
+    url.searchParams.set("limit", String(Math.min(100, Math.max(30, limit))));
+    if (query.imdbId) url.searchParams.set("imdb_id", query.imdbId.replace(/^tt/, ""));
+    else url.searchParams.set("search", titleOnly(query));
+    const response = await ctx.http.json<EztvResponse>(url.toString(), { timeoutMs: 9_000, signal: ctx.signal });
+    const rows = Array.isArray(response.torrents) ? response.torrents : [];
+    const out: Candidate[] = [];
+    for (const row of rows) {
+      if (!row?.hash || !row.title) continue;
+      const season = row.season !== undefined ? Number(row.season) : undefined;
+      const episode = row.episode !== undefined ? Number(row.episode) : undefined;
+      if (query.season !== undefined && season !== undefined && season !== query.season) continue;
+      if (query.episode !== undefined && episode !== undefined && episode !== query.episode) continue;
+      const candidate = makeTorrentCandidate({
+        title: row.title,
+        sourceId: "eztv",
+        sourceLabel: "EZTV",
+        hash: row.hash,
+        magnet: row.magnet_url,
+        size: row.size_bytes,
+        seeders: row.seeds,
+        peers: row.peers,
+        pubDate: row.date_released_unix,
+        adult: false,
+        query,
+      });
+      if (candidate) {
+        if (season !== undefined) candidate.season = season;
+        if (episode !== undefined) candidate.episode = episode;
+        out.push(candidate);
+      }
+      if (out.length >= limit) return out;
+    }
+    return out;
+  },
+};

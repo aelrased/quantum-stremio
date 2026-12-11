@@ -1,0 +1,27 @@
+{
+  "name": "quantum-stremio",
+  "version": "1.0.0",
+  "description": "Quantum — the everything Stremio addon: smart torrent + Usenet search, multi-debrid resolution, and adult metadata.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "test": "tsx --test tests/**/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.3.1",
+    "fastify": "^5.6.1",
+    "lru-cache": "^11.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

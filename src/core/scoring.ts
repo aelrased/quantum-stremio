@@ -1,0 +1,262 @@
+import { resolveFilters } from "./config.js";
+import { significantTokens, normalizeText, seasonEpisodeLabel } from "./title.js";
+import type { Candidate, Config, FiltersConfig, SearchQuery } from "./types.js";
+import { clamp, isVideoFile } from "./util.js";
+
+const SOURCE_TRUST: Record<string, number> = {
+  yts: 0.04,
+  eztv: 0.04,
+  tpdb: 0.05,
+  stashdb: 0.04,
+  newznab: 0.03,
+  prowlarr: 0.03,
+  apibay: 0.01,
+  knaben: 0.01,
+  torrentscsv: 0.0,
+  web: 0.02,
+};
+
+function tokenHit(queryToken: string, candidateTokens: Set<string>, joined: string): number {
+  if (candidateTokens.has(queryToken)) return 1;
+  if (queryToken.length >= 4) {
+    if (joined.includes(queryToken)) return 1;
+    for (const token of candidateTokens) {
+      if (token.startsWith(queryToken) && token.length - queryToken.length <= 2) return 0.92;
+      if (Math.abs(token.length - queryToken.length) <= 1 && token.length >= 5 && editDistanceAtMostOne(token, queryToken)) {
+        return 0.85;
+      }
+    }
+  }
+  return 0;
+}
+
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (a.length < b.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return true;
+}
+
+export interface ScoreResult {
+  score: number;
+  coverage: number;
+  rejected: boolean;
+  reason?: string;
+}
+
+/**
+ * Relevance score for a release versus the intended title/episode.
+ * The important part is rejection: wrong episodes and wrong years are worse
+ * than a missing result, so they are dropped early.
+ */
+export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreResult {
+  const titleTokens = significantTokens(query.title);
+  const extraTokens = (query.extraTerms ?? []).flatMap(significantTokens);
+  const candidateText = [
+    candidate.title,
+    candidate.site,
+    ...(candidate.performers ?? []),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const candidateNormalized = normalizeText(candidateText);
+  const candidateTokens = new Set(significantTokens(candidateText));
+  const joined = candidateNormalized;
+
+  if (!titleTokens.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
+
+  let matched = 0;
+  for (const token of titleTokens) matched += tokenHit(token, candidateTokens, joined);
+  let coverage = matched / titleTokens.length;
+
+  // Extra terms (performers/site) help, but must never dominate the title.
+  let extraMatched = 0;
+  for (const token of extraTokens) extraMatched += tokenHit(token, candidateTokens, joined);
+  const extraCoverage = extraTokens.length ? extraMatched / extraTokens.length : 0;
+  coverage = clamp(coverage * 0.88 + extraCoverage * 0.12, 0, 1);
+
+  const wantedPhrase = normalizeText(query.title);
+  const exactPhrase = wantedPhrase.length >= 3 && joined.includes(wantedPhrase);
+  if (exactPhrase) coverage = Math.min(1, coverage + 0.12);
+  if (query.adult && candidate.adult) coverage = Math.min(1, coverage + 0.03);
+
+  let score = coverage;
+  if (exactPhrase) score += 0.08;
+
+  // Year checks. A release with a different year is usually a remake or a
+  // sequel, so reject it unless it is clearly the same title and we have no
+  // better signal.
+  if (query.year !== undefined && candidate.parsed.year !== undefined) {
+    const diff = Math.abs(query.year - candidate.parsed.year);
+    if (diff === 0) score += 0.08;
+    else if (diff === 1) score -= 0.06;
+    else if (diff >= 2) {
+      if (!exactPhrase) return { score, coverage, rejected: true, reason: "year mismatch" };
+      score -= 0.18;
+    }
+  }
+
+  // Episodes matter more than anything for series.
+  if (query.type === "series") {
+    const wantedSeason = query.season;
+    const wantedEpisode = query.episode;
+    const season = candidate.parsed.season ?? candidate.season;
+    const episode = candidate.parsed.episode ?? candidate.episode;
+    if (wantedSeason !== undefined && wantedEpisode !== undefined) {
+      if (season === wantedSeason && episode === wantedEpisode) {
+        score += 0.18;
+      } else if (season === wantedSeason && episode === undefined) {
+        score += 0.06;
+        candidate.parsed.isPack = true;
+      } else if (season !== undefined && episode !== undefined) {
+        return {
+          score,
+          coverage,
+          rejected: true,
+          reason: `episode ${seasonEpisodeLabel(season, episode)} != ${seasonEpisodeLabel(wantedSeason, wantedEpisode)}`,
+        };
+      } else {
+        // No episode info at all: a complete series or an unlabelled release.
+        score -= 0.1;
+      }
+    } else if (wantedSeason !== undefined) {
+      if (season === wantedSeason) score += 0.12;
+      else if (season !== undefined) return { score, coverage, rejected: true, reason: "season mismatch" };
+    }
+  }
+
+  score += SOURCE_TRUST[candidate.sourceId] ?? 0;
+  if (candidate.seeders) score += Math.min(0.03, Math.log10(candidate.seeders + 1) / 100);
+  if (candidate.parsed.threeD) score -= 0.06;
+  if (candidate.parsed.cam) score -= 0.04;
+
+  const threshold = titleTokens.length <= 2 ? 0.62 : 0.5;
+  if (coverage < threshold) {
+    return { score, coverage, rejected: true, reason: "low title match" };
+  }
+  return { score: clamp(score, 0, 1.5), coverage, rejected: false };
+}
+
+function qualityRank(quality: string | undefined, order: string[]): number {
+  if (!quality) return order.length + 1;
+  const index = order.indexOf(quality);
+  return index >= 0 ? index : order.length;
+}
+
+const CAM_QUALITIES = new Set(["CAM", "HDCAM", "TS", "TC", "PDVD", "R5"]);
+
+export function demoteQuality(candidate: Candidate): boolean {
+  const quality = candidate.parsed.source ?? "";
+  return CAM_QUALITIES.has(quality) || candidate.parsed.cam === true;
+}
+
+/** Filter, dedupe and rank. Cached results win ties; relevance wins overall. */
+export function rankCandidates(
+  candidates: Candidate[],
+  query: SearchQuery,
+  config: Config,
+  filtersIn?: FiltersConfig,
+): Candidate[] {
+  const filters = { ...resolveFilters(config), ...(filtersIn ?? {}) };
+  const minSize = (filters.minSizeMB ?? 0) * 1_000_000;
+  const maxSize = (filters.maxSizeGB ?? 200) * 1_000_000_000;
+  const order = filters.qualities ?? ["2160p", "1080p", "720p", "480p"];
+
+  const scored: Candidate[] = [];
+  for (const candidate of candidates) {
+    if (candidate.protocol === "torrent") {
+      if (candidate.seeders !== undefined && candidate.seeders < (filters.minSeeders ?? 0)) continue;
+      if (!candidate.infoHash && !candidate.magnet) continue;
+    }
+    if (candidate.size !== undefined && candidate.size > 0) {
+      if (candidate.size < minSize || candidate.size > maxSize) continue;
+      // A multi-file pack's total size can be huge; keep it if no single file
+      // size is known, but drop obvious samples.
+      if (candidate.size < 15 * 1_000_000 && !candidate.adult && query.type === "movie") continue;
+    }
+    if (filters.excludeCam && demoteQuality(candidate)) continue;
+    if (filters.requireCached && !candidate.cachedBy?.length) continue;
+
+    const result = scoreCandidate(candidate, query);
+    if (result.rejected) continue;
+    candidate.score = result.score;
+    candidate.coverage = result.coverage;
+    scored.push(candidate);
+  }
+
+  // Dedupe by info hash, then by normalised title + size for NZB/web.
+  const byHash = new Map<string, Candidate>();
+  const byKey = new Map<string, Candidate>();
+  for (const candidate of scored) {
+    if (candidate.infoHash) {
+      const existing = byHash.get(candidate.infoHash);
+      if (existing) {
+        existing.cachedBy = [...new Set([...(existing.cachedBy ?? []), ...(candidate.cachedBy ?? [])])];
+        if ((candidate.seeders ?? 0) > (existing.seeders ?? 0)) existing.seeders = candidate.seeders;
+        if (!existing.poster && candidate.poster) existing.poster = candidate.poster;
+        if (!existing.metadataId && candidate.metadataId) existing.metadataId = candidate.metadataId;
+        if (candidate.sourceId !== existing.sourceId && !existing.sourceLabel.includes(candidate.sourceLabel)) {
+          existing.sourceLabel = `${existing.sourceLabel}, ${candidate.sourceLabel}`;
+        }
+        existing.score = Math.max(existing.score ?? 0, candidate.score ?? 0);
+        continue;
+      }
+      byHash.set(candidate.infoHash, candidate);
+      continue;
+    }
+    const key = `${normalizeText(candidate.title)}|${candidate.size ?? 0}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.cachedBy = [...new Set([...(existing.cachedBy ?? []), ...(candidate.cachedBy ?? [])])];
+      existing.score = Math.max(existing.score ?? 0, candidate.score ?? 0);
+      if (candidate.sourceId !== existing.sourceId && !existing.sourceLabel.includes(candidate.sourceLabel)) {
+        existing.sourceLabel = `${existing.sourceLabel}, ${candidate.sourceLabel}`;
+      }
+      continue;
+    }
+    byKey.set(key, candidate);
+  }
+
+  const unique = [...byHash.values(), ...byKey.values()];
+  unique.sort((a, b) => {
+    const cachedA = a.cachedBy?.length ? 1 : 0;
+    const cachedB = b.cachedBy?.length ? 1 : 0;
+    const qualityA = qualityRank(a.parsed.quality, order);
+    const qualityB = qualityRank(b.parsed.quality, order);
+    const seederA = Math.log10((a.seeders ?? 0) + 1);
+    const seederB = Math.log10((b.seeders ?? 0) + 1);
+    const totalA = (a.score ?? 0) * 100 + cachedA * 16 - qualityA * 2.2 + seederA * 1.4;
+    const totalB = (b.score ?? 0) * 100 + cachedB * 16 - qualityB * 2.2 + seederB * 1.4;
+    if (Math.abs(totalA - totalB) > 0.001) return totalB - totalA;
+    return (b.size ?? 0) - (a.size ?? 0);
+  });
+
+  return unique.slice(0, filters.maxResults ?? 50);
+}
+
+export function candidateLooksPlayable(candidate: Candidate): boolean {
+  if (candidate.protocol === "torrent") return Boolean(candidate.infoHash || candidate.magnet);
+  if (candidate.protocol === "nzb") return Boolean(candidate.nzbUrl);
+  return Boolean(candidate.webUrl);
+}
+
+export function candidateFileLooksVideo(candidate: Candidate): boolean {
+  if (candidate.protocol === "web") return true;
+  return isVideoFile(candidate.title);
+}

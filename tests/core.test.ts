@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { normalizeConfig, encodeConfig, decodeConfig, effectiveConfig, configFromEnv, resolveFilters, configuredDebrids, adultSites } from "../src/core/config.js";
+import { parseReleaseName, normalizeText, looksAdult } from "../src/core/title.js";
+import { rankCandidates, scoreCandidate } from "../src/core/scoring.js";
+import { seal, open, packId, unpackId } from "../src/core/tokens.js";
+import { base32ToHex, normalizeHash, parseSize, parseDate, formatBytes, pickVideoFile, extractHashFromMagnet, decodeHtmlEntities } from "../src/core/util.js";
+import type { Candidate, SearchQuery } from "../src/core/types.js";
+
+function candidate(partial: Partial<Candidate> & { title: string }): Candidate {
+  return {
+    key: partial.title,
+    protocol: "torrent",
+    sourceId: "test",
+    sourceLabel: "Test",
+    infoHash: "a".repeat(40),
+    ...partial,
+    parsed: partial.parsed ?? parseReleaseName(partial.title),
+  };
+}
+
+const movieQuery: SearchQuery = { type: "movie", title: "The Matrix", year: 1999 };
+
+test("parseReleaseName extracts movie tags", () => {
+  const parsed = parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GROUP");
+  assert.equal(parsed.year, 1999);
+  assert.equal(parsed.quality, "1080p");
+  assert.equal(parsed.source, "BluRay");
+  assert.equal(parsed.codec, "x264");
+  assert.equal(parsed.group, "GROUP");
+  assert.equal(normalizeText(parsed.cleanTitle), "the matrix");
+});
+
+test("parseReleaseName handles episodes, packs and hyphens", () => {
+  const episode = parseReleaseName("Breaking.Bad.S01E02.720p.WEB-DL.x264");
+  assert.equal(episode.season, 1);
+  assert.equal(episode.episode, 2);
+  assert.equal(episode.quality, "720p");
+  const pack = parseReleaseName("The.Show.S02.1080p.BluRay.x265");
+  assert.equal(pack.season, 2);
+  assert.equal(pack.isPack, true);
+  const hyphenated = parseReleaseName("Spider-Man.2002.1080p.BluRay.x264-SPARKS");
+  assert.equal(hyphenated.year, 2002);
+  assert.match(normalizeText(hyphenated.cleanTitle), /spider man/);
+});
+
+test("looksAdult detects common adult markers", () => {
+  assert.equal(looksAdult("Mia.Khalifa.XXX.1080p"), true);
+  assert.equal(looksAdult("The.Matrix.1999.1080p"), false);
+});
+
+test("config encode/decode round-trips and keeps keys private in output", () => {
+  const config = normalizeConfig({
+    name: "Test",
+    debrid: { realdebrid: "RDKEY", torbox: "TBKEY" },
+    newznab: [{ name: "nzb.life", url: "https://nzb.life/api", key: "NZBKEY", categories: [2000, 5000] }],
+    filters: { maxResults: 25, minSizeMB: 10 },
+    playback: { proxy: "always" },
+    adult: { tpdb: "TPDBKEY", web: { enabled: false } },
+  });
+  const encoded = encodeConfig(config);
+  const decoded = decodeConfig(encoded);
+  assert.deepEqual(decoded.debrid, config.debrid);
+  assert.equal(decoded.filters?.maxResults, 25);
+  assert.equal(decoded.playback?.proxy, "always");
+  assert.equal(decoded.adult?.web?.enabled, false);
+  assert.deepEqual(configuredDebrids(decoded), ["realdebrid", "torbox"]);
+  assert.deepEqual(resolveFilters(decoded).qualities, ["2160p", "1080p", "720p", "480p"]);
+});
+
+test("effectiveConfig fills gaps from the server but keeps user keys", () => {
+  const env = configFromEnv({
+    RD_KEY: "SERVER_RD",
+    TB_KEY: "SERVER_TB",
+    PROWLARR_URL: "https://prowlarr.local",
+    PROWLARR_KEY: "PK",
+    TPDB_KEY: "SERVER_TPDB",
+  } as never);
+  const user = normalizeConfig({ debrid: { realdebrid: "USER_RD" } });
+  const merged = effectiveConfig(user, env);
+  assert.equal(merged.debrid.realdebrid, "USER_RD");
+  assert.equal(merged.debrid.torbox, "SERVER_TB");
+  assert.equal(merged.prowlarr?.key, "PK");
+  assert.equal(merged.adult?.tpdb, "SERVER_TPDB");
+  const optedOut = normalizeConfig({ debrid: { realdebrid: "USER_RD" }, useServerKeys: false });
+  assert.equal(effectiveConfig(optedOut, env).debrid.torbox, undefined);
+});
+
+test("seal/open round-trips and rejects tampering", () => {
+  const token = seal({ hello: "world", n: 42 });
+  assert.deepEqual(open(token), { hello: "world", n: 42 });
+  const tampered = `${token.slice(0, -2)}AA`;
+  assert.throws(() => open(tampered));
+  assert.deepEqual(unpackId(packId({ a: [1, 2] })), { a: [1, 2] });
+});
+
+test("util helpers parse sizes, dates and info hashes", () => {
+  assert.equal(parseSize("1.5 GB"), 1_500_000_000);
+  assert.equal(parseSize(1024), 1024);
+  assert.equal(parseSize("nope"), undefined);
+  assert.equal(parseDate("2020-01-01T00:00:00Z"), Date.parse("2020-01-01T00:00:00Z"));
+  assert.equal(formatBytes(1_500_000_000), "1.5 GB");
+  assert.equal(base32ToHex("MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U"), "6162636465666768696a6b6c6d6e6f7071727374");
+  assert.equal(normalizeHash("A".repeat(40)), "a".repeat(40));
+  assert.equal(extractHashFromMagnet("magnet:?xt=urn:btih:" + "b".repeat(40)), "b".repeat(40));
+  assert.equal(decodeHtmlEntities("I ride my blond friend&#039;s bitch"), "I ride my blond friend's bitch");
+  assert.equal(decodeHtmlEntities("A &amp; B &#x2014; C&hellip;"), "A & B — C…");
+  assert.equal(decodeHtmlEntities("plain"), "plain");
+});
+
+test("pickVideoFile prefers the right episode over samples", () => {
+  const picked = pickVideoFile(
+    [
+      { name: "Show.S01E01.1080p.mkv", size: 2_000_000_000 },
+      { name: "Show.S01E02.1080p.mkv", size: 2_000_000_000 },
+      { name: "sample.mkv", size: 5_000_000 },
+    ],
+    { type: "series", title: "Show", season: 1, episode: 2 },
+  );
+  assert.equal(picked?.file.name, "Show.S01E02.1080p.mkv");
+});
+
+test("scoring rejects wrong episode and wrong year, keeps the match", () => {
+  const query: SearchQuery = { type: "series", title: "Breaking Bad", season: 1, episode: 2 };
+  const good = candidate({ title: "Breaking.Bad.S01E02.1080p.WEB-DL.x264" });
+  const wrongEp = candidate({ title: "Breaking.Bad.S01E03.1080p.WEB-DL.x264" });
+  const wrongShow = candidate({ title: "Better.Call.Saul.S01E02.1080p.WEB-DL.x264" });
+  assert.equal(scoreCandidate(good, query).rejected, false);
+  assert.equal(scoreCandidate(wrongEp, query).rejected, true);
+  assert.equal(scoreCandidate(wrongShow, query).rejected, true);
+
+  const wrongYear = candidate({ title: "Matrix.2021.1080p.WEB-DL.x264" });
+  assert.equal(scoreCandidate(wrongYear, movieQuery).rejected, true);
+});
+
+test("ranking dedupes by hash and prefers cached / relevant results", () => {
+  const config = normalizeConfig({});
+  const cached = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264", cachedBy: ["torbox"], seeders: 100 });
+  const plain = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264", seeders: 900 });
+  const other = candidate({ title: "The.Matrix.Reloaded.2003.1080p.BluRay.x264", infoHash: "c".repeat(40), seeders: 50 });
+  const ranked = rankCandidates([plain, cached, other], movieQuery, config);
+  assert.equal(ranked[0]?.cachedBy?.[0], "torbox");
+  assert.ok(ranked.length <= 2);
+});
+
+test("adult site defaults and filters apply", () => {
+  const config = normalizeConfig({});
+  assert.deepEqual(adultSites(config), ["pornhub", "xvideos", "xhamster", "eporner", "spankbang"]);
+  assert.equal(configuredDebrids(config).length, 0);
+});

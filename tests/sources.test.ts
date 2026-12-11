@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHttp, type HttpClient, type HttpOptions } from "../src/core/http.js";
+import { createLogger } from "../src/core/logger.js";
+import { normalizeConfig } from "../src/core/config.js";
+import { apibaySource } from "../src/sources/torrent/apibay.js";
+import { knabenSource } from "../src/sources/torrent/knaben.js";
+import { createNewznabSource } from "../src/sources/nzb/newznab.js";
+import { runSearch } from "../src/pipeline/search.js";
+import type { SourceContext } from "../src/sources/types.js";
+
+const logger = createLogger({ module: "test" });
+
+function fakeHttp(handler: (url: string, opts?: HttpOptions) => { json?: unknown; text?: string }): HttpClient {
+  const json = async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+    const result = handler(url, opts);
+    if (result.json === undefined) throw new Error(`unexpected json request: ${url}`);
+    return result.json as T;
+  };
+  const text = async (url: string, opts?: HttpOptions) => {
+    const result = handler(url, opts);
+    return {
+      status: 200,
+      headers: new Headers(),
+      body: result.text ?? JSON.stringify(result.json ?? {}),
+      url,
+    };
+  };
+  return {
+    json,
+    text,
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => {
+      const result = handler(url);
+      return new Response(result.text ?? JSON.stringify(result.json ?? {}), { status: 200 });
+    },
+  };
+}
+
+const ctx = (http: HttpClient, config = normalizeConfig({})): SourceContext => ({
+  config,
+  http,
+  logger,
+  baseUrl: "http://localhost:7000",
+});
+
+test("apibay source maps rows and filters adult", async () => {
+  const http = fakeHttp(() => ({
+    json: [
+      {
+        id: "1",
+        name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+        info_hash: "a".repeat(40),
+        seeders: "120",
+        leechers: "4",
+        size: "2000000000",
+        category: "207",
+        num_files: "3",
+        added: "1700000000",
+      },
+      {
+        id: "2",
+        name: "Some.Adult.Scene.XXX.2160p",
+        info_hash: "b".repeat(40),
+        seeders: "10",
+        size: "5000000000",
+        category: "505",
+      },
+    ],
+  }));
+  const rows = await apibaySource.search(
+    { type: "movie", title: "The Matrix", year: 1999 },
+    ctx(http),
+    10,
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.infoHash, "a".repeat(40));
+  assert.equal(rows[0]?.seeders, 120);
+  assert.equal(rows[0]?.parsed.quality, "1080p");
+});
+
+test("knaben source builds candidates from its POST response", async () => {
+  let body: unknown;
+  const http = fakeHttp((_url, opts) => {
+    body = opts?.body ? JSON.parse(String(opts.body)) : undefined;
+    return {
+      json: {
+        hits: [
+          {
+            hash: "c".repeat(40),
+            title: "The.Matrix.1999.2160p.UHD.BluRay.x265",
+            bytes: 12_000_000_000,
+            seeders: 44,
+            peers: 3,
+            tracker: "Example",
+            categoryId: [2000000],
+            date: "2024-01-01",
+          },
+        ],
+      },
+    };
+  });
+  const rows = await knabenSource.search({ type: "movie", title: "The Matrix", year: 1999 }, ctx(http), 5);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.parsed.quality, "2160p");
+  assert.equal((body as { query?: string }).query, "The Matrix 1999");
+});
+
+test("newznab source parses RSS items into NZB candidates", async () => {
+  const xml = `<?xml version="1.0"?>
+<rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/" version="2.0">
+  <channel>
+    <item>
+      <title>Breaking.Bad.S01E02.720p.WEB-DL.x264-GRP</title>
+      <guid>nzb-123</guid>
+      <link>https://nzb.life/get/nzb-123</link>
+      <pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate>
+      <category>5000</category>
+      <size>1500000000</size>
+      <newznab:attr name="size" value="1500000000"/>
+    </item>
+  </channel>
+</rss>`;
+  const http = fakeHttp(() => ({ text: xml }));
+  const source = createNewznabSource({ name: "nzb.life", url: "https://nzb.life/api", key: "KEY" });
+  const rows = await source.search(
+    { type: "series", title: "Breaking Bad", season: 1, episode: 2 },
+    ctx(http),
+    10,
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.protocol, "nzb");
+  assert.equal(rows[0]?.nzbUrl, "https://nzb.life/get/nzb-123");
+  assert.equal(rows[0]?.size, 1_500_000_000);
+  assert.equal(rows[0]?.parsed.quality, "720p");
+});
+
+test("pipeline ranks apibay results without a debrid account", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "1",
+            name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+            info_hash: "d".repeat(40),
+            seeders: "500",
+            size: "2000000000",
+            category: "207",
+          },
+          {
+            id: "2",
+            name: "The.Matrix.Reloaded.2003.1080p.BluRay.x264-GROUP",
+            info_hash: "e".repeat(40),
+            seeders: "50",
+            size: "2000000000",
+            category: "207",
+          },
+        ],
+      };
+    }
+    return { json: [] };
+  });
+  const config = normalizeConfig({
+    torrent: { knaben: false, yts: false, eztv: false, torrentscsv: false },
+  });
+  const results = await runSearch(
+    config,
+    { type: "movie", title: "The Matrix", year: 1999 },
+    { http, logger, baseUrl: "http://localhost:7000" },
+  );
+  assert.ok(results.length >= 1);
+  assert.equal(results[0]?.infoHash, "d".repeat(40));
+});
+
+test("createHttp is importable for production wiring", () => {
+  assert.equal(typeof createHttp, "function");
+});

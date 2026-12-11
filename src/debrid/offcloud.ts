@@ -1,0 +1,299 @@
+import { createCache, cacheKey } from "../core/cache.js";
+import { pace } from "../core/pacer.js";
+import { basename, extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
+import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
+import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
+
+const BASE = "https://offcloud.com/api";
+
+const linkCache = createCache<ResolvedLink>({ max: 1000, ttlMs: 3.5 * 60 * 60_000 });
+const historyCache = createCache<OcHistoryItem[]>({ max: 10, ttlMs: 45_000 });
+
+interface OcHistoryItem {
+  requestId?: string;
+  status?: string;
+  fileName?: string;
+  originalLink?: string;
+}
+
+interface OcFile {
+  id?: string;
+  name?: string;
+  size?: number;
+  path?: string;
+  url?: string;
+}
+
+interface OcStatus {
+  status?: string | { status?: string };
+  requestId?: string;
+  fileName?: string;
+  url?: string;
+  links?: string[];
+  files?: OcFile[];
+}
+
+function headers(key: string): Record<string, string> {
+  return {
+    authorization: `Bearer ${key}`,
+    accept: "application/json",
+  };
+}
+
+function withKey(key: string, path: string): string {
+  const url = new URL(`${BASE}${path}`);
+  url.searchParams.set("key", key);
+  return url.toString();
+}
+
+async function request<T>(
+  ctx: DebridContext,
+  path: string,
+  init: { method?: string; json?: unknown; timeoutMs?: number } = {},
+): Promise<T> {
+  await pace(`oc:${ctx.key}`, 150);
+  return ctx.http.json<T>(withKey(ctx.key, path), {
+    method: init.method ?? "GET",
+    headers: {
+      ...headers(ctx.key),
+      ...(init.json !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+    timeoutMs: init.timeoutMs ?? 20_000,
+    signal: ctx.signal,
+  });
+}
+
+function hashFromUrl(url: string | undefined): string | undefined {
+  return url ? extractHashFromMagnet(url) : undefined;
+}
+
+async function history(ctx: DebridContext): Promise<OcHistoryItem[]> {
+  return historyCache.getOrSet(cacheKey(["oc-history", ctx.key]), 45_000, async () => {
+    const data = await request<OcHistoryItem[] | { history?: OcHistoryItem[] }>(ctx, "/cloud/history", {
+      timeoutMs: 15_000,
+    });
+    if (Array.isArray(data)) return data;
+    return Array.isArray(data?.history) ? data.history : [];
+  });
+}
+
+async function addCloud(ctx: DebridContext, url: string): Promise<{ requestId?: string; status?: string }> {
+  const data = await request<OcStatus & { not_available?: string; error?: string }>(ctx, "/cloud", {
+    method: "POST",
+    json: { url },
+    timeoutMs: 25_000,
+  });
+  if (data?.error) throw new Error(`Offcloud: ${data.error}`);
+  if (data?.not_available) throw new Error(`Offcloud: plan does not cover ${data.not_available}`);
+  const requestId = data?.requestId;
+  if (!requestId) throw new Error("Offcloud did not return a request id");
+  historyCache.delete(cacheKey(["oc-history", ctx.key]));
+  return { requestId, status: typeof data.status === "string" ? data.status : undefined };
+}
+
+function statusOf(data: OcStatus | undefined): string {
+  if (!data) return "";
+  if (typeof data.status === "string") return data.status;
+  if (data.status && typeof data.status === "object" && typeof data.status.status === "string") {
+    return data.status.status;
+  }
+  return "";
+}
+
+async function pollStatus(ctx: DebridContext, requestId: string, deadline: number): Promise<OcStatus> {
+  let last = "";
+  while (Date.now() < deadline) {
+    if (ctx.signal?.aborted) throw new Error("Offcloud resolve aborted");
+    const data = await request<OcStatus>(ctx, "/cloud/status", {
+      method: "POST",
+      json: { requestId },
+      timeoutMs: 15_000,
+    });
+    last = statusOf(data);
+    if (/^downloaded$/i.test(last)) return data;
+    if (/error|canceled|cancelled|failed/i.test(last)) throw new Error(`Offcloud failed: ${last}`);
+    await sleep(1_000, ctx.signal);
+  }
+  throw new Error(`Offcloud timed out (last status: ${last || "unknown"})`);
+}
+
+function filesFromExplore(data: unknown): OcFile[] {
+  if (!data) return [];
+  if (Array.isArray(data)) {
+    return data
+      .map((entry): OcFile | undefined => {
+        if (typeof entry === "string") {
+          return { name: basename(entry.split("?")[0] ?? entry), url: entry };
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const url = typeof rec.url === "string" ? rec.url : undefined;
+          const name = typeof rec.name === "string" ? rec.name : url ? basename(url.split("?")[0] ?? url) : undefined;
+          if (url) return { url, ...(name ? { name } : {}), ...(typeof rec.size === "number" ? { size: rec.size } : {}) };
+        }
+        return undefined;
+      })
+      .filter((file): file is OcFile => Boolean(file));
+  }
+  if (typeof data === "object") {
+    const files = (data as { files?: unknown }).files;
+    if (Array.isArray(files)) return filesFromExplore(files);
+  }
+  return [];
+}
+
+async function explore(ctx: DebridContext, requestId: string): Promise<OcFile[]> {
+  try {
+    const data = await request<unknown>(ctx, `/cloud/explore/${encodeURIComponent(requestId)}?format=detailed`, {
+      timeoutMs: 20_000,
+    });
+    const files = filesFromExplore(data);
+    if (files.length) return files;
+  } catch {
+    // Some accounts only expose the plain list.
+  }
+  try {
+    const data = await request<string>(ctx, `/cloud/list/${encodeURIComponent(requestId)}`, { timeoutMs: 15_000 });
+    return filesFromExplore(
+      String(data)
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function pickFile(files: OcFile[], query: SearchQuery): { file: OcFile; index: number } | undefined {
+  const mapped = files.map((file, index) => ({ file, index }));
+  const videos = mapped.filter(({ file }) => (file.name ? isVideoFile(file.name) : true));
+  const pool = videos.length ? videos : mapped;
+  if (!query.season && !query.episode) {
+    return [...pool].sort((a, b) => (b.file.size ?? 0) - (a.file.size ?? 0))[0];
+  }
+  const picked = pickVideoFile(
+    pool.map(({ file }) => ({ name: file.name ?? "", size: file.size, id: file.id })),
+    query,
+  );
+  if (!picked) return undefined;
+  return pool[picked.index];
+}
+
+export const offcloudProvider: DebridProvider = {
+  id: "offcloud",
+  label: "Offcloud",
+  supportsTorrent: true,
+  supportsUsenet: true,
+  supportsCacheCheck: true,
+  async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
+    const out = new Map<string, CachedResult>();
+    if (!hashes.length) return out;
+    const batch = hashes.slice(0, 40);
+    try {
+      const data = await request<unknown>(ctx, "/cache/info", {
+        method: "POST",
+        json: { urls: batch.map((hash) => `magnet:?xt=urn:btih:${hash}`) },
+        timeoutMs: 9_000,
+      });
+      if (Array.isArray(data)) {
+        batch.forEach((hash, index) => {
+          const entry = data[index];
+          const cached =
+            typeof entry === "boolean"
+              ? entry
+              : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+          const files = entry && typeof entry === "object" ? filesFromExplore(entry) : [];
+          out.set(hash, {
+            cached,
+            ...(cached && files.length
+              ? {
+                  files: files.map((file) => ({
+                    ...(file.name ? { name: file.name } : { name: "" }),
+                    ...(file.size ? { size: file.size } : {}),
+                  })),
+                }
+              : {}),
+          });
+        });
+      } else if (data && typeof data === "object") {
+        for (const hash of batch) {
+          const entry = (data as Record<string, unknown>)[hash];
+          const cached =
+            typeof entry === "boolean" ? entry : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+          out.set(hash, { cached });
+        }
+      }
+    } catch (error) {
+      ctx.logger.debug({ err: String(error) }, "Offcloud cache check failed");
+      try {
+        const data = await request<Record<string, boolean> | boolean[]>(ctx, "/cache", {
+          method: "POST",
+          json: { hashes: batch },
+          timeoutMs: 9_000,
+        });
+        batch.forEach((hash, index) => {
+          const value = Array.isArray(data) ? data[index] : data?.[hash];
+          out.set(hash, { cached: Boolean(value) });
+        });
+      } catch {
+        // leave unresolved
+      }
+    }
+    return out;
+  },
+  async resolve(candidate, query, ctx, opts): Promise<ResolvedLink> {
+    const hash = candidate.infoHash ?? hashFromUrl(candidate.magnet);
+    const cacheId = cacheKey([
+      "oc-link",
+      ctx.key,
+      hash ?? candidate.nzbUrl,
+      query.season,
+      query.episode,
+      opts.fileHint,
+    ]);
+    const cached = linkCache.get(cacheId);
+    if (cached) return cached;
+
+    const deadline = Date.now() + Math.max(15_000, opts.timeoutMs);
+    let requestId: string | undefined;
+    if (hash) {
+      const existing = (await history(ctx).catch(() => [])).find(
+        (item) => hashFromUrl(item.originalLink) === hash && /downloaded/i.test(item.status ?? ""),
+      );
+      requestId = existing?.requestId;
+    }
+    if (!requestId) {
+      const added = await addCloud(ctx, candidate.magnet ?? candidate.nzbUrl ?? "");
+      requestId = added.requestId;
+    }
+    if (!requestId) throw new Error("Offcloud could not create a cloud request");
+    const status = await pollStatus(ctx, requestId, deadline);
+    let files: OcFile[] = filesFromExplore(status.files ?? []);
+    if (!files.length && status.url) files = [{ name: status.fileName ?? candidate.title, url: status.url }];
+    if (!files.length && status.links?.length) {
+      files = status.links.map((url) => ({ name: basename(url.split("?")[0] ?? url), url }));
+    }
+    if (!files.length) files = await explore(ctx, requestId);
+    if (!files.length) throw new Error("Offcloud returned no downloadable files");
+    const picked = pickFile(files, query);
+    const url = picked?.file.url ?? files[0]?.url;
+    if (!url) throw new Error("Offcloud returned no usable file URL");
+    const resolved: ResolvedLink = {
+      url,
+      ...(picked?.file.name ?? files[0]?.name ? { filename: picked?.file.name ?? files[0]?.name } : {}),
+      ...(picked?.file.size ?? files[0]?.size ? { size: picked?.file.size ?? files[0]?.size } : {}),
+      provider: "offcloud",
+    };
+    linkCache.set(cacheId, resolved);
+    return resolved;
+  },
+};
+
+export function resetOffcloudCachesForTests(): void {
+  linkCache.clear();
+  historyCache.clear();
+}
+
+export { OcStatus };
