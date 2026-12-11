@@ -117,6 +117,31 @@ docker compose up -d
 
 Mount a volume at `/data` and set `SECRET_FILE=/data/quantum-secret` if you want play tokens to survive container restarts without a fixed `SECRET`. Without a fixed secret, tokens are valid for the lifetime of the process.
 
+## Behind Coolify/Traefik (ultra)
+
+Production runs on `ultra` inside the existing Coolify `coolify` Docker network. `coolify-proxy` (Traefik v3.7) terminates TLS with its `letsencrypt` HTTP-01 resolver; the app publishes **no host port**, so only Traefik can reach it.
+
+- URL: `https://qntm.okaycha.mp`
+- DNS: the `*.okaycha.mp` wildcard already points at the host (`45.136.213.58`), DNS-only, so Traefik issues a real Let's Encrypt certificate.
+- Source: `/opt/quantum`, data: `/opt/quantum/data` (`quantum-secret`, mode `0600`).
+- Container: `quantum`, non-root `node` user, healthcheck, `restart: unless-stopped`.
+
+```bash
+ssh root@ultra
+cd /opt/quantum
+openssl rand -hex 32 > data/quantum-secret && chmod 600 data/quantum-secret
+docker compose -f deploy/coolify-quantum.yml up -d --build
+```
+
+Traefik labels in [`deploy/coolify-quantum.yml`](deploy/coolify-quantum.yml) add HTTP→HTTPS redirect, HSTS (one year, subdomains), `nosniff`, `frameDeny`, referrer policy and compression. To move the addon to another subdomain, change the `Host(...)` rules and `PUBLIC_URL`, then `docker compose up -d`.
+
+Verify from outside the host:
+
+```bash
+curl -sS https://qntm.okaycha.mp/health
+curl -sS https://qntm.okaycha.mp/manifest.json | head -c 200
+```
+
 ## How it works
 
 ```

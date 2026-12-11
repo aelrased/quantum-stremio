@@ -1,0 +1,46 @@
+# Quantum behind the existing Coolify Traefik proxy (ultra).
+# On the host: cd /opt/quantum && docker compose -f deploy/coolify-quantum.yml up -d
+# The app publishes no host port; Traefik reaches it over the external "coolify" network.
+name: quantum
+
+services:
+  quantum:
+    build: .
+    image: quantum-stremio:latest
+    container_name: quantum
+    restart: unless-stopped
+    networks:
+      - coolify
+    volumes:
+      - /opt/quantum/data:/data
+    environment:
+      NODE_ENV: production
+      PORT: "7010"
+      HOST: 0.0.0.0
+      PUBLIC_URL: ${PUBLIC_URL:-https://qntm.okaycha.mp}
+      SECRET_FILE: /data/quantum-secret
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.quantum.rule: "Host(`qntm.okaycha.mp`)"
+      traefik.http.routers.quantum.entrypoints: https
+      traefik.http.routers.quantum.tls: "true"
+      traefik.http.routers.quantum.tls.certresolver: letsencrypt
+      traefik.http.routers.quantum.service: quantum
+      traefik.http.routers.quantum.middlewares: quantum-secure,quantum-compress
+      traefik.http.routers.quantum-http.rule: "Host(`qntm.okaycha.mp`)"
+      traefik.http.routers.quantum-http.entrypoints: http
+      traefik.http.routers.quantum-http.middlewares: quantum-redirect
+      traefik.http.middlewares.quantum-redirect.redirectscheme.scheme: https
+      traefik.http.middlewares.quantum-redirect.redirectscheme.permanent: "true"
+      traefik.http.middlewares.quantum-secure.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.quantum-secure.headers.stsIncludeSubdomains: "true"
+      traefik.http.middlewares.quantum-secure.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.quantum-secure.headers.frameDeny: "true"
+      traefik.http.middlewares.quantum-secure.headers.referrerPolicy: no-referrer
+      traefik.http.middlewares.quantum-compress.compress: "true"
+      traefik.http.services.quantum.loadbalancer.server.port: "7010"
+
+networks:
+  coolify:
+    external: true
