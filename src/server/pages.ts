@@ -262,6 +262,8 @@ export function configurePage(
   const indexStatus = opts.indexed
     ? `${opts.indexed.toLocaleString("en")} file links indexed${opts.updatedAt ? ` · updated ${relativeTime(opts.updatedAt)}` : ""}`
     : "No file links indexed yet — add index sources below, then refresh or wait for the background crawler.";
+  const dorkValue = (config.files?.index?.dorks ?? []).join("\n");
+  const searchValue = config.files?.index?.search ?? "";
 
   return shell(
     "Configure Quantum",
@@ -335,7 +337,21 @@ export function configurePage(
           <div><label for="indexRefresh">Refresh the index every (hours, 0 = manual)</label>
             <input id="indexRefresh" type="number" min="0" max="168" value="${config.files?.index?.refreshHours ?? 6}"/></div>
         </div>
-        <p class="hint">Use <code>{page}</code> in a URL to crawl numbered pages; pages with a <code>rel=next</code> link are followed automatically. Sources are crawled server-side; only add pages you are allowed to read. Refreshing immediately needs the server's <code>FILE_INDEX_TOKEN</code>.</p>
+        <label for="dorks">Dork queries — one per line (search engines, not pages)</label>
+        <textarea id="dorks" placeholder="site:filejoker.net 1080p">${esc(dorkValue)}</textarea>
+        <div class="two">
+          <div><label for="indexSearch">Dork backend</label>
+            <select id="indexSearch">
+              <option value="" ${searchValue ? "" : "selected"}>auto (Google CSE → Searx → Brave)</option>
+              <option value="google" ${searchValue === "google" ? "selected" : ""}>Google Custom Search (API key)</option>
+              <option value="searx" ${searchValue === "searx" ? "selected" : ""}>SearxNG (SEARX_URL)</option>
+              <option value="brave" ${searchValue === "brave" ? "selected" : ""}>Brave Search (keyless, best-effort)</option>
+            </select></div>
+          <div><label for="indexDorkResults">Results per dork</label>
+            <input id="indexDorkResults" type="number" min="1" max="50" value="${config.files?.index?.maxResultsPerDork ?? 10}"/></div>
+        </div>
+        <div class="row"><button class="btn secondary" type="button" id="fillDorks">Insert starter dorks</button></div>
+        <p class="hint">Dorks ask a search engine for pages it already indexed; FileJoker itself is never crawled. Use <code>{page}</code> in a URL to crawl numbered pages, and pages with a <code>rel=next</code> link are followed automatically. Immediate refresh needs the server's <code>FILE_INDEX_TOKEN</code>.</p>
         <div class="two">
           <div><label for="filejokerKey">FileJoker API key</label><input id="filejokerKey" type="password" autocomplete="off" value=""/></div>
           <div><label for="gofileToken">GoFile token (optional)</label><input id="gofileToken" type="password" autocomplete="off" value=""/></div>
@@ -430,6 +446,10 @@ function build(){
   }).filter(Boolean);
   const hrs=Math.round(+$("indexRefresh").value);
   const idxCfg={...(idxPages.length?{pages:idxPages}:{}),...((Number.isFinite(hrs)&&hrs>=0)?{refreshHours:hrs}:{})};
+  const dorks=lines($("dorks").value).slice(0,40); if(dorks.length)idxCfg.dorks=dorks;
+  const searchSel=$("indexSearch").value; if(searchSel)idxCfg.search=searchSel;
+  const perDork=Math.round(+$("indexDorkResults").value);
+  if(Number.isFinite(perDork)&&perDork>0)idxCfg.maxResultsPerDork=Math.min(50,perDork);
   if(Object.keys(idxCfg).length)files.index=idxCfg;
   const hosters={};
   const fj=$("filejokerKey").value.trim(); if(fj)hosters.filejoker={apiKey:fj};
@@ -460,6 +480,18 @@ $("form").addEventListener("submit",(e)=>{
 $("copy").addEventListener("click",async()=>{
   const url=$("install").dataset.url; if(!url)return;
   try{await navigator.clipboard.writeText(url);$("copy").textContent="Copied!";setTimeout(()=>$("copy").textContent="Copy manifest URL",1600);}catch{}
+});
+$("fillDorks").addEventListener("click",()=>{
+  $("dorks").value=[
+    "site:filejoker.net 1080p",
+    "site:filejoker.net 2160p",
+    "site:filejoker.net 720p",
+    "site:filejoker.net mkv",
+    "site:filejoker.net mp4",
+    "site:filejoker.net x265",
+    "site:filejoker.net HEVC",
+    "site:filejoker.net S01"
+  ].join("\\n");
 });
 </script>`,
   );

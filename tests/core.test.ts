@@ -215,6 +215,9 @@ test("file index sources round-trip through the config URL", () => {
       index: {
         refreshHours: 3,
         pages: [{ name: "Board", url: "https://example.com/latest?page={page}", pages: 5 }],
+        dorks: ["site:filejoker.net 1080p"],
+        search: "brave",
+        maxResultsPerDork: 12,
       },
     },
   });
@@ -222,4 +225,7 @@ test("file index sources round-trip through the config URL", () => {
   assert.equal(decoded.files?.index?.refreshHours, 3);
   assert.equal(decoded.files?.index?.pages?.[0]?.url, "https://example.com/latest?page={page}");
   assert.equal(decoded.files?.index?.pages?.[0]?.pages, 5);
+  assert.deepEqual(decoded.files?.index?.dorks, ["site:filejoker.net 1080p"]);
+  assert.equal(decoded.files?.index?.search, "brave");
+  assert.equal(decoded.files?.index?.maxResultsPerDork, 12);
 });

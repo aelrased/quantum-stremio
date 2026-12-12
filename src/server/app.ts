@@ -29,6 +29,7 @@ import {
   type FileIndexState,
 } from "../sources/files/index-store.js";
 import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
+import { selectPresets } from "../sources/files/presets.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
 import { formatBytes } from "../core/util.js";
 
@@ -113,6 +114,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   }
 
   const indexFile = fileIndexPath();
+  const presets = selectPresets(process.env.FILE_INDEX_PRESETS);
   let indexState: FileIndexState | undefined;
   let indexLoadedAt = 0;
   let indexTimer: ReturnType<typeof setInterval> | undefined;
@@ -480,14 +482,15 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!indexAuthorized(req)) {
       return reply.code(401).send({ error: "Invalid index token" });
     }
-    if (!hasIndexSources(envConfig)) {
-      return reply.code(400).send({ error: "No feeds or index pages configured" });
+    if (!hasIndexSources(envConfig, presets)) {
+      return reply.code(400).send({ error: "No feeds, index pages or dorks configured" });
     }
     try {
       const report = await refreshFileIndex(
         envConfig,
-        { http, logger: logger.child({ route: "file-index" }) },
+        { http, logger: logger.child({ route: "file-index" }), ...(envConfig.files?.smgCookie ? { cookie: envConfig.files.smgCookie } : {}) },
         indexFile,
+        { presets },
       );
       indexState = await loadFileIndex(indexFile);
       sendJson(reply, report);
@@ -521,14 +524,19 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     return reply.redirect(target);
   });
 
-  if (opts.scheduleIndexRefresh && envConfig.files?.index?.enabled !== false && hasIndexSources(envConfig)) {
+  if (opts.scheduleIndexRefresh && envConfig.files?.index?.enabled !== false && hasIndexSources(envConfig, presets)) {
     const hours = envConfig.files?.index?.refreshHours ?? 6;
     const refresh = async (): Promise<void> => {
       try {
         const report = await refreshFileIndex(
           envConfig,
-          { http, logger: logger.child({ route: "file-index" }) },
+          {
+            http,
+            logger: logger.child({ route: "file-index" }),
+            ...(envConfig.files?.smgCookie ? { cookie: envConfig.files.smgCookie } : {}),
+          },
           indexFile,
+          { presets },
         );
         indexState = await loadFileIndex(indexFile);
         logger.info(

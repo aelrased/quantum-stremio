@@ -55,6 +55,12 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `FILE_INDEX_ENABLED` | `false` disables the local index and its refresh timer |
 | `FILE_INDEX_REFRESH_HOURS` | Background refresh interval (default `6`, `0` disables the timer) |
 | `FILE_INDEX_PAGES` | JSON array of `{ "name", "url", "pages"? }` listing pages to crawl (`{page}` placeholder supported) |
+| `FILE_INDEX_DORKS` | JSON array or newline list of search queries used to discover hoster links |
+| `FILE_INDEX_SEARCH` | Dork backend: `google`, `searx` or `brave` (auto-detected when unset) |
+| `FILE_INDEX_DORK_RESULTS` | Results read per dork (default `10`) |
+| `FILE_INDEX_PRESETS` | Built-in sources: `scnlog`, `rlsbb`, or `all` |
+| `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | Google Custom Search credentials for the google backend |
+| `SEARX_URL` | SearxNG base URL for the searx backend |
 | `FILE_INDEX_TOKEN` | Enables `POST /api/files/refresh` when the `x-index-token` header matches |
 | `SMG_COOKIE` | `forums.socialmediagirls.com` session cookie (hidden file links) |
 | `FILEJOKER_API_KEY` | FileJoker API key (`api.filejoker.net`) |
@@ -95,9 +101,20 @@ Build the index once:
 
 ```bash
 npm run index:files
+npm run index:files -- --dorks --presets   # starter dorks + built-in feeds
 ```
 
-You can also add sources in <http://localhost:7010/configure> under **File search, RSS feeds & file hosts**: one `Name | URL | pages` line per listing page, plus the refresh interval. The server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6 hours) and exposes:
+Dorks find FileJoker pages through a search engine instead of crawling the host (its `robots.txt` disallows crawling). Backends, in auto order:
+
+- **google** — official Custom Search JSON API (`GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX`).
+- **searx** — any SearxNG instance with JSON output (`SEARX_URL`).
+- **brave** — keyless Brave Search HTML, best-effort and rate-limited.
+
+Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, or `all`. Nothing is enabled by default.
+
+Keyless Brave requests are frequently rate-limited (HTTP 429) when sent from a server; the Google CSE backend is the reliable path, and the free tier is 100 queries/day.
+
+You can also add sources in <http://localhost:7010/configure> under **File search, RSS feeds & file hosts**: one `Name | URL | pages` line per listing page, plus dorks, backend and refresh interval. The server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6 hours) and exposes:
 
 - `GET /api/files/status` — entry count, last update and configured sources.
 - `POST /api/files/refresh` — with `x-index-token: $FILE_INDEX_TOKEN`, crawl now.

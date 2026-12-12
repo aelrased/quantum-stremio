@@ -96,6 +96,12 @@ export interface FileIndexConfig {
   refreshHours?: number;
   /** Extra HTML listing pages to crawl for hoster links. */
   pages?: FileIndexPage[];
+  /** Search queries ("dorks") used to discover hoster links. */
+  dorks?: string[];
+  /** Search backend for dorks. Auto-detected when omitted. */
+  search?: "google" | "brave" | "searx";
+  /** Maximum results to read per dork. */
+  maxResultsPerDork?: number;
 }
 
 export interface FilesConfig {

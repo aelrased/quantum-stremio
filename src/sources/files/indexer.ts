@@ -3,6 +3,13 @@ import type { Config, FileIndexPage, Logger, RssFeedConfig } from "../../core/ty
 import { decodeHtmlEntities, truncate } from "../../core/util.js";
 import { extractHosterLinks, hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
+import { DEFAULT_DORKS, resolveDorkProvider, runDork } from "./discovery.js";
+import {
+  presetFeeds,
+  presetPages,
+  smgFeedSources,
+  type IndexPreset,
+} from "./presets.js";
 import {
   fileIndexFilename,
   loadFileIndex,
@@ -25,6 +32,8 @@ export interface IndexContext {
   http: HttpClient;
   logger: Logger;
   signal?: AbortSignal;
+  /** Session cookie for feeds that need one (Social Media Girls). */
+  cookie?: string;
 }
 
 export interface IndexSourceReport {
@@ -39,6 +48,44 @@ export interface IndexReport {
   total: number;
   updatedAt: number;
   sources: IndexSourceReport[];
+}
+
+export interface RefreshOptions {
+  /** Built-in/extra presets to include for this run. */
+  presets?: IndexPreset[];
+  /** Override the dorks from config (CLI --dorks). */
+  dorks?: string[];
+}
+
+const MAX_DORK_PAGE_FETCHES = 20;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function cookieFor(url: string, ctx: IndexContext): Record<string, string> {
+  if (!ctx.cookie) return {};
+  try {
+    if (/(?:^|\.)socialmediagirls\.com$/i.test(new URL(url).hostname)) {
+      return { cookie: ctx.cookie };
+    }
+  } catch {
+    // ignore malformed URLs here; config validation handles feed/page URLs
+  }
+  return {};
+}
+
+function feedHeaders(feed: RssFeedConfig, ctx: IndexContext): Record<string, string> {
+  return cookieFor(feed.url, ctx);
+}
+
+function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
+  const seen = new Set<string>();
+  return feeds.filter((feed) => {
+    if (seen.has(feed.url)) return false;
+    seen.add(feed.url);
+    return true;
+  });
 }
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
@@ -112,7 +159,10 @@ async function crawlFeed(
     timeoutMs: 15_000,
     retries: 1,
     signal: ctx.signal,
-    headers: { accept: "application/rss+xml, application/xml, text/xml, text/html" },
+    headers: {
+      accept: "application/rss+xml, application/xml, text/xml, text/html",
+      ...feedHeaders(feed, ctx),
+    },
   });
   const entries: FileIndexEntry[] = [];
   const items = parseFeed(response.body).slice(0, 500);
@@ -133,7 +183,7 @@ async function crawlFeed(
     if (!found && item.link && articleFetches < MAX_ARTICLE_FETCHES && /^https?:\/\//i.test(item.link)) {
       articleFetches += 1;
       try {
-        const html = await fetchHtml(item.link, ctx);
+        const html = await fetchHtml(item.link, ctx, { headers: cookieFor(item.link, ctx) });
         entries.push(...extractPageEntries(html, item.link, feed.name, addedAt));
       } catch (error) {
         ctx.logger.debug({ err: String(error), url: item.link }, "index article failed");
@@ -179,7 +229,7 @@ async function crawlPage(page: FileIndexPage, ctx: IndexContext, now: number): P
     visited.add(url);
     let html: string;
     try {
-      html = await fetchHtml(url, ctx);
+      html = await fetchHtml(url, ctx, { headers: cookieFor(url, ctx) });
     } catch (error) {
       ctx.logger.debug({ err: String(error), url }, "index page failed");
       break;
@@ -198,9 +248,15 @@ async function crawlPage(page: FileIndexPage, ctx: IndexContext, now: number): P
   return entries;
 }
 
-export function hasIndexSources(config: Config): boolean {
+export function hasIndexSources(config: Config, presets: IndexPreset[] = []): boolean {
   if (config.files?.index?.enabled === false || config.files?.enabled === false) return false;
-  return Boolean(config.files?.feeds?.length || config.files?.index?.pages?.length);
+  return Boolean(
+    config.files?.feeds?.length ||
+      config.files?.index?.pages?.length ||
+      config.files?.index?.dorks?.length ||
+      presets.length ||
+      smgFeedSources(config).length,
+  );
 }
 
 /**
@@ -211,6 +267,7 @@ export async function refreshFileIndex(
   config: Config,
   ctx: IndexContext,
   path?: string,
+  opts: RefreshOptions = {},
 ): Promise<IndexReport> {
   const state = await loadFileIndex(path);
   const now = Date.now();
@@ -218,7 +275,15 @@ export async function refreshFileIndex(
   const found: FileIndexEntry[] = [];
   let scanned = 0;
 
-  for (const feed of config.files?.feeds ?? []) {
+  const presets = opts.presets ?? [];
+  const feeds = uniqueFeeds([
+    ...(config.files?.feeds ?? []),
+    ...presetFeeds(presets),
+    ...smgFeedSources(config),
+  ]);
+  const pages = [...(config.files?.index?.pages ?? []), ...presetPages(presets)];
+
+  for (const feed of feeds) {
     scanned += 1;
     try {
       const entries = await crawlFeed(feed, ctx, now);
@@ -229,7 +294,7 @@ export async function refreshFileIndex(
     }
   }
 
-  for (const page of config.files?.index?.pages ?? []) {
+  for (const page of pages) {
     scanned += 1;
     try {
       const entries = await crawlPage(page, ctx, now);
@@ -237,6 +302,53 @@ export async function refreshFileIndex(
       sources.push({ name: page.name, found: entries.length });
     } catch (error) {
       sources.push({ name: page.name, found: 0, error: truncate(String(error), 200) });
+    }
+  }
+
+  let dorks = opts.dorks ?? config.files?.index?.dorks ?? [];
+  if (dorks.length && dorks.every((dork) => /^(?:auto|default|defaults)$/i.test(dork))) {
+    dorks = [...DEFAULT_DORKS];
+  }
+  if (dorks.length) {
+    const provider = resolveDorkProvider(config);
+    const perDork = config.files?.index?.maxResultsPerDork ?? 10;
+    let pageBudget = MAX_DORK_PAGE_FETCHES;
+    for (const dork of dorks) {
+      scanned += 1;
+      try {
+        const hits = await runDork(dork, provider, ctx, perDork);
+        let hitsFound = 0;
+        for (const hit of hits) {
+          if (hosterIdForUrl(hit.url)) {
+            const entry = entryFromLink(hit.url, hit.title ?? "", `Dork: ${dork}`, now);
+            if (entry) {
+              found.push(entry);
+              hitsFound += 1;
+            }
+            continue;
+          }
+          if (pageBudget <= 0) continue;
+          pageBudget -= 1;
+          try {
+            const html = await fetchHtml(hit.url, ctx, { headers: cookieFor(hit.url, ctx) });
+            const entries = extractPageEntries(html, hit.url, `Dork: ${dork}`, now);
+            found.push(...entries);
+            hitsFound += entries.length;
+          } catch (error) {
+            ctx.logger.debug({ err: String(error), url: hit.url }, "dork result page failed");
+          }
+        }
+        sources.push({ name: `Dork: ${dork}`, found: hitsFound });
+      } catch (error) {
+        sources.push({ name: `Dork: ${dork}`, found: 0, error: truncate(String(error), 200) });
+        // Search engines punish bursts; keep what we have and stop this run.
+        if (/HTTP 429|429/.test(String(error))) {
+          ctx.logger.warn({ provider }, "dork backend rate-limited; stopping this run");
+          break;
+        }
+      }
+      // Keep automated queries gentle; Brave's HTML endpoint is rate-limited.
+      await sleep(provider === "brave" ? 12_000 : 1_200);
     }
   }
 

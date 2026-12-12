@@ -1,0 +1,128 @@
+import type { HttpClient } from "../../core/http.js";
+import type { Config, Logger } from "../../core/types.js";
+import { hosterIdForUrl } from "../hosters/index.js";
+import { fetchHtml } from "../hosters/scrape.js";
+
+/**
+ * Dork-based discovery for file-hoster links.
+ *
+ * FileJoker robots.txt disallows crawling, so the only legitimate way to find
+ * its file pages is a search engine's existing index. Three backends are
+ * supported:
+ *   - google: Custom Search JSON API (GOOGLE_CSE_KEY + GOOGLE_CSE_CX)
+ *   - searx: any SearxNG instance with JSON output (SEARX_URL)
+ *   - brave: Brave Search HTML, as a keyless best-effort
+ */
+
+export type DorkProvider = "google" | "brave" | "searx";
+
+export interface DorkHit {
+  url: string;
+  title?: string;
+}
+
+export interface DorkContext {
+  http: HttpClient;
+  logger: Logger;
+  signal?: AbortSignal;
+}
+
+export const DEFAULT_DORKS = [
+  "site:filejoker.net 1080p",
+  "site:filejoker.net 2160p",
+  "site:filejoker.net 720p",
+  "site:filejoker.net mkv",
+  "site:filejoker.net mp4",
+  "site:filejoker.net x265",
+  "site:filejoker.net HEVC",
+  "site:filejoker.net S01",
+];
+
+export function resolveDorkProvider(config: Config): DorkProvider {
+  const configured = config.files?.index?.search;
+  if (configured) return configured;
+  if (process.env.GOOGLE_CSE_KEY && process.env.GOOGLE_CSE_CX) return "google";
+  if (process.env.SEARX_URL) return "searx";
+  return "brave";
+}
+
+/** Pull hoster URLs out of search HTML, including escaped JSON payloads. */
+export function extractHosterUrls(text: string): string[] {
+  const decoded = text
+    .replace(/\\u003C/gi, "<")
+    .replace(/\\u003E/gi, ">")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/g, "&");
+  const seen = new Set<string>();
+  for (const match of decoded.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) {
+    const url = match[0].replace(/[),.;]+$/, "");
+    if (!hosterIdForUrl(url)) continue;
+    seen.add(url);
+  }
+  return [...seen];
+}
+
+async function searchGoogle(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+  const key = process.env.GOOGLE_CSE_KEY;
+  const cx = process.env.GOOGLE_CSE_CX;
+  if (!key || !cx) throw new Error("GOOGLE_CSE_KEY and GOOGLE_CSE_CX are required for the google backend");
+  const hits: DorkHit[] = [];
+  const pages = Math.min(3, Math.ceil(limit / 10));
+  for (let page = 0; page < pages; page++) {
+    const params = new URLSearchParams({
+      key,
+      cx,
+      q: query,
+      num: "10",
+      start: String(page * 10 + 1),
+    });
+    const data = await ctx.http.json<{ items?: Array<{ link?: string; title?: string }> }>(
+      `https://www.googleapis.com/customsearch/v1?${params.toString()}`,
+      { timeoutMs: 15_000, signal: ctx.signal },
+    );
+    const items = data.items ?? [];
+    for (const item of items) {
+      if (!item.link || !/^https?:\/\//i.test(item.link)) continue;
+      hits.push({ url: item.link, ...(item.title ? { title: item.title } : {}) });
+      if (hits.length >= limit) return hits;
+    }
+    if (items.length < 10) break;
+  }
+  return hits;
+}
+
+async function searchSearx(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+  const base = process.env.SEARX_URL?.replace(/\/+$/, "");
+  if (!base) throw new Error("SEARX_URL is required for the searx backend");
+  const params = new URLSearchParams({ q: query, format: "json", safesearch: "0" });
+  const data = await ctx.http.json<{ results?: Array<{ url?: string; title?: string }> }>(
+    `${base}/search?${params.toString()}`,
+    { timeoutMs: 20_000, signal: ctx.signal },
+  );
+  return (data.results ?? [])
+    .filter((result): result is { url: string; title?: string } => Boolean(result.url && /^https?:\/\//i.test(result.url)))
+    .slice(0, limit)
+    .map((result) => ({ url: result.url, ...(result.title ? { title: result.title } : {}) }));
+}
+
+async function searchBrave(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+  const params = new URLSearchParams({ q: query, source: "web" });
+  const html = await fetchHtml(`https://search.brave.com/search?${params.toString()}`, ctx, {
+    headers: { "accept-language": "en-US,en;q=0.9" },
+  });
+  return extractHosterUrls(html)
+    .slice(0, limit)
+    .map((url) => ({ url }));
+}
+
+export async function runDork(
+  query: string,
+  provider: DorkProvider,
+  ctx: DorkContext,
+  limit = 10,
+): Promise<DorkHit[]> {
+  const max = Math.max(1, Math.min(50, limit));
+  if (provider === "google") return searchGoogle(query, ctx, max);
+  if (provider === "searx") return searchSearx(query, ctx, max);
+  return searchBrave(query, ctx, max);
+}

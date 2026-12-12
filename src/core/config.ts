@@ -361,11 +361,32 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
       }
       if (out.length) pages = out;
     }
-    if (idxEnabled !== undefined || refreshHours !== undefined || pages) {
+    const dorks = Array.isArray(raw.index.dorks)
+      ? raw.index.dorks
+          .map((dork) => cleanString(dork, 200))
+          .filter((dork): dork is string => Boolean(dork))
+          .slice(0, 40)
+      : undefined;
+    const search =
+      raw.index.search === "google" || raw.index.search === "brave" || raw.index.search === "searx"
+        ? raw.index.search
+        : undefined;
+    const maxResultsPerDork = cleanNumber(raw.index.maxResultsPerDork, 1, 50);
+    if (
+      idxEnabled !== undefined ||
+      refreshHours !== undefined ||
+      pages ||
+      dorks?.length ||
+      search !== undefined ||
+      maxResultsPerDork !== undefined
+    ) {
       index = {
         ...(idxEnabled !== undefined ? { enabled: idxEnabled } : {}),
         ...(refreshHours !== undefined ? { refreshHours } : {}),
         ...(pages ? { pages } : {}),
+        ...(dorks?.length ? { dorks } : {}),
+        ...(search !== undefined ? { search } : {}),
+        ...(maxResultsPerDork !== undefined ? { maxResultsPerDork } : {}),
       };
     }
   }
@@ -567,6 +588,17 @@ export interface ServerEnv {
   FILE_INDEX_REFRESH_HOURS?: string;
   /** JSON array of { name, url, pages? } listing pages to crawl. */
   FILE_INDEX_PAGES?: string;
+  /** Dorks as a JSON array or newline-separated list. */
+  FILE_INDEX_DORKS?: string;
+  /** google | brave | searx */
+  FILE_INDEX_SEARCH?: string;
+  /** Results read per dork (default 10). */
+  FILE_INDEX_DORK_RESULTS?: string;
+  /** Comma list of built-in presets, or "all". */
+  FILE_INDEX_PRESETS?: string;
+  GOOGLE_CSE_KEY?: string;
+  GOOGLE_CSE_CX?: string;
+  SEARX_URL?: string;
 }
 
 /** Keys and indexers the operator configured once, server-side. */
@@ -630,6 +662,25 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   const index: Record<string, unknown> = {};
   if (env.FILE_INDEX_ENABLED) index.enabled = !/^(?:0|false|no|off)$/i.test(env.FILE_INDEX_ENABLED);
   if (env.FILE_INDEX_REFRESH_HOURS) index.refreshHours = Number(env.FILE_INDEX_REFRESH_HOURS);
+  if (env.FILE_INDEX_SEARCH) index.search = env.FILE_INDEX_SEARCH;
+  if (env.FILE_INDEX_DORK_RESULTS) index.maxResultsPerDork = Number(env.FILE_INDEX_DORK_RESULTS);
+  if (env.FILE_INDEX_DORKS) {
+    const rawDorks = env.FILE_INDEX_DORKS.trim();
+    if (rawDorks.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(rawDorks);
+        if (Array.isArray(parsed)) index.dorks = parsed;
+      } catch {
+        // Ignore malformed optional env JSON; surfacing it happens at startup.
+      }
+    } else {
+      index.dorks = rawDorks
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+    }
+  }
+  if (env.FILE_INDEX_PRESETS) process.env.FILE_INDEX_PRESETS = env.FILE_INDEX_PRESETS;
   if (env.FILE_INDEX_PAGES) {
     try {
       const parsed = JSON.parse(env.FILE_INDEX_PAGES);

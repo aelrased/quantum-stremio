@@ -9,6 +9,7 @@ import { unrestrictWithDebrid } from "../src/debrid/index.js";
 import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
 import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
 import { extractPageEntries } from "../src/sources/files/indexer.js";
+import { DEFAULT_DORKS, extractHosterUrls, runDork } from "../src/sources/files/discovery.js";
 import {
   mergeFileIndex,
   normalizeFileUrl,
@@ -363,5 +364,39 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
     );
   } finally {
     await rm(path, { force: true });
+  }
+});
+
+test("dork extraction finds hoster links in search HTML", () => {
+  const html = `
+    <div>https://filejoker.net/abc123/Scene.1080p.mp4\\u003C/strong></div>
+    <a href="https://k2s.cc/file/xyz/Other.720p.mkv">Other</a>
+    <a href="https://example.com/not-a-hoster">nope</a>`;
+  const urls = extractHosterUrls(html);
+  assert.deepEqual(urls.sort(), [
+    "https://filejoker.net/abc123/Scene.1080p.mp4",
+    "https://k2s.cc/file/xyz/Other.720p.mkv",
+  ]);
+  assert.ok(DEFAULT_DORKS.some((dork) => dork.startsWith("site:filejoker.net")));
+});
+
+test("the google dork backend reads Custom Search results", async () => {
+  const http = fakeHttp(() => ({
+    json: {
+      items: [
+        { link: "https://filejoker.net/aaa/One.1080p.mkv", title: "One" },
+        { link: "https://k2s.cc/file/bbb/Two.mkv", title: "Two" },
+      ],
+    },
+  }));
+  process.env.GOOGLE_CSE_KEY = "test-key";
+  process.env.GOOGLE_CSE_CX = "test-cx";
+  try {
+    const hits = await runDork("site:filejoker.net 1080p", "google", { http, logger }, 5);
+    assert.equal(hits.length, 2);
+    assert.equal(hits[0]?.title, "One");
+  } finally {
+    delete process.env.GOOGLE_CSE_KEY;
+    delete process.env.GOOGLE_CSE_CX;
   }
 });
