@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
 ### Security
 
 - Encrypted addon links (ADR 0003): the configurator now builds links sealed with the server's
@@ -38,6 +40,10 @@ All notable changes to this project are documented here. The format is based on
 - Next episode, ready: when an episode starts, Quantum adds the next episode's top release to your
   debrid account if it isn't cached yet, so it plays instantly (`playback.prefetchNext`, on by
   default, toggle in Configure).
+
+### Fixed
+
+- File search: result buttons wrap on narrow screens instead of running off the edge.
 
 ## [1.3.0] - 2026-12-12
 
@@ -250,7 +256,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/wckdboy/quantum-stremio/compare/efc7027...v1.3.0
 [1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...efc7027
 [1.1.0]: https://github.com/wckdboy/quantum-stremio/compare/47ff040...756e5b1
