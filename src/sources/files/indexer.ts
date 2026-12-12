@@ -170,7 +170,7 @@ function entryFromLink(
   const finalTitle = usable || fileIndexFilename(normalized) || hoster;
   // A bare file id ("68a079d6c8798ca9…") can never be searched for; skip it.
   if (/^[a-z0-9]{8,64}$/i.test(finalTitle) && !/[a-z]{4}/i.test(finalTitle.replace(/[0-9a-f]/gi, ""))) return undefined;
-  if (isBlockedContent(finalTitle, source)) return undefined;
+  if (isBlockedContent(finalTitle, source, normalized)) return undefined;
   return {
     url: normalized,
     title: finalTitle,

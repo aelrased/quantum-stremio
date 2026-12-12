@@ -145,13 +145,13 @@ export function mergeFileIndex(
   const byUrl = new Map<string, FileIndexEntry>();
   for (const entry of existing) {
     const url = normalizeFileUrl(entry.url);
-    if (url && isIndexableFileUrl(url, entry.hoster) && !isBlockedContent(entry.title, entry.source)) {
+    if (url && isIndexableFileUrl(url, entry.hoster) && !isBlockedContent(entry.title, entry.source, url)) {
       byUrl.set(url, { ...entry, url, title: cleanEntryTitle(entry.title, url) });
     }
   }
   for (const entry of incoming) {
     const url = normalizeFileUrl(entry.url);
-    if (!url || !isIndexableFileUrl(url, entry.hoster) || isBlockedContent(entry.title, entry.source)) continue;
+    if (!url || !isIndexableFileUrl(url, entry.hoster) || isBlockedContent(entry.title, entry.source, url)) continue;
     const current = byUrl.get(url);
     if (!current) {
       byUrl.set(url, { ...entry, url });
@@ -336,7 +336,7 @@ function sanitizeEntries(raw: unknown[]): FileIndexEntry[] {
     const title = cleanEntryTitle(typeof record.title === "string" ? record.title.slice(0, 400) : "", url);
     const source = typeof record.source === "string" ? record.source.slice(0, 120) : "index";
     // Blocked material is dropped on read, so it disappears from an existing index at once.
-    if (isBlockedContent(title, source)) continue;
+    if (isBlockedContent(title, source, url)) continue;
     out.push({
       url,
       title,

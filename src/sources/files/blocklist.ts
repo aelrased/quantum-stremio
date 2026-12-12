@@ -28,7 +28,7 @@ const SCHOOL_AGE =
 const BLOCKED_SOURCE = /\b(?:idol|jav|akiba)\b/i;
 
 /** JAV markers among adult titles. Product codes (SSIS-123) are upper case with three digits. */
-const JAV_WORDS = /\b(?:jav|fc2(?:-?ppv)?|gravure|uncensored\s+leak(?:ed)?)\b/i;
+const JAV_WORDS = /jav(?!a)|\b(?:fc2(?:-?ppv)?|gravure|uncensored\s+leak(?:ed)?)\b/i;
 const JAV_CODE = /\b[A-Z]{2,6}-\d{3}\b/;
 const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
@@ -36,11 +36,23 @@ const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/;
 const MAINSTREAM_RELEASE =
   /\bS\d{1,2}E\d{1,3}\b|\b(?:19|20)\d{2}\b.*\b(?:480p|720p|1080p|2160p|WEB(?:-?DL|Rip)?|BluRay|BDRip|HDTV|DVDRip|REMUX)\b/i;
 
-export function isBlockedContent(title: string, source = ""): boolean {
+/** The file name in a link ("…/Some_Scene_Schoolgirl.mp4"), which often says more than the title. */
+function linkFilename(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    const name = new URL(url).pathname.split("/").filter(Boolean).pop() ?? "";
+    return decodeURIComponent(name).replace(/[_+]+/g, " ");
+  } catch {
+    return "";
+  }
+}
+
+export function isBlockedContent(title: string, source = "", url?: string): boolean {
   if (BLOCKED_SOURCE.test(source)) return true;
-  if (ALWAYS.test(title) || ALWAYS_CASED.test(title)) return true;
+  const text = `${title} ${linkFilename(url)}`;
+  if (ALWAYS.test(text) || ALWAYS_CASED.test(text)) return true;
   // Film and TV releases keep ordinary words ("Abbott Elementary"); adult titles never do.
-  const adultContext = !MAINSTREAM_RELEASE.test(title) || isAdultText(title, source);
+  const adultContext = !MAINSTREAM_RELEASE.test(title) || isAdultText(text, source);
   if (!adultContext) return false;
-  return SCHOOL_AGE.test(title) || JAV_WORDS.test(title) || JAV_CODE.test(title) || JAPANESE_SCRIPT.test(title);
+  return SCHOOL_AGE.test(text) || JAV_WORDS.test(text) || JAV_CODE.test(text) || JAPANESE_SCRIPT.test(text);
 }

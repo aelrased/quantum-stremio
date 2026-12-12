@@ -1330,9 +1330,16 @@ test("minor-coded, JAV and idol material is never indexed or shown", async () =>
     ["Any title at all", "Akiba-Online latest posts"],
     ["Any title at all", "JAV-Load"],
     ["Any title at all", "Akiba idol DVD/BluRay"],
+    ["Posts by momsjav2 - JAVLibrary", "Dork"],
   ] as const) {
     assert.equal(isBlockedContent(title, source), true, `${title} (${source})`);
   }
+  assert.equal(
+    isBlockedContent("FileJoker - 1.07 GB", "Dork", "https://filejoker.net/abcdef123456/Cute_Schoolgirl_Scene.mp4"),
+    true,
+    "the link's file name counts too",
+  );
+  assert.equal(isBlockedContent("Java.Heat.2013.1080p.BluRay.x264", "RlsBB Movies"), false);
   for (const [title, source] of [
     ["Abbott.Elementary.S06E08.720p.WEB.H264-JFF.mkv", "RlsBB TV"],
     ["High.School.Musical.2006.1080p.BluRay.x264-GRP", "RlsBB Movies"],
