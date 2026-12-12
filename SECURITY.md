@@ -47,7 +47,7 @@ Out of scope:
 
 - The fact that the addon URL contains the user's configuration in base64. This is a documented
   design decision ([ADR 0001](docs/adr/0001-config-in-addon-url.md)); keep the URL private.
-- Operators sharing their own server keys with users of their instance (`useServerKeys`) — this is
+- Operators who deliberately set `SHARE_SERVER_KEYS=true` to lend their keys to users — this is
   documented behaviour.
 - Vulnerabilities in third-party services (debrid providers, indexers, file hosts, Stremio) or in
   content they serve.

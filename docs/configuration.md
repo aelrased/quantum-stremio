@@ -44,9 +44,14 @@ configuration instead of a user document.
 
 ## Server keys (`useServerKeys`)
 
-An operator can configure keys and indexers once through environment variables
-(see [self-hosting.md](self-hosting.md#environment-variables)). `effectiveConfig` merges them into
-each user's document:
+**Every user brings their own keys.** Operator credentials from environment variables — debrid
+keys, Newznab/Torznab/Prowlarr, ThePornDB/StashDB keys, hoster logins and forum cookies — are
+**not** applied to anyone's requests unless the operator sets `SHARE_SERVER_KEYS=true`
+([ADR 0002](adr/0002-users-bring-their-own-keys.md)). Without sharing, only credential-free server
+settings (public URL, public feeds, index settings) are merged, and old play tokens that still carry
+server keys have them removed on use.
+
+When sharing is on, `effectiveConfig` merges the operator's values into each user's document:
 
 | Field | Merge rule when `useServerKeys` is not `false` |
 | --- | --- |
@@ -58,7 +63,8 @@ each user's document:
 | `publicUrl` | Server value if the user has none. |
 | `filters`, `playback`, `torrent`, `subtitles`, `name` | Never merged; the user's values (or the defaults) apply. |
 
-`useServerKeys` defaults to on: only an explicit `false` turns the merge off. A user who sets it to
+`useServerKeys` only matters when the operator shares keys. It then defaults to on: only an
+explicit `false` turns the merge off. A user who sets it to
 `false` gets exactly what is in their document. (ThePornDB and StashDB keys from the server
 environment can still be used as a fallback by the adult providers.)
 
@@ -68,7 +74,7 @@ environment can still be used as a fallback by the adult providers.)
 | --- | --- | --- | --- |
 | `v` | `1` | `1` | Schema version. Always written as `1`. |
 | `name` | string (≤ 64) | `"Quantum"` | Addon name shown in Stremio. |
-| `useServerKeys` | boolean | on | See above. |
+| `useServerKeys` | boolean | on | Only has an effect when the operator sets `SHARE_SERVER_KEYS=true`. See above. |
 | `publicUrl` | http(s) URL | request host | Base URL for generated links (play, proxy, images). Trailing slashes are removed. |
 | `debrid` | object | `{}` | See [Debrid](#debrid). |
 | `debridOrder` | `DebridId[]` | see below | Provider priority. |

@@ -237,7 +237,9 @@ test("configurator prefills the visitor's own config and never renders server se
     for (const secret of ["SERVER-RD-SECRET-KEY", "SERVER-NZB-SECRET", "private-indexer.example"]) {
       assert.ok(!plain.body.includes(secret), `server value leaked: ${secret}`);
     }
-    assert.ok(plain.body.includes("Server provides Real-Debrid, 1 Newznab"));
+    assert.ok(!plain.body.includes("Shared by this server"), "unshared keys are not advertised");
+    assert.ok(plain.body.includes("Bring your own keys"));
+    assert.ok(!plain.body.includes('id="useServerKeys"'));
     assert.match(plain.body, /"user":null/);
 
     const user = Buffer.from(
@@ -336,5 +338,70 @@ test("manifests use the spec-level configurable hint so Stremio opens /<cfg>/con
     assert.equal(manifest.behaviorHints.configurable, true);
   } finally {
     await app.close();
+  }
+});
+
+test("operator credentials are never lent to users unless sharing is switched on", async () => {
+  const { withoutCredentials, removeServerCredentials, effectiveConfig, shareServerKeysFromEnv } = await import(
+    "../src/core/config.js"
+  );
+  const envConfig = normalizeConfig({
+    debrid: { realdebrid: "SERVER-RD" },
+    newznab: [{ name: "n", url: "https://nzb.example/api", key: "SERVER-NZB" }],
+    adult: { tpdb: "SERVER-TPDB" },
+    files: { smgCookie: "xf_session=SERVER", hosters: { filejoker: { apiKey: "SERVER-FJ" } } },
+  });
+
+  const stripped = withoutCredentials(envConfig);
+  assert.deepEqual(stripped.debrid, {});
+  assert.equal(stripped.newznab, undefined);
+  assert.equal(stripped.adult?.tpdb, undefined);
+  assert.equal(stripped.files?.smgCookie, undefined);
+  assert.equal(stripped.files?.hosters, undefined);
+  assert.ok(!JSON.stringify(stripped).includes("SERVER-"));
+
+  const user = normalizeConfig({ debrid: { torbox: "USER-TB" } });
+  const merged = effectiveConfig(user, stripped);
+  assert.deepEqual(merged.debrid, { torbox: "USER-TB" });
+
+  // Play tokens minted while keys were shared lose the server's keys but keep the user's own.
+  const legacy = normalizeConfig({
+    debrid: { realdebrid: "SERVER-RD", torbox: "USER-TB" },
+    newznab: [
+      { name: "n", url: "https://nzb.example/api", key: "SERVER-NZB" },
+      { name: "mine", url: "https://mine.example/api", key: "USER-NZB" },
+    ],
+  });
+  const cleaned = removeServerCredentials(legacy, envConfig);
+  assert.deepEqual(cleaned.debrid, { torbox: "USER-TB" });
+  assert.deepEqual(
+    cleaned.newznab?.map((i) => i.key),
+    ["USER-NZB"],
+  );
+
+  assert.equal(shareServerKeysFromEnv({}), false);
+  assert.equal(shareServerKeysFromEnv({ SHARE_SERVER_KEYS: "true" }), true);
+
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig });
+  const shared = buildServer({ http: fakeHttp(() => ({})), logger, envConfig, shareServerKeys: true });
+  try {
+    const health = (await app.inject({ url: "/health" })).json();
+    assert.equal(health.serverKeysShared, false);
+    assert.deepEqual(health.providers, []);
+    // A server-side ThePornDB key no longer switches adult catalogs on for everyone.
+    const manifest = (await app.inject({ url: "/manifest.json" })).json();
+    assert.equal(manifest.behaviorHints.adult, undefined);
+    assert.ok(!manifest.catalogs.some((c: { id: string }) => c.id === "quantum-adult"));
+
+    const sharedHealth = (await shared.inject({ url: "/health" })).json();
+    assert.equal(sharedHealth.serverKeysShared, true);
+    assert.deepEqual(sharedHealth.providers, ["realdebrid"]);
+    const sharedPage = (await shared.inject({ url: "/configure" })).body;
+    assert.ok(sharedPage.includes('id="useServerKeys"'));
+    assert.ok(sharedPage.includes("Shared by this server: Real-Debrid, 1 Newznab"));
+    assert.ok(!sharedPage.includes("SERVER-RD"));
+  } finally {
+    await app.close();
+    await shared.close();
   }
 });

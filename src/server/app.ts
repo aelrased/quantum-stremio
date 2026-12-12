@@ -1,6 +1,15 @@
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
-import { ConfigError, configFromEnv, decodeConfig, effectiveConfig, resolvePlayback } from "../core/config.js";
+import {
+  ConfigError,
+  configFromEnv,
+  decodeConfig,
+  effectiveConfig,
+  removeServerCredentials,
+  resolvePlayback,
+  shareServerKeysFromEnv,
+  withoutCredentials,
+} from "../core/config.js";
 import { createHttp, type HttpClient } from "../core/http.js";
 import { createLogger } from "../core/logger.js";
 import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
@@ -35,6 +44,8 @@ export interface ServerOptions {
   http?: HttpClient;
   logger?: Logger;
   envConfig?: Config;
+  /** Let every user of this instance use the operator's credentials. Default: SHARE_SERVER_KEYS. */
+  shareServerKeys?: boolean;
   trustProxy?: boolean;
   /** Refresh the local hoster index on a timer (production entry point). */
   scheduleIndexRefresh?: boolean;
@@ -105,6 +116,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const logger = opts.logger ?? createLogger({ module: "server" });
   const http = opts.http ?? createHttp();
   const envConfig = opts.envConfig ?? configFromEnv();
+  // Operator credentials stay server-side unless sharing is switched on explicitly: user-facing
+  // routes resolve against this credential-free view, so every user brings their own keys.
+  const shareKeys = opts.shareServerKeys ?? shareServerKeysFromEnv();
+  const publicConfig = shareKeys ? envConfig : withoutCredentials(envConfig);
   const app = Fastify({
     logger: false,
     trustProxy: opts.trustProxy ?? true,
@@ -140,21 +155,22 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   });
 
   app.get("/health", async (_req, reply) => {
-    const providers = Object.keys(envConfig.debrid);
     sendJson(reply, {
       ok: true,
-      providers,
-      newznab: envConfig.newznab?.length ?? 0,
-      prowlarr: Boolean(envConfig.prowlarr),
+      serverKeysShared: shareKeys,
+      // Only what users of this instance actually get; unshared credentials are not advertised.
+      providers: Object.keys(publicConfig.debrid),
+      newznab: publicConfig.newznab?.length ?? 0,
+      prowlarr: Boolean(publicConfig.prowlarr),
       adult: {
-        tpdb: Boolean(envConfig.adult?.tpdb),
-        stashdb: Boolean(envConfig.adult?.stashdb?.key),
+        tpdb: Boolean(publicConfig.adult?.tpdb),
+        stashdb: Boolean(publicConfig.adult?.stashdb?.key),
       },
       files: {
-        porndd: envConfig.files?.porndd !== false,
-        smg: envConfig.files?.smg !== false,
-        feeds: envConfig.files?.feeds?.length ?? 0,
-        hosters: Object.keys(envConfig.files?.hosters ?? {}),
+        porndd: publicConfig.files?.porndd !== false,
+        smg: publicConfig.files?.smg !== false,
+        feeds: publicConfig.files?.feeds?.length ?? 0,
+        hosters: Object.keys(publicConfig.files?.hosters ?? {}),
       },
     });
   });
@@ -225,7 +241,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.get("/", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
     const state = await getIndex();
-    sendHtml(reply, landingPage(envConfig, base, { indexed: state.entries.length }));
+    sendHtml(reply, landingPage(publicConfig, base, { indexed: state.entries.length }));
   });
 
   const configureHandler = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -245,7 +261,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (user) reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
     sendHtml(
       reply,
-      configurePage(envConfig, base, {
+      configurePage(publicConfig, base, {
         indexed: state.entries.length,
         updatedAt: state.updatedAt,
         ...(user ? { user } : {}),
@@ -257,7 +273,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.get("/:cfg/configure", configureHandler);
 
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {
-    const config = resolveConfig(cfg, envConfig);
+    const config = resolveConfig(cfg, publicConfig);
     const base = requestBaseUrl(config, req);
     sendJson(reply, buildManifest(base, config, config.name));
   };
@@ -272,7 +288,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const params = req.params as { cfg?: string; type?: string; id?: string };
     const type = asMediaType(params.type ?? "");
     if (!type) return reply.code(400).send({ err: "bad type" });
-    const config = resolveConfig(params.cfg, envConfig);
+    const config = resolveConfig(params.cfg, publicConfig);
     const base = requestBaseUrl(config, req);
     try {
       const result = await handleCatalog(config, type, params.id ?? "", parseExtra(req), {
@@ -297,7 +313,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const params = req.params as { cfg?: string; type?: string; id?: string };
     const type = asMediaType(params.type ?? "");
     if (!type) return reply.code(400).send({ err: "bad type" });
-    const config = resolveConfig(params.cfg, envConfig);
+    const config = resolveConfig(params.cfg, publicConfig);
     const base = requestBaseUrl(config, req);
     try {
       const result = await handleMeta(config, type, params.id ?? "", {
@@ -319,7 +335,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const params = req.params as { cfg?: string; type?: string; id?: string };
     const type = asMediaType(params.type ?? "");
     if (!type) return reply.code(400).send({ err: "bad type" });
-    const config = resolveConfig(params.cfg, envConfig);
+    const config = resolveConfig(params.cfg, publicConfig);
     const base = requestBaseUrl(config, req);
     try {
       const result = await handleStream(config, type, params.id ?? "", {
@@ -342,7 +358,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const params = req.params as { cfg?: string; type?: string; id?: string };
     const type = asMediaType(params.type ?? "");
     if (!type) return reply.code(400).send({ err: "bad type" });
-    const config = resolveConfig(params.cfg, envConfig);
+    const config = resolveConfig(params.cfg, publicConfig);
     if (config.subtitles === false) return sendJson(reply, { subtitles: [] });
     const result = await handleSubtitles(http, type, params.id ?? "");
     sendJson(reply, result);
@@ -361,7 +377,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       return reply.code(400).send("Invalid or expired token");
     }
     if (!payload.c || !payload.k || !payload.q) return reply.code(400).send("Malformed token");
-    const config = payload.c;
+    // Tokens minted while server keys were shared must not keep using them.
+    const config = shareKeys ? payload.c : removeServerCredentials(payload.c, envConfig);
     const base = requestBaseUrl(config, req);
     try {
       const resolved = await resolveCandidate(config, payload.k, payload.q, {
@@ -437,7 +454,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
-      candidates = q ? await searchFiles(envConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+      candidates = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
@@ -546,7 +563,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const adult = mode === "adult";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
     try {
-      const found = q ? await searchFiles(envConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+      const found = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         if (!adult && !isSafeCandidate(candidate)) return false;
         const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
@@ -668,7 +685,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       try {
         const resolved = await resolveHoster(target, {
           http,
-          config: envConfig,
+          config: publicConfig,
           logger: logger.child({ route: "hoster" }),
         });
         if (resolved?.url) return reply.redirect(resolved.url);

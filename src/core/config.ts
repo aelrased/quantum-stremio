@@ -565,6 +565,7 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
 
 export interface ServerEnv {
   RD_KEY?: string;
+  SHARE_SERVER_KEYS?: string;
   TB_KEY?: string;
   AD_KEY?: string;
   OC_KEY?: string;
@@ -702,6 +703,89 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   } catch {
     return normalizeConfig({ useServerKeys: true, debrid });
   }
+}
+
+/**
+ * The server config with every credential removed: debrid keys, Newznab/Torznab/Prowlarr
+ * indexers (they carry API keys), adult-metadata keys, hoster logins and forum cookies.
+ * What remains (public URL, public feeds, index settings) is safe to apply to anyone's request.
+ */
+export function withoutCredentials(config: Config): Config {
+  const out: Config = { ...config, debrid: {} };
+  delete out.debridOrder;
+  delete out.newznab;
+  delete out.torznab;
+  delete out.prowlarr;
+  if (config.adult) {
+    const adult = { ...config.adult };
+    delete adult.tpdb;
+    delete adult.stashdb;
+    if (Object.keys(adult).length) out.adult = adult;
+    else delete out.adult;
+  }
+  if (config.files) {
+    const files = { ...config.files };
+    delete files.smgCookie;
+    delete files.hosters;
+    out.files = files;
+  }
+  return out;
+}
+
+/**
+ * Remove any credential in `config` that equals one of the server's own. Play tokens minted while
+ * server keys were shared carry those keys inside the sealed config; this revokes them.
+ */
+export function removeServerCredentials(config: Config, server: Config): Config {
+  const serverKeys = new Set<string>(
+    [
+      ...Object.values(server.debrid),
+      ...(server.newznab ?? []).map((i) => i.key),
+      ...(server.torznab ?? []).map((i) => i.key),
+      server.prowlarr?.key,
+      server.adult?.tpdb,
+      server.adult?.stashdb?.key,
+      server.files?.smgCookie,
+      server.files?.hosters?.filejoker?.apiKey,
+      server.files?.hosters?.gofile?.token,
+      server.files?.hosters?.keep2share?.password,
+      server.files?.hosters?.tezfiles?.password,
+    ].filter((v): v is string => typeof v === "string" && v.length > 0),
+  );
+  if (!serverKeys.size) return config;
+  const out: Config = { ...config, debrid: {} };
+  for (const id of DEBRID_IDS) {
+    const key = config.debrid[id];
+    if (key && !serverKeys.has(key)) out.debrid[id] = key;
+  }
+  if (config.newznab) out.newznab = config.newznab.filter((i) => !serverKeys.has(i.key));
+  if (config.torznab) out.torznab = config.torznab.filter((i) => !serverKeys.has(i.key));
+  if (config.prowlarr && serverKeys.has(config.prowlarr.key)) delete out.prowlarr;
+  if (config.adult) {
+    const adult = { ...config.adult };
+    if (adult.tpdb && serverKeys.has(adult.tpdb)) delete adult.tpdb;
+    if (adult.stashdb?.key && serverKeys.has(adult.stashdb.key)) delete adult.stashdb;
+    out.adult = adult;
+  }
+  if (config.files) {
+    const files = { ...config.files };
+    if (files.smgCookie && serverKeys.has(files.smgCookie)) delete files.smgCookie;
+    if (files.hosters) {
+      const h = { ...files.hosters };
+      if (h.filejoker?.apiKey && serverKeys.has(h.filejoker.apiKey)) delete h.filejoker;
+      if (h.gofile?.token && serverKeys.has(h.gofile.token)) delete h.gofile;
+      if (h.keep2share?.password && serverKeys.has(h.keep2share.password)) delete h.keep2share;
+      if (h.tezfiles?.password && serverKeys.has(h.tezfiles.password)) delete h.tezfiles;
+      files.hosters = h;
+    }
+    out.files = files;
+  }
+  return out;
+}
+
+/** `SHARE_SERVER_KEYS=true` lets every user of this instance use the operator's credentials. */
+export function shareServerKeysFromEnv(env: ServerEnv = process.env as ServerEnv): boolean {
+  return /^(?:1|true|yes|on)$/i.test(String(env.SHARE_SERVER_KEYS ?? "").trim());
 }
 
 /**

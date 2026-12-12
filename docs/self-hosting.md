@@ -60,17 +60,20 @@ curl -sS http://localhost:7010/health
 curl -sS http://localhost:7010/manifest.json | head -c 200
 ```
 
-Then open `http://localhost:7010/configure`, generate an install link and add it to Stremio.
+Then open `http://localhost:7010/configure`, copy the install link and add it to Stremio.
 
 ## Environment variables
 
-Every variable is optional. Values set here become the **server defaults**: the bare
-`/manifest.json` uses them, and every user config falls back to them unless it sets
-`useServerKeys: false` (see [configuration.md](configuration.md#server-keys-useserverkeys)).
+Every variable is optional. Credential variables (`RD_KEY`, `TB_KEY`, `AD_KEY`, `DL_KEY`,
+`OC_KEY`, `NZB_INDEXERS`, `TORZNAB_INDEXERS`, `PROWLARR_*`, `TPDB_KEY`, `STASHDB_KEY`,
+`FILEJOKER_API_KEY`, `K2S_*`, `TEZFILES_*`, `GOFILE_TOKEN`, `SMG_COOKIE`) are used only by the
+server's own background jobs (the file indexer). They are **not** lent to users unless you set:
 
-> **Public instances:** server debrid and indexer keys are shared with everyone who can reach the
-> instance, because user configs inherit them by default. Only set `RD_KEY`, `TB_KEY`, indexer
-> keys etc. on a private deployment.
+| Variable | Description |
+| --- | --- |
+| `SHARE_SERVER_KEYS` | `true` to let every user of this instance use your credentials for anything they leave blank (the bare `/manifest.json` too). Default off — only for a private, single-household instance. See [ADR 0002](adr/0002-users-bring-their-own-keys.md). |
+
+Credential-free values (public URL, public feeds, index settings) always apply.
 
 A copy with comments lives in [`.env.example`](../.env.example).
 
@@ -140,9 +143,9 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `YTDLP_COOKIES` | Cookie file passed to `yt-dlp --cookies` |
 | `YTDLP_ARGS` | Extra `yt-dlp` arguments, whitespace-separated |
 
-Setting `TPDB_KEY` or `STASHDB_KEY` counts as opting in to the adult catalogs for the server
-default config and, through the server-key merge, for every user config that does not set
-`adult.enabled: false` or `useServerKeys: false`. Leave them unset on a general-audience instance.
+`TPDB_KEY` / `STASHDB_KEY` only turn adult catalogs on for users when `SHARE_SERVER_KEYS=true`
+(a shared key counts as adult opt-in). Without sharing, each user opts in with their own key or the
+Adult catalogs switch.
 
 ### Gotchas
 

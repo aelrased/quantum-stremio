@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Configurator: opt-in "Remember my settings on this device" (browser `localStorage` only) with a
+  "Forget saved settings" button; the shared-keys toggle appears only when the operator shares keys.
 - Safe file search by default, with an explicit 18+ mode. Safe mode skips adult sources and shows
   only links that look like mainstream releases with no adult markers, and says how many matches it
   withheld. 18+ mode is opted into on a confirmation page (`/files/adult`), stored in an `HttpOnly`
@@ -17,6 +19,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Users bring their own keys.** Operator credentials from environment variables (debrid,
+  Newznab/Torznab/Prowlarr, ThePornDB/StashDB, hoster logins, forum cookies) are no longer applied
+  to users' requests, the bare manifest or `/files` links unless `SHARE_SERVER_KEYS=true`. Play
+  tokens minted while keys were shared have them removed on use. A server-side `TPDB_KEY` no longer
+  turns adult catalogs on for everyone. `/health` reports `serverKeysShared`. See ADR 0002.
 - `/api/files` is safe by default and reports `mode`; pass `nsfw=1` for adult results (previously
   adult sources were always searched).
 - Stremio file-host catalogs return safe results unless the config also enables adult catalogs; with

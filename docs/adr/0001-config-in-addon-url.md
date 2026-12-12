@@ -21,7 +21,9 @@ Decision:
   normalises it (`decodeConfig`, `normalizeConfig` in `src/core/config.ts`) and keeps **no per-user
   state**.
 - Operator-wide defaults come from environment variables (`configFromEnv`) and fill gaps through
-  `effectiveConfig` unless the user sets `useServerKeys: false`.
+  `effectiveConfig` unless the user sets `useServerKeys: false`. **Amended by
+  [ADR 0002](0002-users-bring-their-own-keys.md):** credentials are no longer part of that merge
+  unless the operator sets `SHARE_SERVER_KEYS=true`.
 - Anything handed to the client that would expose keys — play, download, proxy, hoster-link and
   image URLs — is sealed with AES-256-GCM (`src/core/tokens.ts`) and contains everything needed to
   resolve it, so playback is stateless too.
@@ -47,8 +49,8 @@ Consequences and risks:
 - Installed URLs cannot be updated by the server, so the `v: 1` schema is a public contract:
   changes must be additive and backward compatible; a breaking change needs `v: 2`, a migration
   path and a new ADR.
-- Server env keys are shared with every user by default (`useServerKeys`); public operators must not
-  set personal keys.
+- ~~Server env keys are shared with every user by default~~ — superseded by ADR 0002: they are not
+  shared unless `SHARE_SERVER_KEYS=true`.
 - Horizontal scaling is trivial as long as replicas share `SECRET` (for play tokens) and the file
   index file.
 

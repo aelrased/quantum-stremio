@@ -10,7 +10,37 @@
   const BASE = String(DATA.baseUrl || window.location.origin).replace(/\/+$/, "");
   const SERVER = DATA.server || { debrid: [] };
   const DEF = DATA.defaults;
-  const USER = DATA.user || null;
+  const STORE_KEY = "quantum:config";
+  const storage = (() => {
+    try {
+      const probe = "__q";
+      window.localStorage.setItem(probe, "1");
+      window.localStorage.removeItem(probe);
+      return window.localStorage;
+    } catch {
+      return null; // private mode or storage disabled: remembering is simply unavailable
+    }
+  })();
+  let saved = null;
+  try {
+    saved = storage?.getItem(STORE_KEY) || null;
+  } catch {
+    saved = null;
+  }
+  // A link opened from Stremio wins; otherwise fall back to settings remembered on this device.
+  let USER = DATA.user || null;
+  let restored = false;
+  if (!USER && saved) {
+    try {
+      const value = decode(saved); // function declarations below are hoisted
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        USER = value;
+        restored = true;
+      }
+    } catch {
+      saved = null;
+    }
+  }
   const MAX_ENCODED = 16000; // the server rejects configs over 16 384 characters
   const WARN_URL = 3000;
 
@@ -241,8 +271,11 @@
     const name = val("name");
     if (name) cfg.name = name;
     else delete cfg.name;
-    if (checked("useServerKeys")) delete cfg.useServerKeys;
-    else cfg.useServerKeys = false;
+    // Without a shared-keys toggle (the default), leave the field as loaded.
+    if ($("useServerKeys")) {
+      if (checked("useServerKeys")) delete cfg.useServerKeys;
+      else cfg.useServerKeys = false;
+    }
 
     cfg.debrid = {};
     for (const id of PROVIDER_IDS) {
@@ -525,6 +558,7 @@
 
     lastUrl = url;
     setLinks(url);
+    persist(encoded, errors.length === 0);
 
     // URL length meter.
     const meter = $("len-meter");
@@ -593,6 +627,32 @@
       const match =
         preset && val("qualities").replace(/\s+/g, "") === preset.qualities && num("maxSizeGB") === preset.maxSizeGB;
       chip.setAttribute("aria-pressed", match ? "true" : "false");
+    }
+  }
+
+  function showSaved(text) {
+    const row = $("savedRow");
+    if (!row) return;
+    row.hidden = !text;
+    $("savedText").textContent = text || "";
+  }
+
+  function persist(encoded, valid) {
+    if (!storage) return;
+    try {
+      if (checked("remember")) {
+        if (valid && encoded !== saved) {
+          storage.setItem(STORE_KEY, encoded);
+          saved = encoded;
+          showSaved("Saved on this device.");
+        }
+      } else if (saved) {
+        storage.removeItem(STORE_KEY);
+        saved = null;
+        showSaved("");
+      }
+    } catch {
+      showSaved("This browser blocked local storage; settings were not saved.");
     }
   }
 
@@ -769,6 +829,11 @@
       }, 4000);
       return;
     }
+    try {
+      storage?.removeItem(STORE_KEY);
+    } catch {
+      // ignore
+    }
     window.location.href = `${BASE}/configure`;
   });
 
@@ -799,5 +864,29 @@
   }
 
   hydrate(USER);
+  const rememberBox = $("remember");
+  if (rememberBox) {
+    if (!storage) {
+      rememberBox.disabled = true;
+      rememberBox
+        .closest(".toggle")
+        ?.querySelector("small")
+        ?.replaceChildren("Unavailable: this browser blocks local storage.");
+    }
+    rememberBox.checked = Boolean(saved);
+  }
+  if (restored) showSaved("Loaded the settings saved on this device.");
+  $("forget")?.addEventListener("click", () => {
+    try {
+      storage?.removeItem(STORE_KEY);
+    } catch {
+      // ignore
+    }
+    saved = null;
+    if (rememberBox) rememberBox.checked = false;
+    showSaved("");
+    toast("Saved settings removed from this device");
+    if (restored) window.location.href = `${BASE}/configure`;
+  });
   render();
 })();

@@ -177,7 +177,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
   <div class="section-head"><div><span class="eyebrow">Questions</span><h2 id="faq-h">FAQ</h2></div></div>
   <div class="glass panel">
     <details><summary>Do I need a debrid account?</summary><p>No. Without one, torrents play peer-to-peer inside Stremio. A debrid account (Real-Debrid, TorBox, AllDebrid, Debrid-Link or Offcloud) gives instant cached playback and enables Usenet and file hosts.</p></details>
-    <details><summary>Where are my keys stored?</summary><p>Only in your personal addon link. The server decodes it per request and keeps nothing. Treat that link like a password — anyone with it can use your keys.</p></details>
+    <details><summary>Where are my keys stored?</summary><p>In your personal addon link, and — only if you tick "Remember my settings on this device" — in your browser's local storage. The server decodes the link per request and stores nothing. Every user brings their own debrid account; this instance never lends its keys. Treat your link like a password.</p></details>
     <details><summary>How do I change my settings later?</summary><p>In Stremio, open the addon and press <strong>Configure</strong>, or paste your link into the importer on the Configure page. Your current settings load pre-filled; reinstall the new link afterwards.</p></details>
     <details><summary>Is file search family-friendly?</summary><p>By default, yes: file search runs in safe mode, which skips adult sources and hides anything that is not clearly a mainstream release. Adults can switch on 18+ mode from the search page; it is stored only in that browser.</p></details>
     <details><summary>Does Quantum host any content?</summary><p>No. It finds links that indexers and third-party sites already publish and resolves them through your own accounts. You are responsible for following the law and the terms of the services you use.</p></details>
@@ -250,7 +250,7 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
   </div>
   <div class="pills"><span class="pill">${esc(indexStatus)}</span>${
     serverBits.length
-      ? `<span class="pill"><span class="dot ok"></span>Server provides ${esc(serverBits.join(", "))}</span>`
+      ? `<span class="pill"><span class="dot ok"></span>Shared by this server: ${esc(serverBits.join(", "))}</span>`
       : ""
   }</div>
 </div>
@@ -277,7 +277,18 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <div class="fields-2">
         ${field("name", "Addon name", input("name", 'maxlength="64" placeholder="Quantum"'))}
       </div>
-      ${toggle("useServerKeys", "Use this server's keys and indexers for anything I leave blank", serverBits.length ? `Provided here: ${serverBits.join(", ")}.` : "This server has no shared keys configured.", true)}
+      ${
+        serverBits.length
+          ? toggle(
+              "useServerKeys",
+              "Use this server's shared keys for anything I leave blank",
+              `This instance shares: ${serverBits.join(", ")}.`,
+              true,
+            )
+          : `<div class="notice">${icon("lock")}<p>Bring your own keys: this instance never lends its accounts. Your keys live only in your install link and, if you tick the box below, in this browser.</p></div>`
+      }
+      ${toggle("remember", "Remember my settings on this device", "Saved in this browser's local storage only, so you can come back and edit them. Don't use on a shared computer.")}
+      <div class="row" id="savedRow" hidden><span class="hint m0" id="savedText"></span><button class="btn small ghost danger" type="button" id="forget">Forget saved settings</button></div>
     </section>
 
     <section class="glass config-section" id="debrid" aria-labelledby="debrid-h">

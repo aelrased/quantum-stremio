@@ -28,9 +28,11 @@ server-side state is a token secret and a server-wide file index on disk, and ca
 ### 1. Configuration
 
 Every addon route has a `:cfg` path segment. `resolveConfig` decodes it (`decodeConfig`: base64url →
-JSON → `normalizeConfig`) and merges the operator's environment config with `effectiveConfig`
-unless the user set `useServerKeys: false`. Routes without the segment (or with `default`) use the
-environment config directly. The schema is documented in [configuration.md](configuration.md) and
+JSON → `normalizeConfig`) and merges the operator's environment config with `effectiveConfig`.
+That environment config is first passed through `withoutCredentials` unless `SHARE_SERVER_KEYS=true`
+([ADR 0002](adr/0002-users-bring-their-own-keys.md)), so users only ever play through their own
+keys. Routes without the segment (or with `default`) use that same credential-free config. Play
+tokens are cleaned with `removeServerCredentials` before use. The schema is documented in [configuration.md](configuration.md) and
 the decision in [ADR 0001](adr/0001-config-in-addon-url.md).
 
 `requestBaseUrl` picks the public base for generated links: `config.publicUrl`, then

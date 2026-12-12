@@ -100,8 +100,10 @@ The configurator builds the link entirely in your browser and validates it as yo
 indexer URLs or missing keys block the link instead of producing a broken one). It covers the addon name, server-key fallback, debrid tokens and priority,
 Newznab/Torznab/Prowlarr, torrent sources, anime, subtitles, catalog opt-ins, result filters (stream
 count, per-source cap, seeders, sizes, qualities, cache budget), playback (proxy mode, download
-streams) and the file index. Server-side defaults come from environment variables; a user config
-fills in anything it leaves blank unless `useServerKeys` is `false`.
+streams) and the file index. **Every user brings their own keys:** they live in the user's link
+and, if they tick "Remember my settings on this device", in their own browser. Operator credentials
+from environment variables are never lent to users unless the operator sets
+`SHARE_SERVER_KEYS=true` ([ADR 0002](docs/adr/0002-users-bring-their-own-keys.md)).
 
 **→ [docs/configuration.md](docs/configuration.md)** is the full field reference.
 

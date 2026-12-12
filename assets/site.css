@@ -1510,3 +1510,6 @@ textarea {
 .confirm .notice {
   margin-top: 16px;
 }
+.config-section .notice + .toggle {
+  margin-top: 10px;
+}

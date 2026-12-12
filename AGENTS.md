@@ -61,7 +61,9 @@ environment, say so and record it as unverified.
 ## Architectural invariants
 
 - User configuration is a base64url JSON document (`v: 1`) carried in the URL; the server keeps no
-  per-user state. Server env fills gaps only when `useServerKeys` is not false.
+  per-user state. Operator credentials from env are never applied to user requests unless
+  `SHARE_SERVER_KEYS=true` (ADR 0002); with sharing on, env fills gaps unless `useServerKeys` is
+  false. Users' own settings may be remembered only in their browser (opt-in localStorage).
 - Play tokens are sealed with AES-256-GCM (`src/core/tokens.ts`); debrid keys and source credentials
   must never reach the client in plaintext.
 - Stream results are deduplicated and ranked; unplayable candidates are dropped before ranking.
