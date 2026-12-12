@@ -15,6 +15,7 @@ const TYPES: Record<string, string> = {
   "background.svg": "image/svg+xml",
   "site.css": "text/css; charset=utf-8",
   "site.js": "text/javascript; charset=utf-8",
+  "qr.js": "text/javascript; charset=utf-8",
   "configure.js": "text/javascript; charset=utf-8",
   "files.js": "text/javascript; charset=utf-8",
 };

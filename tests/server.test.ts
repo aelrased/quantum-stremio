@@ -571,3 +571,41 @@ test("only the nearest proxy is trusted for the client address", async () => {
     await app.close();
   }
 });
+
+test("the configurator's QR encoder builds valid-looking codes and refuses oversized text", async () => {
+  await import("../assets/qr.js");
+  const qr = (globalThis as { QuantumQR?: QuantumQR }).QuantumQR;
+  assert.ok(qr);
+  const code = qr.encode("https://qntm.sh/eyJ2IjoxfQ/configure");
+  assert.ok(code);
+  assert.equal(code.size, code.version * 4 + 17);
+  // Finder pattern corners: dark ring, light separator ring, dark 3x3 centre.
+  for (const [x, y] of [
+    [0, 0],
+    [code.size - 7, 0],
+    [0, code.size - 7],
+  ]) {
+    assert.equal(code.modules[y]?.[x], true);
+    assert.equal(code.modules[y + 1]?.[x + 1], false);
+    assert.equal(code.modules[y + 3]?.[x + 3], true);
+  }
+  assert.match(qr.pathData(code), /^M4 4h1v1h-1z/);
+  assert.equal(qr.encode("x".repeat(3000)), null);
+  // Long links pick a bigger version; a 1,500-character config still fits.
+  assert.ok((qr.encode("y".repeat(1500))?.version ?? 0) > 20);
+
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const page = await app.inject({ method: "GET", url: "/configure" });
+    assert.match(page.body, /\/assets\/qr\.js\?v=/);
+    assert.match(page.body, /id="qr-toggle"/);
+    assert.equal((await app.inject({ method: "GET", url: "/assets/qr.js" })).statusCode, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+interface QuantumQR {
+  encode(text: string): { version: number; size: number; modules: boolean[][] } | null;
+  pathData(code: { size: number; modules: boolean[][] }): string;
+}

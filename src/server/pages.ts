@@ -479,7 +479,12 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         <button class="btn secondary" type="button" id="copy">${icon("copy")}Copy</button>
         <a class="btn secondary" id="download" href="${esc(baseUrl)}/manifest.json" download="quantum-manifest.json">${icon("external")}Manifest</a>
       </div>
+      <button class="btn ghost" type="button" id="qr-toggle" aria-expanded="false" aria-controls="qr-box">${icon("phone")}Set up on your phone</button>
     </div>
+    <figure class="qr-box" id="qr-box" hidden>
+      <div class="qr-code" id="qr-code"></div>
+      <figcaption id="qr-text">Scan with your phone's camera to open this setup there, then tap Install. Stremio syncs addons to your TV and other devices signed in to the same account.</figcaption>
+    </figure>
     <ul class="summary" id="summary"></ul>
     <hr/>
     <p class="hint">${icon("lock").replace("<svg", '<svg class="inline-icon" width="13" height="13"')} Your link contains your keys. Treat it like a password and only paste it into your own Stremio.</p>
@@ -520,7 +525,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
     baseUrl,
     active: "configure",
     body,
-    scripts: ["configure.js"],
+    scripts: ["qr.js", "configure.js"],
     bodyClass: "has-mobile-bar",
     noindex: Boolean(opts.user),
   });

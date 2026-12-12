@@ -519,6 +519,52 @@
     code.title = url;
   }
 
+  // ------------------------------------------------------------- QR code
+  // Encodes the /<config>/configure page (not the manifest): a phone camera opens it in the
+  // browser, shows these settings and offers the Install button.
+  let lastSetupUrl = `${BASE}/configure`;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function drawQr() {
+    const box = $("qr-code");
+    const text = $("qr-text");
+    box.replaceChildren();
+    if (blocked) {
+      box.hidden = true;
+      text.textContent = "Fix the highlighted fields to get a code for your phone.";
+      return;
+    }
+    const qr = window.QuantumQR?.encode(lastSetupUrl);
+    if (!qr) {
+      box.hidden = true;
+      text.textContent = "This link is too long for a QR code. Copy it and send it to your phone instead.";
+      return;
+    }
+    box.hidden = false;
+    const dim = qr.size + 8;
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${dim} ${dim}`);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "QR code that opens this setup on another device");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", window.QuantumQR.pathData(qr));
+    path.setAttribute("fill", "#000");
+    svg.appendChild(path);
+    box.appendChild(svg);
+    text.textContent =
+      (qr.version > 25 ? "Your link is long, so this code is dense: hold the phone close and steady. " : "") +
+      "Scan with your phone's camera to open this setup there, then tap Install. Stremio syncs addons to your TV and other devices signed in to the same account.";
+  }
+
+  $("qr-toggle")?.addEventListener("click", () => {
+    const box = $("qr-box");
+    const open = box.hidden;
+    box.hidden = !open;
+    $("qr-toggle").setAttribute("aria-expanded", String(open));
+    if (open) drawQr();
+  });
+
   function setBlocked(state) {
     blocked = state;
     for (const id of ["install", "install-m", "copy", "copy-m", "download"]) {
@@ -569,6 +615,8 @@
 
     lastUrl = url;
     setLinks(url);
+    lastSetupUrl = `${BASE}/${encoded}/configure`;
+    if (!$("qr-box").hidden) drawQr();
     persist(encoded, errors.length === 0);
 
     // URL length meter.
