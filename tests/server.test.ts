@@ -930,3 +930,30 @@ test("status page and /health report route timings without keeping request detai
     await app.close();
   }
 });
+
+test("status headline reports failing sources and server errors", async () => {
+  const { statusPage } = await import("../src/server/pages.js");
+  const view = {
+    version: "1.0.0",
+    uptimeSeconds: 7200,
+    index: { total: 100, safe: 40, updatedAt: Date.now(), refreshHours: 2 },
+    sources: [{ id: "yts", requests: 5, errorRate: 1, avgMs: 100, p95Ms: 200 }],
+    routes: [{ route: "stream", requests: 4, serverErrors: 0, p50Ms: 10, p95Ms: 20 }],
+  };
+  const degraded = statusPage("https://q.example", view);
+  assert.match(degraded, /Running · 1 source down/);
+  assert.match(degraded, /<strong>100<\/strong><span>file links indexed · 40 in safe search/);
+  assert.match(degraded, /class="data-table"/);
+  assert.match(
+    statusPage("https://q.example", { ...view, sources: [{ ...view.sources[0], errorRate: 0 }] } as typeof view),
+    /All systems running/,
+  );
+  assert.match(
+    statusPage("https://q.example", {
+      ...view,
+      sources: [],
+      routes: [{ route: "stream", requests: 20, serverErrors: 5, p50Ms: 10, p95Ms: 20 }],
+    }),
+    /Running, with errors/,
+  );
+});

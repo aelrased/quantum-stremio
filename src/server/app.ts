@@ -318,7 +318,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         version: VERSION,
         uptimeSeconds: Math.round(process.uptime()),
         index: {
-          total: entriesForMode(state.entries, "safe").length,
+          total: state.entries.length,
+          safe: entriesForMode(state.entries, "safe").length,
           updatedAt: state.updatedAt,
           refreshHours,
           ...(lastRefresh

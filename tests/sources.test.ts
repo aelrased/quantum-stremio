@@ -386,3 +386,39 @@ test("Trakt and MDBList lists become catalogs with the user's own keys", async (
   );
   assert.equal(withoutCredentials(config).listKeys, undefined);
 });
+
+test("YTS uses its new API base and falls back when one is down", async () => {
+  const { ytsSource, resetYtsBaseForTests, YTS_BASES } = await import("../src/sources/torrent/yts.js");
+  resetYtsBaseForTests();
+  assert.equal(YTS_BASES[0], "https://movies-api.accel.li");
+  const asked: string[] = [];
+  const movies = {
+    status: "ok",
+    data: {
+      movies: [
+        {
+          title: "The Matrix",
+          year: 1999,
+          imdb_code: "tt0133093",
+          torrents: [{ hash: "363BC6C5A0B7F1C0E0F3B5A5C1D2E3F4A5B6C7D8", quality: "1080p", type: "bluray", seeds: 90 }],
+        },
+      ],
+    },
+  };
+  const http = fakeHttp((url) => {
+    asked.push(new URL(url).host);
+    if (url.startsWith("https://movies-api.accel.li/")) throw new Error("connect ECONNREFUSED");
+    return { json: movies };
+  });
+  const ctx = { config: normalizeConfig({}), http, logger, baseUrl: "https://q.example" } as unknown as Parameters<
+    typeof ytsSource.search
+  >[1];
+  const query = { type: "movie" as const, title: "The Matrix", year: 1999, imdbId: "tt0133093" };
+  const first = await ytsSource.search(query, ctx, 10);
+  assert.ok(first.length >= 1);
+  assert.deepEqual(asked, ["movies-api.accel.li", "yts.pw"]);
+  asked.length = 0;
+  await ytsSource.search(query, ctx, 10);
+  assert.deepEqual(asked, ["yts.pw"], "the working base is remembered");
+  resetYtsBaseForTests();
+});

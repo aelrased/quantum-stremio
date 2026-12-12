@@ -975,6 +975,8 @@ export interface StatusView {
   uptimeSeconds: number;
   index: {
     total: number;
+    /** Links visible in safe search. */
+    safe?: number;
     updatedAt: number;
     refreshHours: number;
     lastRun?: { at: number; added: number; failed: number; sources: number };
@@ -1033,26 +1035,33 @@ export function statusPage(baseUrl: string, view: StatusView): string {
     .join("");
   const empty = (cols: number, text: string) => `<tr><td colspan="${cols}" class="muted">${text}</td></tr>`;
   const last = view.index.lastRun;
+  const failing = view.sources.filter((s) => s.requests >= 3 && s.errorRate >= 0.5).length;
+  const erroring = view.routes.some((r) => r.requests >= 10 && r.serverErrors / r.requests >= 0.05);
+  const headline = erroring
+    ? "Running, with errors"
+    : failing
+      ? `Running · ${failing} source${failing === 1 ? "" : "s"} down`
+      : "All systems running";
   return shell({
     title: "Status · Quantum",
     description: "Live status of this Quantum server: uptime, response times and public source health.",
     baseUrl,
-    body: `<div class="page-head"><div><span class="eyebrow">Status</span><h1>All systems running</h1>
+    body: `<div class="page-head"><div><span class="eyebrow">Status</span><h1>${esc(headline)}</h1>
 <p>Live numbers since the last restart. Only counts and timings are kept: no addresses, settings or searches.</p></div></div>
 <div class="glass panel">
   <div class="stats">
     <div><strong>v${esc(view.version)}</strong><span>version</span></div>
     <div><strong>${esc(duration(view.uptimeSeconds))}</strong><span>uptime</span></div>
-    <div><strong>${view.index.total.toLocaleString("en")}</strong><span>file links indexed</span></div>
+    <div><strong>${view.index.total.toLocaleString("en")}</strong><span>file links indexed${view.index.safe !== undefined ? ` · ${view.index.safe.toLocaleString("en")} in safe search` : ""}</span></div>
     <div><strong>${view.index.updatedAt ? esc(relativeTime(view.index.updatedAt)) : "—"}</strong><span>index refreshed${view.index.refreshHours > 0 ? ` · every ${view.index.refreshHours} h` : ""}</span></div>
   </div>
   ${last ? `<p class="hint mt">Last index run: ${last.added.toLocaleString("en")} new links from ${last.sources} sources${last.failed ? `, ${last.failed} failed` : ""}.</p>` : ""}
 </div>
 <section class="section"><div class="section-head"><div><span class="eyebrow">Search sources</span><h2>Public sources</h2></div></div>
-<div class="glass panel"><div class="table-wrap"><table><thead><tr><th>Source</th><th class="num">Requests</th><th class="num">Average</th><th class="num">p95</th><th class="num">Errors</th><th>State</th></tr></thead><tbody>${sourceRows || empty(6, "No searches yet since the last restart.")}</tbody></table></div>
+<div class="glass panel"><div class="table-wrap"><table class="data-table"><thead><tr><th>Source</th><th class="num">Requests</th><th class="num">Average</th><th class="num">p95</th><th class="num">Errors</th><th>State</th></tr></thead><tbody>${sourceRows || empty(6, "No searches yet since the last restart.")}</tbody></table></div>
 <p class="hint mt">Your own indexers, Easynews and debrid accounts are private to you and never listed.</p></div></section>
 <section class="section"><div class="section-head"><div><span class="eyebrow">This server</span><h2>Response times</h2></div></div>
-<div class="glass panel"><div class="table-wrap"><table><thead><tr><th>Route</th><th class="num">Requests</th><th class="num">Median</th><th class="num">p95</th><th class="num">Server errors</th></tr></thead><tbody>${routeRows || empty(5, "No requests yet since the last restart.")}</tbody></table></div></div></section>
+<div class="glass panel"><div class="table-wrap"><table class="data-table"><thead><tr><th>Route</th><th class="num">Requests</th><th class="num">Median</th><th class="num">p95</th><th class="num">Server errors</th></tr></thead><tbody>${routeRows || empty(5, "No requests yet since the last restart.")}</tbody></table></div></div></section>
 <p class="hint mt-lg">Machine-readable: <a href="${esc(baseUrl)}/health">/health</a>.</p>`,
   });
 }

@@ -1711,24 +1711,29 @@ textarea {
 .table-wrap {
   overflow-x: auto;
 }
-.health table {
+.health table,
+.data-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
 .health th,
-.health td {
+.health td,
+.data-table th,
+.data-table td {
   text-align: left;
   padding: 7px 8px;
   border-bottom: 1px solid var(--line);
   color: var(--text-2);
 }
-.health th {
+.health th,
+.data-table th {
   color: var(--muted);
   font-weight: 600;
   font-size: 12px;
 }
-.health .num {
+.health .num,
+.data-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
