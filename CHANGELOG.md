@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
 ### Security
 
 - `PRIVATE_URLS=block` stops users' indexer, feed and NZB addresses from reaching the server's
@@ -319,7 +321,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/wckdboy/quantum-stremio/compare/efc7027...v1.3.0
