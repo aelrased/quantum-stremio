@@ -66,6 +66,7 @@ commands; this file explains the generic workflow. Do not duplicate the same rul
 | `eng evidence verify/list/show` | Recompute hashes and check the evidence chain. `--allowed-signers F [--require-signed]` also checks signatures. |
 | `eng evidence sign [id] [--key K]` | Sign a record (default: the latest) with an SSH key, as git signs commits. |
 | `eng evidence fresh [--hook]` | The stop gate. Uncommitted changes, or commits that aren't on any remote yet, need a record (any verdict) covering exactly those bytes. Records are matched by content, so verifying and then committing still counts. A clean tree whose HEAD is on a remote passes, and so does any clean tree when there is no remote. |
+| `eng redgreen --test <cmd> [--base <ref>]` | Red-green proof: in a scratch copy, backs out every non-test change since the merge base, keeps the changed tests, and requires them to fail there and pass on the current code. Exit 0 proven, 1 not proven, 2 nothing to prove. |
 | `eng mutate <file> --test <cmd>` | Mutation testing for Python and the C family (JS/TS, Go, Rust, Swift, Kotlin, Java, C#, C/C++): change the code in small ways; survivors are behavior no test notices. |
 | `eng task check <TASK.md> [--run]` | Every acceptance criterion names a check; `--run` executes them. |
 | `eng map [--tokens N] [--focus F] [--base REF]` | Aider-style ranked repo map: files by PageRank over cross-file references, with signatures. |
@@ -185,7 +186,7 @@ to commit SHAs in the template; update them deliberately.
 
 ## Harnesses
 
-`eng init --agents claude,codex,gemini,goose,agy,opencode [--stop-gate]` (or `install.sh --agents`)
+`eng init --agents claude,codex,gemini,goose,cursor,agy,opencode [--stop-gate]` (or `install.sh --agents`)
 wires each agent to the kit; existing settings are kept and an unparseable file is left alone and
 reported. The guard (`.agents/agent-hooks/guard.py`) denies `git add -A`, `--no-verify` and evidence
 edits, and asks before stash, hard reset, clean, force push or a change to `engineering.json`
@@ -202,6 +203,7 @@ so an agent cannot finish with changes no verification covers. After each edit, 
 | Goose | — | — | plugin `PreToolUse` | — | `Stop` |
 | Antigravity (`agy`) | native | native | — | — | — |
 | OpenCode | native | `.opencode/skills` link | `permissions` rules in `.opencode/opencode.json` | — | — |
+| Cursor | native | — (read through `AGENTS.md`) | `.cursor/hooks.json` `preToolUse` | — | — |
 
 Any other harness (invincible-agent included) implements `references/harness-contract.md`: read
 `AGENTS.md`, load skills by description, pipe tool calls to `guard.py --harness generic` (exit 2

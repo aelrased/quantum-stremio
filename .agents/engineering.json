@@ -9,6 +9,11 @@
         "timeout": 900
       },
       {
+        "name": "lint",
+        "run": "npm run lint",
+        "timeout": 900
+      },
+      {
         "name": "test",
         "run": "npm run test",
         "timeout": 900
@@ -23,6 +28,11 @@
       {
         "name": "typecheck",
         "run": "npm run typecheck",
+        "timeout": 900
+      },
+      {
+        "name": "lint",
+        "run": "npm run lint",
         "timeout": 900
       },
       {

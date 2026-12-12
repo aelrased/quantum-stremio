@@ -1,6 +1,6 @@
 ---
 name: failure-investigator
-description: Reproduce a failure, find its root cause, and leave a permanent regression check. Use for crashes, failing tests, flaky behavior, production incidents, build breaks and unexplained regressions; also use when a fix is proposed without a confirmed cause.
+description: Reproduce a failure, find its root cause, and leave a permanent regression check. Use for crashes, failing tests, flaky behavior, production incidents, build breaks and unexplained wrong behavior (for slowdowns, use performance-engineer); also use when a fix is proposed without a confirmed cause.
 ---
 
 # Failure investigator
@@ -25,7 +25,8 @@ regression check will return.
 
 - A minimal reproduction with exact commands and environment.
 - A timeline and a root-cause statement tied to code or configuration.
-- A regression test that fails before the fix and passes after.
+- A regression test that fails before the fix and passes after, shown with
+  `./.agents/bin/eng redgreen --test "<targeted test command>"`.
 - The fix, its verification, and any related latent issues found.
 - A short incident note when users were affected.
 
