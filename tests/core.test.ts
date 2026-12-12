@@ -196,6 +196,9 @@ test("image proxy only accepts public http(s) images and round-trips", async () 
   assert.equal(isValidImageUrl("http://127.0.0.1/poster.png"), false);
   assert.equal(isValidImageUrl("http://192.168.1.4/poster.png"), false);
   assert.equal(isValidImageUrl("http://localhost/poster.png"), false);
+  assert.equal(isValidImageUrl("http://poster.localhost/a.png"), false);
+  assert.equal(isValidImageUrl("http://metadata/a.png"), false);
+  assert.equal(isValidImageUrl("http://0x7f000001/a.png"), false);
   assert.equal(isValidImageUrl("file:///etc/passwd"), false);
   assert.equal(isValidImageUrl(undefined), false);
 

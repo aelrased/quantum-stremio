@@ -19,12 +19,14 @@ const IMAGE_TYPES = new Set([
   "image/webp",
   "image/avif",
   "image/gif",
-  "image/svg+xml",
 ]);
 
 function isPublicHost(host: string): boolean {
-  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
+  if (host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (!host.includes(".")) return false; // single-label names can resolve internally
   if (host.includes(":")) return false; // IPv6 literal; not needed for posters
+  if (/^0x/i.test(host)) return false; // integer/hex IP notations
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
     if (/^(?:0|10|127)\./.test(host)) return false;
     if (/^169\.254\./.test(host)) return false;
@@ -109,6 +111,9 @@ export async function fetchProxiedImage(
       },
     });
     if (!response.ok) return undefined;
+    // fetch follows redirects: re-validate the final URL so a public host
+    // cannot bounce us into the private network.
+    if (response.url && !isValidImageUrl(response.url)) return undefined;
     const declared = Number(response.headers.get("content-length") ?? 0);
     if (declared > MAX_BYTES) return undefined;
     const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
