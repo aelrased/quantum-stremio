@@ -9,6 +9,13 @@ services:
     image: quantum-stremio:latest
     container_name: quantum
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - coolify
     volumes:
@@ -17,7 +24,7 @@ services:
       NODE_ENV: production
       PORT: "7010"
       HOST: 0.0.0.0
-      PUBLIC_URL: ${PUBLIC_URL:-https://qntm.okaycha.mp}
+      PUBLIC_URL: ${PUBLIC_URL:-https://qntm.sh}
       SECRET_FILE: /data/quantum-secret
     labels:
       traefik.enable: "true"
