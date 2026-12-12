@@ -251,3 +251,47 @@ test("file index sources round-trip through the config URL", () => {
   assert.equal(decoded.files?.index?.search, "brave");
   assert.equal(decoded.files?.index?.maxResultsPerDork, 12);
 });
+
+test("release names carry language tags, but titles are not mistaken for them", () => {
+  assert.deepEqual(parseReleaseName("Dune.Part.Two.2024.MULTi.TRUEFRENCH.1080p.WEB.x264-GRP").languages, ["fr"]);
+  assert.equal(parseReleaseName("Dune.Part.Two.2024.MULTi.TRUEFRENCH.1080p.WEB.x264-GRP").multi, true);
+  assert.deepEqual(parseReleaseName("Oppenheimer.2023.German.DL.1080p.BluRay.x264-GRP").languages, ["de"]);
+  assert.deepEqual(parseReleaseName("Severance.S02E01.iTA.ENG.1080p.WEB.h264-GRP").languages, ["en", "it"]);
+  assert.deepEqual(parseReleaseName("Borgen.S04E01.NORDiC.1080p.WEB.h264-GRP").languages, ["sv", "da", "no", "fi"]);
+  // The film's title says "French", the release is English.
+  assert.equal(parseReleaseName("The.French.Dispatch.2021.1080p.BluRay.x264-GRP").languages, undefined);
+  assert.equal(parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GROUP").multi, undefined);
+});
+
+test("preferred languages outrank the cache bonus and languagesOnly filters", () => {
+  const english = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-GRP", cachedBy: ["torbox"], seeders: 900 });
+  const french = candidate({
+    title: "The.Matrix.1999.FRENCH.1080p.BluRay.x264-GRP",
+    infoHash: "b".repeat(40),
+    seeders: 40,
+  });
+  const multi = candidate({
+    title: "The.Matrix.1999.MULTi.1080p.BluRay.x264-GRP",
+    infoHash: "c".repeat(40),
+    seeders: 40,
+  });
+  const german = candidate({
+    title: "The.Matrix.1999.GERMAN.1080p.BluRay.x264-GRP",
+    infoHash: "d".repeat(40),
+    seeders: 40,
+  });
+
+  const prefersFrench = normalizeConfig({ filters: { languages: ["fr", "xx", "FR"] } });
+  assert.deepEqual(prefersFrench.filters?.languages, ["fr"]);
+  const ranked = rankCandidates([english, french, multi, german], movieQuery, prefersFrench);
+  assert.equal(ranked[0]?.infoHash, "b".repeat(40));
+  assert.equal(ranked[1]?.infoHash, "c".repeat(40));
+
+  const only = normalizeConfig({ filters: { languages: ["fr"], languagesOnly: true } });
+  const kept = rankCandidates([english, french, multi, german], movieQuery, only).map((c) => c.infoHash?.[0]);
+  assert.deepEqual(kept.sort(), ["b", "c"]);
+
+  // Without a preference nothing changes: English stays first by cache and seeders.
+  const none = rankCandidates([english, french, multi, german], movieQuery, normalizeConfig({}));
+  assert.equal(none[0]?.infoHash, "a".repeat(40));
+});

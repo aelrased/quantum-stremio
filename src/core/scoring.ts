@@ -1,3 +1,4 @@
+import { languageMatch } from "./languages.js";
 import { resolveFilters } from "./config.js";
 import { significantTokens, normalizeText, seasonEpisodeLabel } from "./title.js";
 import type { Candidate, Config, FiltersConfig, SearchQuery } from "./types.js";
@@ -176,6 +177,9 @@ export function rankCandidates(
   const minSize = (filters.minSizeMB ?? 0) * 1_000_000;
   const maxSize = (filters.maxSizeGB ?? 200) * 1_000_000_000;
   const order = filters.qualities ?? ["2160p", "1080p", "720p", "480p"];
+  const preferred = filters.languages ?? [];
+  // A release in the wrong language is useless even when cached, so this outweighs the cache bonus.
+  const languageBonus = (c: Candidate) => (preferred.length ? languageMatch(c.parsed, preferred) * 30 : 0);
 
   const scored: Candidate[] = [];
   for (const candidate of candidates) {
@@ -192,6 +196,7 @@ export function rankCandidates(
       if (candidate.size < 15 * 1_000_000 && !candidate.adult && query.type === "movie") continue;
     }
     if (filters.excludeCam && demoteQuality(candidate)) continue;
+    if (preferred.length && filters.languagesOnly && languageMatch(candidate.parsed, preferred) === 0) continue;
     if (filters.requireCached && !candidate.cachedBy?.length) continue;
 
     const result = scoreCandidate(candidate, query);
@@ -242,8 +247,8 @@ export function rankCandidates(
     const qualityB = qualityRank(b.parsed.quality, order);
     const seederA = Math.log10((a.seeders ?? 0) + 1);
     const seederB = Math.log10((b.seeders ?? 0) + 1);
-    const totalA = (a.score ?? 0) * 100 + cachedA * 16 - qualityA * 2.2 + seederA * 1.4;
-    const totalB = (b.score ?? 0) * 100 + cachedB * 16 - qualityB * 2.2 + seederB * 1.4;
+    const totalA = (a.score ?? 0) * 100 + cachedA * 16 - qualityA * 2.2 + seederA * 1.4 + languageBonus(a);
+    const totalB = (b.score ?? 0) * 100 + cachedB * 16 - qualityB * 2.2 + seederB * 1.4 + languageBonus(b);
     if (Math.abs(totalA - totalB) > 0.001) return totalB - totalA;
     return (b.size ?? 0) - (a.size ?? 0);
   });

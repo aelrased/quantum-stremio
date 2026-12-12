@@ -1,3 +1,4 @@
+import { detectLanguages } from "./languages.js";
 import type { ParsedRelease } from "./types.js";
 
 const QUALITY_PATTERNS: Array<[RegExp, string]> = [
@@ -216,6 +217,7 @@ export function parseReleaseName(rawTitle: string): ParsedRelease {
     }
   }
   const clean = cleanTitle(spaced, year);
+  const { languages, multi } = detectLanguages(spaced);
   return {
     title: rawTitle,
     cleanTitle: clean,
@@ -229,6 +231,8 @@ export function parseReleaseName(rawTitle: string): ParsedRelease {
     ...(codec ? { codec } : {}),
     ...(audio ? { audio } : {}),
     group: findGroup(raw),
+    ...(languages.length ? { languages } : {}),
+    ...(multi ? { multi: true } : {}),
     ...(ADULT_WORDS.test(spaced) ? { adult: true } : {}),
     ...(/\b(?:cam|hdcam|ts|tc|pdvd|telecine)\b/i.test(spaced) ? { cam: true } : {}),
     ...(/\b(?:3d|half[- .]?sbs|hsbs)\b/i.test(spaced) ? { threeD: true } : {}),

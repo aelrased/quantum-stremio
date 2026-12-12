@@ -208,6 +208,10 @@
     setVal("maxPerSource", filters.maxPerSource);
     setVal("cacheTimeout", filters.cacheCheckTimeoutMs);
     setChecked("excludeCam", filters.excludeCam !== false);
+    const langs = filters.languages || [];
+    setVal("lang1", langs[0] || "");
+    setVal("lang2", langs[1] || "");
+    setChecked("languagesOnly", filters.languagesOnly === true);
     setChecked("requireCached", filters.requireCached === true);
     setChecked("downloads", playback.downloads !== false);
     setVal("proxy", playback.proxy || "auto");
@@ -360,6 +364,9 @@
       if (n !== undefined && n !== DEF.filters[key]) f[key] = n;
     }
     if (checked("excludeCam") !== DEF.filters.excludeCam) f.excludeCam = checked("excludeCam");
+    const languages = [val("lang1"), val("lang2")].filter((code, i, all) => code && all.indexOf(code) === i);
+    if (languages.length) f.languages = languages;
+    if (languages.length && checked("languagesOnly")) f.languagesOnly = true;
     if (checked("requireCached") !== DEF.filters.requireCached) f.requireCached = checked("requireCached");
     cfg.filters = f;
 

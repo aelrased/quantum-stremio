@@ -1,3 +1,4 @@
+import { LANGUAGES } from "../core/languages.js";
 import { DEFAULT_DEBRID_ORDER, DEFAULT_FILTERS, DEFAULT_PLAYBACK, DEFAULT_TORRENT_SOURCES } from "../core/config.js";
 import type { Config, DebridId } from "../core/types.js";
 import { VERSION } from "../version.js";
@@ -89,6 +90,14 @@ function field(id: string, label: string, control: string, hint?: string): strin
 
 function input(id: string, attrs = "", hint?: boolean): string {
   return `<input id="${id}" ${attrs}${hint ? ` aria-describedby="${id}-hint"` : ""}/>`;
+}
+
+function languageSelect(id: string, empty: string): string {
+  const options = [...LANGUAGES]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((language) => `<option value="${language.code}">${esc(language.name)}</option>`)
+    .join("");
+  return `<select id="${id}"><option value="">${esc(empty)}</option>${options}</select>`;
 }
 
 function secret(id: string, placeholder = ""): string {
@@ -393,6 +402,11 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         ${field("minSizeMB", "Minimum size (MB)", input("minSizeMB", 'type="number" inputmode="numeric" min="0"'))}
         ${field("maxSizeGB", "Maximum size (GB)", input("maxSizeGB", 'type="number" inputmode="numeric" min="1"'))}
       </div>
+      <div class="fields-2">
+        ${field("lang1", "Preferred language", languageSelect("lang1", "Any language"), "Releases tagged in this language rank first. Untagged releases count as English.")}
+        ${field("lang2", "Second choice", languageSelect("lang2", "None"))}
+      </div>
+      ${toggle("languagesOnly", "Only show my languages", "Hide releases in other languages; multi-language releases stay")}
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}

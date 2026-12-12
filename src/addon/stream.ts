@@ -3,6 +3,7 @@ import type { AddonMeta, AddonStream, Candidate, Config, Logger, MediaType, Sear
 import type { HttpClient } from "../core/http.js";
 import { seal } from "../core/tokens.js";
 import { parseReleaseName } from "../core/title.js";
+import { languageBadge } from "../core/languages.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
@@ -74,6 +75,8 @@ function streamEntry(
   const details: string[] = [];
   if (quality) details.push(quality);
   if (candidate.parsed.codec) details.push(candidate.parsed.codec);
+  const languages = languageBadge(candidate.parsed);
+  if (languages) details.push(languages);
   if (candidate.size) details.push(formatBytes(candidate.size));
   if (candidate.seeders !== undefined && candidate.protocol !== "web") details.push(`${candidate.seeders} seeders`);
   if (candidate.cachedBy?.length) {
@@ -114,6 +117,7 @@ function p2pEntry(candidate: Candidate, query: SearchQuery): AddonStream | undef
   );
   const details = [
     candidate.parsed.quality ?? candidate.parsed.source,
+    languageBadge(candidate.parsed) || undefined,
     candidate.size ? formatBytes(candidate.size) : undefined,
     candidate.seeders !== undefined ? `${candidate.seeders} seeders` : undefined,
     "P2P",

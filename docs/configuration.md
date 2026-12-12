@@ -219,6 +219,8 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `filters.maxSizeGB` | integer | 1–2000 | `200` | |
 | `filters.qualities` | string[] | up to 8 | `["2160p","1080p","720p","480p"]` | Preference order. Values are normalised (`4k` → `2160p`, `1080` → `1080p`). |
 | `filters.excludeCam` | boolean | | `true` | Drop CAM/TS rips. |
+| `filters.languages` | `string[]` | ≤ 4 ISO 639-1 codes | `[]` | Preferred languages, best first. Releases tagged in them (FRENCH, iTA, NORDiC…) rank above others, even cached ones; MULTi releases count as a likely match. Untagged releases count as English. Unknown codes are dropped. |
+| `filters.languagesOnly` | boolean | | `false` | With `languages` set, drop releases in none of them (multi-language releases stay). |
 | `filters.requireCached` | boolean | | `false` | Only return results a debrid provider reported as cached. |
 | `filters.cacheCheckTimeoutMs` | integer | 250–15,000 | `3000` | Budget for batched cache checks at stream-listing time. |
 

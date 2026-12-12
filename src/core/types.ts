@@ -158,6 +158,10 @@ export interface FiltersConfig {
   qualities?: string[];
   /** Drop CAM / TS rips. */
   excludeCam?: boolean;
+  /** Preferred languages (ISO 639-1), best first; matching releases rank higher. */
+  languages?: string[];
+  /** Drop releases in none of the preferred languages (multi-language releases stay). */
+  languagesOnly?: boolean;
   /** Only return candidates confirmed cached by a debrid service. */
   requireCached?: boolean;
   /** Cache-check budget in milliseconds. */
@@ -231,6 +235,10 @@ export interface ParsedRelease {
   codec?: string;
   audio?: string;
   group?: string;
+  /** Language codes tagged in the name (ISO 639-1); untagged releases are usually English. */
+  languages?: string[];
+  /** Tagged MULTi / dual audio. */
+  multi?: boolean;
   adult?: boolean;
   cam?: boolean;
   threeD?: boolean;

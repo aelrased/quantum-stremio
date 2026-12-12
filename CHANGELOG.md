@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format is based on
 - Configure: "Set up on your phone" shows a QR code of your setup page. Scan it, tap Install, and
   Stremio syncs the addon to your TV and other devices. The code is drawn in the browser by a small
   built-in encoder (`assets/qr.js`); the link never leaves the page.
+- Languages: release names are scanned for language tags (FRENCH, GERMAN, iTA, NORDiC, MULTi…) and
+  streams show flags. Pick a preferred and a second language in Configure to rank those releases
+  first, and optionally hide other languages (`filters.languages`, `filters.languagesOnly`).
 
 ## [1.3.0] - 2026-12-12
 
