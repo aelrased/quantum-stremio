@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- Encrypted links: credentials inside addresses (a password in `user:pass@host`, or query
+  parameters such as `passkey`, `apikey`, `token`) are masked on the Configure page too. Saving
+  puts them back only when the address is unchanged; an edited address loses the masked parts
+  instead of carrying them to a new host.
+
+### Fixed
+
+- File search: GoFile links that need the account cookie now stream through the proxy (the cookie
+  stays server-side) instead of redirecting the browser to a link that can't open without it.
+
 ## [1.7.2] - 2026-12-13
 
 ### Fixed

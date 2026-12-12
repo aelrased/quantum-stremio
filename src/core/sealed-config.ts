@@ -51,6 +51,63 @@ function isObject(value: Json): value is Record<string, Json> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Query parameters that carry credentials in indexer, tracker and feed addresses. */
+const SECRET_PARAM = /^(?:passkey|apikey|api_key|api-key|key|token|access_token|auth|authkey|secret|password|pass|pwd|sig|signature|rsskey|uid)$/i;
+
+/**
+ * An address with its credentials masked: the password in `user:pass@host` and secret-looking
+ * query parameters (`passkey`, `apikey`, `token`…). Addresses without any come back unchanged.
+ */
+export function maskUrlSecrets(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw;
+  }
+  let changed = false;
+  if (url.password) {
+    url.password = SECRET_MASK;
+    changed = true;
+  } else if (url.username) {
+    // A lone user name in an address is usually a token.
+    url.username = SECRET_MASK;
+    changed = true;
+  }
+  for (const key of [...url.searchParams.keys()]) {
+    if (SECRET_PARAM.test(key) && url.searchParams.get(key) !== SECRET_MASK) {
+      url.searchParams.set(key, SECRET_MASK);
+      changed = true;
+    }
+  }
+  return changed ? url.toString() : raw;
+}
+
+/** An edited address that still contains masked parts: drop them rather than send placeholders. */
+function stripMaskedUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw.split(SECRET_MASK).join("");
+  }
+  if (url.password === SECRET_MASK) url.password = "";
+  if (url.username === SECRET_MASK) url.username = "";
+  for (const [key, value] of [...url.searchParams.entries()]) {
+    if (value === SECRET_MASK) url.searchParams.delete(key);
+  }
+  return url.toString();
+}
+
+/** The submitted address is the original one, as shown (masked) or as it was. */
+function sameUrl(submitted: Json, original: Json): boolean {
+  return (
+    typeof submitted === "string" &&
+    typeof original === "string" &&
+    (submitted === original || submitted === maskUrlSecrets(original))
+  );
+}
+
 /** A copy of the config with every credential replaced by SECRET_MASK. */
 export function maskSecrets<T>(config: T): T {
   const walk = (node: Json, path: string[]): Json => {
@@ -61,7 +118,9 @@ export function maskSecrets<T>(config: T): T {
         out[key] =
           typeof value === "string" && value && isSecretPath([...path, key])
             ? SECRET_MASK
-            : walk(value, [...path, key]);
+            : key === "url" && typeof value === "string"
+              ? maskUrlSecrets(value)
+              : walk(value, [...path, key]);
       }
       return out;
     }
@@ -83,7 +142,7 @@ export function restoreSecrets(input: Json, base: Json): Json {
       return node.map((item, i) => {
         const match =
           isObject(item) && typeof item.url === "string"
-            ? originals.find((candidate) => isObject(candidate) && candidate.url === item.url)
+            ? originals.find((candidate) => isObject(candidate) && sameUrl(item.url, candidate.url))
             : originals[i];
         return walk(item, match, [...path, String(i)]);
       });
@@ -93,9 +152,18 @@ export function restoreSecrets(input: Json, base: Json): Json {
     // Where a secret is sent is decided by its URL or user name: those must be unchanged.
     const siblingsMatch =
       source !== undefined &&
-      IDENTITY_FIELDS.every((field) => node[field] === undefined || node[field] === source[field]);
+      IDENTITY_FIELDS.every(
+        (field) =>
+          node[field] === undefined ||
+          (field === "url" ? sameUrl(node[field], source[field]) : node[field] === source[field]),
+      );
     const out: Record<string, Json> = {};
     for (const [key, value] of Object.entries(node)) {
+      if (key === "url" && typeof value === "string" && value.includes(SECRET_MASK)) {
+        // Unchanged address: put the real one back. Edited: drop the masked parts.
+        out[key] = siblingsMatch && typeof source?.url === "string" ? source.url : stripMaskedUrl(value);
+        continue;
+      }
       if (value === SECRET_MASK) {
         const before = source?.[key];
         if (siblingsMatch && isSecretPath([...path, key]) && typeof before === "string" && before !== SECRET_MASK)

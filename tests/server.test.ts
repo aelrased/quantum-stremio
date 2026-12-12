@@ -1109,3 +1109,49 @@ test("image fetches stop at the size limit even without a content-length", async
   assert.equal(result, undefined);
   assert.ok(pulled < 40, `stopped early (read ${pulled} chunks)`);
 });
+
+test("encrypted link pages hide address credentials; GoFile links stream through the proxy", async () => {
+  const { sealConfig } = await import("../src/core/sealed-config.js");
+  const { seal } = await import("../src/core/tokens.js");
+  const http: HttpClient = {
+    json: async <T>(url: string): Promise<T> =>
+      (url.startsWith("https://api.gofile.io/contents/")
+        ? {
+            status: "ok",
+            data: {
+              children: {
+                a: { type: "file", name: "Movie.mkv", size: 9, link: "https://store1.gofile.io/download/a/Movie.mkv" },
+              },
+            },
+          }
+        : {}) as T,
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "{}", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("{}", { status: 200 }),
+  };
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const sealed = sealConfig(
+      normalizeConfig({
+        v: 1,
+        torznab: [{ name: "Tracker", url: "https://tracker.example/api?passkey=abc123", key: "k1" }],
+      }),
+    );
+    const page = await app.inject({ url: `/${sealed}/configure` });
+    assert.equal(page.statusCode, 200);
+    assert.ok(!page.body.includes("abc123"), "the passkey is not on the page");
+    assert.ok(page.body.includes("tracker.example"), "the address itself still is");
+
+    const cfg = Buffer.from(JSON.stringify({ v: 1, files: { hosters: { gofile: { token: "acct" } } } })).toString(
+      "base64url",
+    );
+    const link = await app.inject({
+      url: `/${cfg}/l/${seal({ p: "ln", u: "https://gofile.io/d/Abc123", h: "gofile" })}`,
+    });
+    assert.equal(link.statusCode, 302);
+    assert.match(String(link.headers.location), /\/x\/q1\./, "redirected to the proxy, not to the bare link");
+    assert.ok(!String(link.headers.location).includes("acct"), "the account cookie stays server-side");
+  } finally {
+    await app.close();
+  }
+});

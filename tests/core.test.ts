@@ -560,3 +560,31 @@ test("PRIVATE_URLS=block keeps user-supplied requests off private networks, redi
     net.setHostResolverForTests();
   }
 });
+
+test("credentials inside addresses are masked on encrypted links and only restored to the same address", async () => {
+  const { maskSecrets, maskUrlSecrets, restoreSecrets, SECRET_MASK } = await import("../src/core/sealed-config.js");
+  const original = {
+    v: 1,
+    torznab: [{ name: "Tracker", url: "https://tracker.example/api?passkey=abc123&cat=2000", key: "k1" }],
+    newznab: [{ name: "Box", url: "https://user:hunter2@nzb.example/api", key: "k2" }],
+    files: { feeds: [{ name: "Feed", url: "https://feeds.example/rss?token=tok9&q=x" }] },
+  };
+  const masked = maskSecrets(original);
+  const shown = JSON.stringify(masked);
+  for (const secret of ["abc123", "hunter2", "tok9", "k1", "k2"])
+    assert.ok(!shown.includes(secret), `${secret} leaked`);
+  assert.equal(masked.torznab[0]?.url, `https://tracker.example/api?passkey=${SECRET_MASK}&cat=2000`);
+  assert.equal(maskUrlSecrets("https://plain.example/rss?q=1"), "https://plain.example/rss?q=1", "nothing to hide");
+
+  // Saved unchanged: every real value comes back.
+  assert.deepEqual(restoreSecrets(masked, original), original);
+
+  // The address was pointed elsewhere: the masked parts and the key are dropped, never forwarded.
+  const edited = structuredClone(masked);
+  if (edited.torznab[0]) edited.torznab[0].url = `https://evil.example/api?passkey=${SECRET_MASK}&cat=2000`;
+  const restored = restoreSecrets(edited, original) as typeof original;
+  assert.equal(restored.torznab[0]?.url, "https://evil.example/api?cat=2000");
+  assert.equal(restored.torznab[0]?.key, undefined);
+  assert.ok(!JSON.stringify(restored).includes(SECRET_MASK), "no placeholders survive");
+  assert.ok(!JSON.stringify(restored.torznab).includes("abc123"));
+});

@@ -1200,7 +1200,16 @@ ${items
           config,
           logger: logger.child({ route: "hoster" }),
         });
-        if (resolved?.url) return reply.redirect(resolved.url);
+        if (resolved?.url) {
+          // A link that needs a login header or cookie (a GoFile account cookie) can't be handed to
+          // the browser: stream it through the proxy, where the header stays server-side.
+          if (resolved.headers && Object.keys(resolved.headers).length) {
+            return reply.redirect(
+              proxyUrl(requestBaseUrl(config, req), resolved.url, resolved.headers, resolved.filename),
+            );
+          }
+          return reply.redirect(resolved.url);
+        }
       } catch (error) {
         logger.debug({ err: String(error), hoster: payload.h }, "hoster redirect failed");
       }
