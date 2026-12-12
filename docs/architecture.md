@@ -1,0 +1,177 @@
+# Architecture
+
+Quantum is one Fastify server ([`src/server/app.ts`](../src/server/app.ts)) that implements the
+[Stremio addon protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md)
+plus a few helper endpoints. It has no database: user configuration arrives in the URL, the only
+server-side state is a token secret and a server-wide file index on disk, and caches are in memory.
+
+```text
+                         ┌──────────────────────────── Stremio client ────────────────────────────┐
+                         │ manifest → catalog → meta → stream list → play (/p) or download (/d)   │
+                         └──────┬──────────────┬───────────┬──────────────┬───────────────────────┘
+                                │              │           │              │
+                 /<cfg>/manifest.json   /<cfg>/catalog  /<cfg>/meta  /<cfg>/stream     /p/<token>  /d/<token>
+                                │              │           │              │                 │
+                    decodeConfig + effectiveConfig (src/core/config.ts) ──┤                 │
+                                               │           │              ▼                 ▼
+                              Cinemeta / AniList / adult metadata    pipeline/search   pipeline/resolve
+                                                                         │                 │
+                                     sources (parallel) ─► cache check (parallel) ─► rank  │
+                                                                                           ▼
+                                                            debrid provider chain / hoster resolver / yt-dlp
+                                                                                           │
+                                                                     302 redirect to CDN, or /x/<token> proxy
+```
+
+## Request flow
+
+### 1. Configuration
+
+Every addon route has a `:cfg` path segment. `resolveConfig` decodes it (`decodeConfig`: base64url →
+JSON → `normalizeConfig`) and merges the operator's environment config with `effectiveConfig`
+unless the user set `useServerKeys: false`. Routes without the segment (or with `default`) use the
+environment config directly. The schema is documented in [configuration.md](configuration.md) and
+the decision in [ADR 0001](adr/0001-config-in-addon-url.md).
+
+`requestBaseUrl` picks the public base for generated links: `config.publicUrl`, then
+`X-Forwarded-Proto`/`X-Forwarded-Host`, then the `Host` header.
+
+### 2. Manifest — [`src/addon/manifest.ts`](../src/addon/manifest.ts)
+
+`buildManifest` advertises `catalog`, `meta` and `stream` for `movie`/`series` with id prefixes
+`tt`, `anilist:` and `quantum:`, plus `subtitles` (IMDb ids) unless `subtitles: false`. Search,
+discover and top-rated catalogs, anime (AniList) catalogs and the public-domain catalog are always
+listed. Adult catalogs (and `behaviorHints.adult`) are added only when `adultEnabled(config)`; file
+catalogs only when `fileCatalogsEnabled(config)`. `behaviorHints.configurable` is `true`, so Stremio's
+Configure button opens `<addon base>/configure` — for a personal link that is `/<cfg>/configure`,
+which reloads the user's own settings into the form.
+
+### 3. Catalog and meta — [`src/addon/catalog.ts`](../src/addon/catalog.ts), [`src/addon/meta.ts`](../src/addon/meta.ts)
+
+- Movies/series: Cinemeta ([`src/meta/cinemeta.ts`](../src/meta/cinemeta.ts)).
+- Anime: AniList GraphQL ([`src/meta/anilist.ts`](../src/meta/anilist.ts)) — search, trending,
+  season, films and episode lists.
+- Adult: ThePornDB / StashDB metadata providers and direct site search
+  ([`src/sources/adult/`](../src/sources/adult/)).
+- File catalogs: the local file index plus live file sources
+  ([`src/sources/files/index.ts`](../src/sources/files/index.ts)).
+
+Items that do not come from Cinemeta/AniList get `quantum:` ids. Release/scene ids pack their data
+with `packId` (base64url JSON, unsigned and readable — never secrets). Poster, background and logo
+URLs from third parties are rewritten through the [image proxy](#image-proxy).
+
+A failing catalog or meta lookup returns an empty result (`{ metas: [] }` / `{}`), never an error.
+
+### 4. Stream — [`src/addon/stream.ts`](../src/addon/stream.ts) → [`src/pipeline/search.ts`](../src/pipeline/search.ts)
+
+1. The Stremio id is turned into a `SearchQuery` (title, year, season/episode, IMDb id, anime or
+   adult flags) via Cinemeta, AniList or the packed `quantum:` id.
+2. A packed file-hoster or direct link skips the search and becomes a stream immediately.
+3. `collectCandidates` builds the enabled sources (`buildSources` in
+   [`src/sources/index.ts`](../src/sources/index.ts)) and runs every source that `supports()` the
+   query in parallel with `Promise.allSettled`. A failing source is logged at debug level and
+   contributes nothing. Results are deduplicated by `Candidate.key`.
+4. `checkCachedForCandidates` asks every configured debrid provider with a non-mutating cache check
+   about all torrent info-hashes at once, bounded by `filters.cacheCheckTimeoutMs`. Hits are recorded
+   in `candidate.cachedBy`.
+5. `rankCandidates` ([`src/core/scoring.ts`](../src/core/scoring.ts)) first drops anything that
+   cannot become a playable link, then candidates that fail the filters (size, seeders, CAM,
+   `requireCached`) or the title/episode match. It deduplicates by info-hash (and by title + size
+   for NZB/web), merging `cachedBy` and source labels, and orders the rest by match score, cache
+   status, quality preference and seeders, capped at `filters.maxResults`.
+6. Each candidate becomes a Stremio stream. NZB results are dropped unless a Usenet-capable provider
+   (TorBox, Offcloud) is configured. Without any debrid key, torrents become P2P streams
+   (`infoHash` + `fileIdx`) for Stremio's own engine. Otherwise the stream URL is
+   `/p/<token>` (and `/d/<token>` when `playback.downloads` is on).
+
+The stream list only performs searches and batched cache checks; it never adds torrents to a
+debrid account.
+
+### 5. Play tokens — [`src/core/tokens.ts`](../src/core/tokens.ts)
+
+A play token is `q1.<base64url(iv ‖ tag ‖ ciphertext)>`, sealed with **AES-256-GCM**. The payload
+(`PlayToken`) carries the effective config, the candidate, the query and the mode (`s` stream /
+`d` download). Because it is self-contained, playback works after a restart and on any replica that
+shares the secret, and debrid keys never reach the client in plaintext.
+
+The key is `sha256(SECRET)` when `SECRET` (≥ 16 chars) is set, otherwise `sha256` of a random value
+stored in `SECRET_FILE` (generated on first start), otherwise a per-process random key on a
+read-only filesystem.
+
+| Route | Payload | Behaviour |
+| --- | --- | --- |
+| `/p/<token>` | `PlayToken` (`m: "s"`) | Resolve, then 302 to the CDN link — or to `/x/…` for web sources or `playback.proxy: "always"`. |
+| `/d/<token>` | `PlayToken` (`m: "d"`) | Resolve, then always go through `/x/…` with a `Content-Disposition` filename. |
+| `/x/<token>` | `{ u, h?, a? }` | Streaming proxy ([`src/server/proxy.ts`](../src/server/proxy.ts)): forwards `Range`, adds required upstream headers, and rewrites HLS playlists so segment URLs also go through `/x/`. |
+| `/l/<token>` | `{ u, h? }` | Resolve a file-hoster link (used by the `/files` page) and redirect; falls back to the original URL. |
+| `/img/<token>` | `{ u }` | Image proxy, see below. |
+
+An invalid or tampered token returns `400`. A resolve failure returns `502` with a short plain-text
+reason.
+
+### 6. Resolve — [`src/pipeline/resolve.ts`](../src/pipeline/resolve.ts)
+
+- **Torrent / NZB:** `providerChain` orders eligible providers cached-first, then by
+  `debridOrder`. `resolveWithFallback` tries each in turn within `playback.resolveTimeoutMs`
+  (each attempt capped at 65 s); the first success wins and failures fall through. Uncached torrents
+  are added and polled until a link is ready.
+- **File hosters** ([`src/sources/hosters/index.ts`](../src/sources/hosters/index.ts)): GoFile via
+  its API; FileJoker, Keep2Share and TezFiles via the hoster API (if a key/login is configured), then
+  any debrid provider's hoster unlock, then the file page; Bunkr, Turbo.cr, StreamTape, DoodStream,
+  MixDrop, VOE and generic pages by extracting the media URL. Results are cached for 20 minutes.
+- **Direct web media** (Internet Archive, direct MP4/M3U8): returned as-is with suitable headers.
+- **Adult web scenes:** resolved with `yt-dlp` on demand and proxied with the right `Referer`.
+
+### Debrid adapters — [`src/debrid/`](../src/debrid/)
+
+Each provider implements `DebridProvider` ([`src/debrid/types.ts`](../src/debrid/types.ts)):
+`supportsTorrent`, `supportsUsenet`, `supportsCacheCheck`, `checkCached(hashes)` and
+`resolve(candidate, query, ctx, opts)`. Real-Debrid retired its instant-availability endpoint in late
+2024, so RD links are resolved on demand rather than cache-checked.
+
+### Sources — [`src/sources/`](../src/sources/)
+
+Each source implements `Source` ([`src/sources/types.ts`](../src/sources/types.ts)): `id`, `label`,
+`protocol` (`torrent` | `nzb` | `web`), optional `adultOnly`, `supports(query)` and
+`search(query, ctx, limit)`. Torrent sources live in `torrent/`, Newznab/Prowlarr in `nzb/`, adult
+metadata and site search in `adult/`, file feeds and the file index in `files/`.
+
+## Image proxy
+
+[`src/core/images.ts`](../src/core/images.ts) gives Stremio and the browser one stable, cacheable URL
+for third-party posters and sends the `Referer` the origin expects. Defences against SSRF and abuse:
+
+- The source URL is sealed into the token, so clients cannot choose arbitrary targets.
+- Only `http(s)` on ports 80/443, no credentials in the URL.
+- Hosts must be public: no `localhost`, `.local`, `.internal`, single-label names, IPv6 literals,
+  hex/integer IP notations, or private, loopback, link-local and CGNAT IPv4 ranges.
+- After redirects the final URL is validated again.
+- Only raster types (`jpeg`, `png`, `webp`, `avif`, `gif`; no SVG) up to 8 MiB.
+- Results are cached in memory (400 images, 24 h).
+
+## File index
+
+A server-wide JSON index of file-hoster links (FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr
+and streamable hosts) built from third-party feeds, listing pages and search-engine dorks. It powers
+the file catalogs, `/files` and `/api/files`, and is refreshed in the background. See
+[file-index.md](file-index.md).
+
+## Other endpoints
+
+| Path | Purpose |
+| --- | --- |
+| `/` | Landing page with install actions. |
+| `/configure`, `/<cfg>/configure` | Configurator; builds the encoded config in the browser. The `<cfg>` form prefills the visitor's own settings (`Cache-Control: no-store`); server keys are never rendered, only provider names and counts. |
+| `/assets/:name` | Bundled icon, stylesheet and scripts; `?v=<hash>` URLs are cached as immutable. |
+| `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
+| `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |
+| `/:cfg/subtitles/:type/:id.json` | OpenSubtitles v3 proxy (`opensubtitles-v3.strem.io`). |
+| `/health` | Readiness and a summary of the server's configured providers (no keys). |
+| `/robots.txt`, `/sitemap.xml` | Crawler hints; API, token and file routes are disallowed. |
+
+## Failure model
+
+- Every external call has a timeout; per-source failures degrade to empty results.
+- A single dead feed, page or dork never fails an index refresh; errors are reported per source.
+- Catalog/meta handlers return empty bodies on error so Stremio keeps working.
+- Malformed optional env JSON is ignored rather than crashing the server.

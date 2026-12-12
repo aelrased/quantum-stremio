@@ -1,0 +1,249 @@
+# Configuration reference
+
+Quantum keeps no per-user state. Everything a user configures — debrid keys, indexers, filters,
+playback options — lives in a JSON document that is encoded into the addon URL. This page is the
+reference for that document (schema `v: 1`). The source of truth is
+[`src/core/types.ts`](../src/core/types.ts) (`Config`) and the `normalize*` functions in
+[`src/core/config.ts`](../src/core/config.ts).
+
+For server-side environment variables see [self-hosting.md](self-hosting.md). For why the config
+lives in the URL see [ADR 0001](adr/0001-config-in-addon-url.md).
+
+## How the config travels
+
+1. The Configure page (`/configure`) builds a JSON object in the browser. It writes only values
+   that differ from the defaults, in a fixed key order, so loading and re-saving a link without
+   changes yields the identical link. Fields the form does not expose are carried through untouched.
+2. The JSON is encoded as **base64url** (RFC 4648 §5, no padding).
+3. The encoded string becomes the first path segment of every addon URL:
+
+```text
+https://qntm.sh/<encoded-config>/manifest.json
+https://qntm.sh/<encoded-config>/catalog/movie/quantum-movies/search=dune.json
+https://qntm.sh/<encoded-config>/stream/movie/tt1160419.json
+```
+
+Encode one yourself:
+
+```bash
+node -e 'console.log(Buffer.from(JSON.stringify({v:1,debrid:{torbox:"TB_KEY"}})).toString("base64url"))'
+```
+
+On every request the server decodes the segment (`decodeConfig`), rejects anything longer than
+16,384 characters or that is not a JSON object, and runs it through `normalizeConfig`. Normalisation
+is forgiving: unknown fields are dropped, strings are trimmed and length-capped, numbers are rounded
+and clamped to the ranges below, and invalid enum values are ignored. A URL field that is not a
+valid `http(s)` URL is the one hard error (`ConfigError`).
+
+The bare `/manifest.json` (or the literal segment `default`) uses the server's environment
+configuration instead of a user document.
+
+> **Keep the addon URL private.** It embeds your debrid and indexer keys as base64, which is an
+> encoding, not encryption. Anyone holding the link can use those keys. Play links (`/p/…`, `/d/…`)
+> are different: they are sealed with AES-256-GCM and never expose keys.
+
+## Server keys (`useServerKeys`)
+
+An operator can configure keys and indexers once through environment variables
+(see [self-hosting.md](self-hosting.md#environment-variables)). `effectiveConfig` merges them into
+each user's document:
+
+| Field | Merge rule when `useServerKeys` is not `false` |
+| --- | --- |
+| `debrid` | Per provider; the user's key wins over the server's. |
+| `debridOrder` | User order first, then server order, then the default order; only configured providers remain. |
+| `newznab`, `torznab`, `prowlarr`, `anime` | Server value is used only if the user has none. |
+| `files` | Server value if the user has none; otherwise a shallow merge where user fields win, `hosters` are merged per hoster, and `feeds` fall back to the server's when the user has none. |
+| `adult` | Merged when the server has adult keys; user fields win, `stashdb`/`web` from the user replace the server's. |
+| `publicUrl` | Server value if the user has none. |
+| `filters`, `playback`, `torrent`, `subtitles`, `name` | Never merged; the user's values (or the defaults) apply. |
+
+`useServerKeys` defaults to on: only an explicit `false` turns the merge off. A user who sets it to
+`false` gets exactly what is in their document. (ThePornDB and StashDB keys from the server
+environment can still be used as a fallback by the adult providers.)
+
+## Top-level fields
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `v` | `1` | `1` | Schema version. Always written as `1`. |
+| `name` | string (≤ 64) | `"Quantum"` | Addon name shown in Stremio. |
+| `useServerKeys` | boolean | on | See above. |
+| `publicUrl` | http(s) URL | request host | Base URL for generated links (play, proxy, images). Trailing slashes are removed. |
+| `debrid` | object | `{}` | See [Debrid](#debrid). |
+| `debridOrder` | `DebridId[]` | see below | Provider priority. |
+| `torrent` | object | all on | See [Torrent sources](#torrent-sources). |
+| `newznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `torznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `prowlarr` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `anime` | object | enabled | See [Anime](#anime). |
+| `adult` | object | off | See [Adult](#adult-opt-in). |
+| `files` | object | see below | See [File hosts and file search](#file-hosts-and-file-search). |
+| `filters` | object | see below | See [Filters](#filters). |
+| `playback` | object | see below | See [Playback](#playback). |
+| `subtitles` | boolean | `true` | `false` removes the subtitles resource from the manifest and returns no subtitles. |
+
+## Debrid
+
+```json
+{ "debrid": { "realdebrid": "…", "torbox": "…", "alldebrid": "…", "debridlink": "…", "offcloud": "…" } }
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `debrid.realdebrid` | string (≤ 512) | Real-Debrid API token. |
+| `debrid.torbox` | string (≤ 512) | TorBox API key. Supports Usenet. |
+| `debrid.alldebrid` | string (≤ 512) | AllDebrid API key. |
+| `debrid.debridlink` | string (≤ 512) | Debrid-Link API key. |
+| `debrid.offcloud` | string (≤ 512) | Offcloud API key. Supports Usenet. |
+| `debridOrder` | array of the ids above | Unknown ids are dropped. Missing providers are appended in the default order `realdebrid, torbox, alldebrid, debridlink, offcloud`. Only providers with a key are kept. |
+
+Whitespace inside keys is removed. With no debrid key at all, torrent results are returned as P2P
+streams for Stremio's built-in torrent engine.
+
+## Torrent sources
+
+All sources are on by default. Only values that differ from the default are stored.
+
+| Field | Default | Source |
+| --- | --- | --- |
+| `torrent.apibay` | `true` | The Pirate Bay (apibay) |
+| `torrent.knaben` | `true` | Knaben |
+| `torrent.yts` | `true` | YTS |
+| `torrent.eztv` | `true` | EZTV |
+| `torrent.torrentscsv` | `true` | Torrents-CSV |
+| `torrent.nyaa` | `true` | Nyaa (anime) |
+| `torrent.archive` | `true` | Internet Archive public-domain feature films (direct web streams) |
+
+## Usenet and indexers
+
+```json
+{
+  "newznab": [{ "name": "nzb.life", "url": "https://nzb.life/api", "key": "…", "categories": [2000, 5000] }],
+  "torznab": [{ "name": "jackett", "url": "http://jackett:9117/api/v2.0/indexers/all/results/torznab", "key": "…" }],
+  "prowlarr": { "url": "http://prowlarr:9696", "key": "…", "indexerIds": [1, 4] }
+}
+```
+
+| Field | Type | Limits / notes |
+| --- | --- | --- |
+| `newznab[]` | `{ name?, url, key, categories? }` | Up to 25 entries. Entries without `url` or `key` are skipped. `name` (≤ 64) defaults to the URL host. `categories`: up to 20 integer ids (1–999,999); empty means all. |
+| `torznab[]` | same shape as `newznab` | Up to 25 entries. Jackett or any Torznab endpoint. |
+| `prowlarr` | `{ url, key, indexerIds? }` | Dropped unless both `url` and `key` are set. `indexerIds`: up to 50 integers. |
+
+NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.
+
+## Anime
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `anime.enabled` | boolean | `true` | `false` empties the AniList anime catalogs. |
+| `anime.showInMain` | boolean | — | Accepted and stored; reserved (no effect in the current code). |
+
+## Adult (opt-in)
+
+Adult catalogs are only advertised (and `behaviorHints.adult` only set) when `adultEnabled` is true:
+`adult.enabled === true`, or `adult.showInMain === true`, or `adult.web.enabled === true`, or a
+ThePornDB key or StashDB key is present. `adult.enabled: false` always wins and turns them off.
+
+`Quantum · Adult` searches ThePornDB/StashDB when keys are present and falls back to adult torrents
+plus direct site search; `Quantum · Adult new` lists recent scenes. Web scenes are resolved with
+`yt-dlp` on playback and proxied with the right `Referer`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `adult.enabled` | boolean | Explicit opt-in / opt-out. |
+| `adult.tpdb` | string | ThePornDB API key. |
+| `adult.stashdb.url` | http(s) URL | StashDB GraphQL endpoint (default `https://stashdb.org/graphql`). |
+| `adult.stashdb.key` | string | StashDB API key. |
+| `adult.web.enabled` | boolean | Direct site search via `yt-dlp` (on by default once adult is enabled; requires `yt-dlp` on the server). |
+| `adult.web.sites` | string[] | Up to 10 of: `pornhub`, `xvideos`, `xhamster`, `eporner`, `spankbang`, `xnxx`, `hqporner`, `motherless`, `redtube`, `youporn`, `txxx`. Default: all. |
+| `adult.web.maxPerSite` | integer 1–30 | Results per site (the search clamps it to 2–20; default 8). |
+| `adult.showInMain` | boolean | Counts as opt-in for the adult catalogs. |
+
+## File hosts and file search
+
+File-host catalogs (`Quantum · File search`, `Quantum · New files`) are opt-in: they are
+advertised when `files.catalogs` is `true`, or when `files.enabled` is `true` and `catalogs` is
+unset. `files.enabled: false` disables every file source and the catalogs.
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `files.enabled` | boolean | on (sources), catalogs off | `false` turns off all file sources. |
+| `files.catalogs` | boolean | — | Advertise the file-host catalogs. |
+| `files.porndd` | boolean | `true` | PornDD keyless search and RSS, resolved straight to MP4 (adult queries only). |
+| `files.smg` | boolean | `true` | Social Media Girls search (adult queries only). |
+| `files.smgCookie` | string (≤ 4096) | — | `forums.socialmediagirls.com` session cookie; reveals hidden links and enables the SMG forum feeds in the index. |
+| `files.smgForums` | integer[] | `[33, 155, 138]` | XenForo forum ids (up to 25). Live search uses these instead of the defaults; the index reads them in addition to the defaults. |
+| `files.feeds[]` | `{ name?, url, adult?, type? }` | — | Up to 25 RSS feeds. `name` ≤ 48 (defaults to host), `type` is `movie` or `series`. Adult feeds only answer adult queries. |
+| `files.hosters.filejoker.apiKey` | string | — | FileJoker API key. |
+| `files.hosters.keep2share` | `{ user?, password? }` | — | Keep2Share premium login. |
+| `files.hosters.tezfiles` | `{ user?, password? }` | — | TezFiles premium login. |
+| `files.hosters.gofile.token` | string | — | GoFile account token. |
+| `files.index` | object | — | Local hoster index settings, see below. |
+| `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
+
+FileJoker, Keep2Share and TezFiles links are also unlocked by any configured debrid provider, so a
+hoster login is optional.
+
+### `files.index`
+
+The local index is server-wide: it is built from the **server's** configuration (environment
+variables), not from individual user documents. These fields are read from the server env config
+by the background refresh and the `npm run index:files` CLI. See [file-index.md](file-index.md).
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `files.index.enabled` | boolean | `true` | `false` disables the refresh timer. |
+| `files.index.refreshHours` | number 0–168 | `6` | `0` disables the periodic timer. |
+| `files.index.pages[]` | `{ name?, url, pages?, follow? }` | — | Up to 20 listing pages. `pages` 1–50; `{page}` in the URL is replaced with the page number. `follow` (default `true`) follows same-site forum threads once. |
+| `files.index.dorks` | string[] | — | Up to 40 search queries (≤ 200 chars). `["auto"]` uses the built-in starter list. |
+| `files.index.search` | `google` \| `searx` \| `brave_api` \| `brave` | auto | Dork backend. Auto order: `google` (if `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX`), `brave_api` (if `BRAVE_SEARCH_KEY`), `searx` (if `SEARX_URL`), else keyless `brave`. |
+| `files.index.maxResultsPerDork` | integer 1–50 | `10` | Results read per dork. |
+
+## Filters
+
+| Field | Type | Range | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `filters.maxResults` | integer | 1–200 | `50` | Streams returned. |
+| `filters.maxPerSource` | integer | 1–200 | `40` | Candidates per source before ranking. |
+| `filters.minSeeders` | integer | 0–100,000 | `1` | Applies when a source reports seeders. |
+| `filters.minSizeMB` | integer | 0–100,000 | `40` | |
+| `filters.maxSizeGB` | integer | 1–2000 | `200` | |
+| `filters.qualities` | string[] | up to 8 | `["2160p","1080p","720p","480p"]` | Preference order. Values are normalised (`4k` → `2160p`, `1080` → `1080p`). |
+| `filters.excludeCam` | boolean | | `true` | Drop CAM/TS rips. |
+| `filters.requireCached` | boolean | | `false` | Only return results a debrid provider reported as cached. |
+| `filters.cacheCheckTimeoutMs` | integer | 250–15,000 | `3000` | Budget for batched cache checks at stream-listing time. |
+
+## Playback
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `playback.downloads` | boolean | `true` | Add a second "Download" stream (`/d/…`) per result. |
+| `playback.proxy` | `auto` \| `always` \| `never` | `auto` | `auto`: redirect debrid CDN links, proxy web links. `always`: proxy every link. `never`: redirect everything (web sources are still proxied because they need headers). Downloads are always proxied. |
+| `playback.resolveTimeoutMs` | integer 5,000–300,000 | `75000` | Budget for materialising an uncached torrent. |
+| `playback.p2pFallback` | boolean | `false` | Accepted and stored; reserved. P2P streams are currently returned only when no debrid key is configured. |
+
+## Example
+
+```json
+{
+  "v": 1,
+  "name": "Quantum (home)",
+  "useServerKeys": false,
+  "debrid": { "torbox": "TB_KEY", "realdebrid": "RD_KEY" },
+  "debridOrder": ["torbox", "realdebrid"],
+  "torrent": { "eztv": false },
+  "newznab": [{ "name": "my-indexer", "url": "https://indexer.example/api", "key": "NZB_KEY" }],
+  "filters": { "maxResults": 30, "qualities": ["1080p", "2160p"], "requireCached": true },
+  "playback": { "downloads": false, "proxy": "auto" },
+  "subtitles": true
+}
+```
+
+## Compatibility
+
+The document schema `v: 1` is a public contract: existing addon URLs are installed in users'
+Stremio clients and cannot be updated by the server. Changes must stay backward compatible (add
+optional fields; never rename, repurpose or tighten existing ones). A breaking change needs a new
+schema version, an ADR and a migration path.

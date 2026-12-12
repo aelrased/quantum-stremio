@@ -1,0 +1,189 @@
+# The file index
+
+FileJoker and similar file hosts have no public search API. Quantum makes them searchable with a
+local, server-wide index of file-hoster links that third parties already publish: it reads feeds,
+forum listings and search-engine results, stores the links it finds, and answers searches from disk
+with no network round-trip.
+
+Code: [`src/sources/files/indexer.ts`](../src/sources/files/indexer.ts) (crawl),
+[`index-store.ts`](../src/sources/files/index-store.ts) (storage and search),
+[`discovery.ts`](../src/sources/files/discovery.ts) (dorks),
+[`presets.ts`](../src/sources/files/presets.ts) (built-in sources),
+[`src/scripts/index-files.ts`](../src/scripts/index-files.ts) (CLI).
+
+## What is never crawled
+
+FileJoker's `robots.txt` is `Disallow: /`, so **Quantum never crawls FileJoker**. The index is
+built only from third-party pages, feeds and search indexes:
+
+- A link that points at a file host (from a feed, page or dork result) is **recorded, not fetched**.
+- Dorks ask a search engine for pages it has already indexed instead of visiting the host.
+- Only operator-configured third-party URLs are fetched. Do not add a file-host URL as a listing
+  page; the indexer does not block it for you.
+
+The only time a FileJoker page can be requested is at **playback**: when a user plays one specific
+link, the resolver tries the FileJoker API (with `FILEJOKER_API_KEY`), then a debrid provider's
+hoster unlock, and only then that single file page. That is a user-initiated request for one file,
+not indexing.
+
+Only add sources whose terms and `robots.txt` allow automated access. Quantum does not check
+`robots.txt` for third-party sources; that is the operator's responsibility.
+
+## Sources
+
+| Input | Configured with | How it is read |
+| --- | --- | --- |
+| RSS/Atom feeds | `RSS_FEEDS`, Configure page | Up to 500 items per feed. Hoster links are taken from each item's description, link and enclosure. An item with no links has its article fetched once, at most 25 articles per feed. |
+| Listing pages | `FILE_INDEX_PAGES` | Every hoster link on the page, plus same-site forum threads (see below). |
+| Presets | `FILE_INDEX_PRESETS` | Built-in feeds and listing pages, all opt-in. |
+| Social Media Girls | `SMG_COOKIE` | Forum feeds 33, 155, 138 plus any `files.smgForums`; only active with a session cookie. |
+| Dorks | `FILE_INDEX_DORKS` + a backend | Search-engine queries; see [Dorks](#dorks). |
+
+### Listing pages
+
+- **Templated URLs** containing `{page}` are fetched for pages `1..pages` (`pages` 1–50, default 1).
+- **Plain URLs** follow `rel="next"` links for up to `pages` pages (default 5, max 20). If `pages`
+  is set and a page has no `rel="next"`, `?page=N` is used.
+- **Thread following** (`follow`, default `true`): same-origin links whose path looks like a forum
+  thread (`/threads/`, `/topic/`, `/viewtopic/`, `showthread.php`) are fetched once, up to 20 per
+  listing page and `FILE_INDEX_THREAD_BUDGET` per refresh (default 180, max 2000), deduplicated
+  across the whole run.
+
+A failed page stops that listing's pagination; the rest of the refresh continues.
+
+### Presets
+
+Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
+
+| Id | Kind | Source |
+| --- | --- | --- |
+| `scnlog` | RSS | `https://scnlog.me/feed/` |
+| `rlsbb` | RSS | `https://rlsbb.in/feed/` |
+| `akiba` | RSS | Akiba-Online forums feed (adult) |
+| `akiba-posts` | page, 5 pages, follow | Akiba-Online latest posts (adult) |
+| `akiba-jav` | RSS | Akiba JAV downloads subforum (adult) |
+| `akiba-jav-pages` | page, 15 pages, follow | Akiba JAV downloads archive (adult) |
+| `akiba-idol` | RSS | Akiba idol downloads (adult) |
+| `akiba-idol-dvd` | RSS | Akiba idol DVD/BluRay downloads (adult) |
+| `akiba-idol-clips` | RSS | Akiba idol video clips (adult) |
+
+These sites change addresses often; check them before relying on a preset.
+
+## Dorks
+
+A dork is a search query, such as `"filejoker" 1080p`, sent to a search backend. Hits that are
+file-host URLs are recorded directly. Hits on other (third-party) pages are fetched and scanned for
+hoster links, at most 40 page fetches per refresh.
+
+| Backend | Configure | Notes |
+| --- | --- | --- |
+| `google` | `GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX` | Official Custom Search JSON API, up to 3 result pages per dork. Reliable; free tier 100 queries/day. |
+| `searx` | `SEARX_URL`, optional `SEARX_ENGINES` | Any SearxNG instance with JSON output. `SEARX_ENGINES=searchrockit,luxxle` restricts it to engines that return dork results. See [self-hosting.md](self-hosting.md#searxng-backend). |
+| `brave_api` | `BRAVE_SEARCH_KEY` | Brave's official Search API. |
+| `brave` | nothing | Keyless Brave Search HTML. Best-effort and frequently rate-limited (HTTP 429) from servers. |
+
+`FILE_INDEX_SEARCH` picks a backend. When unset, the order is `google` → `brave_api` → `searx` →
+`brave`, depending on which credentials exist.
+
+`FILE_INDEX_DORKS` accepts a JSON array, one query per line, or `auto` for the built-in starter list
+(12 queries such as `site:filejoker.net 1080p` and `"filejoker" 2160p`). Up to 40 dorks of at most
+200 characters each. `FILE_INDEX_DORK_RESULTS` (1–50, default 10) caps results per dork.
+
+## Politeness limits
+
+| Limit | Value |
+| --- | --- |
+| Crawl order | Sequential: one feed, page, thread or dork at a time. |
+| Feed request | 15 s timeout, 1 retry. |
+| Feed items read | 500 per feed. |
+| Articles followed from a feed | 25 per feed per refresh. |
+| Listing pages | 1–50 (templated) or up to 20 (`rel=next`). |
+| Threads followed | 20 per listing page, `FILE_INDEX_THREAD_BUDGET` per refresh (180 default, 2000 max). |
+| Dork result pages fetched | 40 per refresh. |
+| Pause between dorks | 1.2 s, or 12 s for keyless `brave`. |
+| Rate limiting | An HTTP 429 from the dork backend stops the remaining dorks for that run. |
+| Refresh interval | `FILE_INDEX_REFRESH_HOURS`, default 6 h (0–168, `0` disables the timer). |
+
+Fetched HTML pages are requested with a browser-like `User-Agent`. Session cookies (`SMG_COOKIE`)
+are only sent to `socialmediagirls.com` hosts.
+
+## What gets stored
+
+Each link goes through these checks before it is stored:
+
+1. **Normalised URL:** `http(s)` only, a dotted host name, no fragment, tracking parameters removed
+   (`utm_*`, `ref`, `aff*`, `affiliate`, `source`, `src`), no trailing slash.
+2. **Known host:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr, PornDD, StreamTape,
+   DoodStream, MixDrop or VOE.
+3. **A file page, not a site page:** hoster pages such as `/pages`, `/login`, `/premium`, `/faq`,
+   `/terms`, `/api` and the home page are dropped. FileJoker needs a 6–24 character file id, K2S and
+   TezFiles need `/file/<id>`, GoFile needs `/d/<id>`.
+4. **Title:** the link's anchor text, or the page's `og:title`/`<title>` when the anchor is generic
+   ("download", "here", "link", …), or the filename from the URL when the title is itself a URL.
+   Titles are capped at 300 characters, source labels at 120.
+
+On merge, entries are deduplicated by normalised URL: the longer title wins, the earliest
+`addedAt` is kept and source labels are combined. The index keeps the newest 100,000 entries.
+
+## File format (`v: 1`)
+
+Location: `FILE_INDEX_FILE` (default `.quantum-file-index.json` in the working directory;
+`/data/file-index.json` in the Docker Compose setups).
+
+```json
+{
+  "v": 1,
+  "updatedAt": 1765500000000,
+  "entries": [
+    {
+      "url": "https://filejoker.net/abc123def456",
+      "title": "Some.Release.2024.1080p.WEB-DL.x264",
+      "hoster": "filejoker",
+      "source": "SCNLOG",
+      "addedAt": 1765490000000
+    }
+  ]
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `v` | number | Schema version, `1`. |
+| `updatedAt` | number | Epoch milliseconds of the last refresh. |
+| `entries[].url` | string | Normalised `http(s)` file-page URL. |
+| `entries[].title` | string | Release or scene title. |
+| `entries[].hoster` | string | Hoster id (`filejoker`, `keep2share`, `tezfiles`, `gofile`, `bunkr`, `turbo`, `porndd`, `streamtape`, `doodstream`, `mixdrop`, `voe`). |
+| `entries[].source` | string | Feed/page/dork label(s) the link came from. |
+| `entries[].addedAt` | number | Epoch milliseconds when first seen (feed items use their `pubDate`). |
+
+The file is written atomically (`<path>.<pid>.tmp`, then `rename`), so a crash cannot truncate it.
+The reader is tolerant: a bare array of entries (older format), unknown fields or invalid entries
+are accepted or skipped, and an unreadable file counts as empty. The schema is a public contract;
+changes must stay readable by this parser or bump `v`.
+
+## Search
+
+`searchFileIndex` matches the query's significant tokens against each entry's title and filename.
+An entry needs at least 60% token coverage (tokens of 4+ characters also match as substrings).
+Results are ordered by coverage, then newest first; default 30, max 200, optional hoster filter.
+FileJoker results are ranked first in the merged file search.
+
+Where it is used:
+
+- The `Quantum · File search` and `Quantum · New files` catalogs (opt-in, see
+  [configuration.md](configuration.md#file-hosts-and-file-search)).
+- `/files?q=…&h=filejoker` (browser) and `/api/files?q=…` (JSON), which merge the index with live
+  file sources and support `sort=newest`.
+
+## Running a refresh
+
+- **Background:** with any source configured, the server refreshes 5 seconds after start and then
+  every `FILE_INDEX_REFRESH_HOURS`. `FILE_INDEX_ENABLED=false` turns this off.
+- **CLI:** `npm run index:files` uses the server env. `--dorks` uses the starter dorks, `--presets`
+  enables all presets when `FILE_INDEX_PRESETS` is unset. A running server re-reads the file within
+  30 seconds.
+- **HTTP:** `POST /api/files/refresh` with `x-index-token: $FILE_INDEX_TOKEN` (compared in constant
+  time). `GET /api/files/status` shows entry count, last update and configured sources.
+
+Each refresh returns a per-source report (`found`, `error`); one failing source never discards the
+others.

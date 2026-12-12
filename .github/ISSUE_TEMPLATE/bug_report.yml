@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in Quantum does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Never paste your addon/manifest URL, debrid keys, indexer keys or cookies** —
+        the addon URL embeds your configuration (base64, not encrypted). Redact them as `<redacted>`.
+        Security problems go to [private vulnerability reporting](https://github.com/wckdboy/quantum-stremio/security/advisories/new), not here.
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Where are you running Quantum?
+      options:
+        - Hosted instance (qntm.sh)
+        - Self-hosted with Docker / Compose
+        - Self-hosted from source (npm)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Quantum version
+      description: Shown in the manifest (`/manifest.json` → `version`) and on the landing page.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Stream results / ranking
+        - Playback / debrid resolution
+        - Catalogs / metadata
+        - Usenet (Newznab / Torznab / Prowlarr)
+        - Anime
+        - Subtitles
+        - File search / file index
+        - Configure page / install
+        - Docker / deployment
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the title/IMDb id you searched for and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Configure with Real-Debrid only
+        2. Open "Movie title (2024)" in Stremio
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Stremio client and platform
+      placeholder: Stremio 5 web / desktop macOS / Android TV ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server logs (self-hosted)
+      description: Run with `LOG_LEVEL=debug` if possible. Redact keys, tokens and cookies.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed every key, token, cookie and addon URL from this report.
+          required: true
+        - label: I searched existing issues for this problem.
+          required: true

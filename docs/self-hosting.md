@@ -1,0 +1,270 @@
+# Self-hosting
+
+Quantum is a single Node.js process (Fastify) with no database. It needs a writable directory for
+two small files — the play-token secret and the file index — and, for Stremio clients outside your
+LAN, a public HTTPS URL.
+
+- [Run it](#run-it): Docker, Docker Compose, or from source
+- [Environment variables](#environment-variables)
+- [Reverse proxy and `PUBLIC_URL`](#reverse-proxy-and-public_url)
+- [Data, secrets and backups](#data-secrets-and-backups)
+- [File index and SearxNG](#file-index-and-searxng)
+- [Reference deployment (Traefik)](#reference-deployment-coolify--traefik)
+
+## Run it
+
+### Docker
+
+```bash
+docker build -t quantum .
+docker run --rm -p 7010:7010 --env-file .env -v quantum-data:/data quantum
+```
+
+The image (`node:22-alpine`, multi-stage) runs as the non-root `node` user, exposes port `7010`,
+sets `SECRET_FILE=/data/quantum-secret` and has a `HEALTHCHECK` on `/health`. Mount a volume at
+`/data` and set `FILE_INDEX_FILE=/data/file-index.json` so the secret and index survive restarts.
+
+Release tags also publish an image to `ghcr.io/wckdboy/quantum-stremio` (tags `X.Y.Z`, `X.Y` and
+`latest`) via [`.github/workflows/release.yml`](../.github/workflows/release.yml).
+
+### Docker Compose
+
+```bash
+cp .env.example .env    # edit it
+docker compose up -d
+```
+
+[`docker-compose.yml`](../docker-compose.yml) publishes `7010:7010`, reads `.env`, mounts the
+`quantum-data` volume at `/data`, and sets `SECRET_FILE=/data/quantum-secret` and
+`FILE_INDEX_FILE=/data/file-index.json`. `PUBLIC_URL` defaults to `http://localhost:7010`.
+
+### From source
+
+Requires **Node.js 20.6+** (CI tests 20, 22 and 24; the image uses 22).
+
+```bash
+npm ci
+npm run build
+npm start               # node dist/index.js → http://localhost:7010
+```
+
+For development use `npm run dev` (`tsx watch`). `yt-dlp` is optional; install it
+(`pipx install yt-dlp`) to enable direct adult-site search.
+
+On macOS, port `7000` is taken by AirPlay, which is why Quantum defaults to `7010`.
+
+### Check it
+
+```bash
+curl -sS http://localhost:7010/health
+curl -sS http://localhost:7010/manifest.json | head -c 200
+```
+
+Then open `http://localhost:7010/configure`, generate an install link and add it to Stremio.
+
+## Environment variables
+
+Every variable is optional. Values set here become the **server defaults**: the bare
+`/manifest.json` uses them, and every user config falls back to them unless it sets
+`useServerKeys: false` (see [configuration.md](configuration.md#server-keys-useserverkeys)).
+
+> **Public instances:** server debrid and indexer keys are shared with everyone who can reach the
+> instance, because user configs inherit them by default. Only set `RD_KEY`, `TB_KEY`, indexer
+> keys etc. on a private deployment.
+
+A copy with comments lives in [`.env.example`](../.env.example).
+
+### Server
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `7010` | Listen port. |
+| `HOST` | `0.0.0.0` | Listen address. |
+| `PUBLIC_URL` | request host | Public base URL used in generated links. Set it behind a reverse proxy. |
+| `SECRET` | — | Play-token secret (≥ 16 characters, otherwise ignored). `QUANTUM_SECRET` is accepted as an alias. |
+| `SECRET_FILE` | `.quantum-secret` | Where the generated secret is stored when `SECRET` is unset (`/data/quantum-secret` in the image). |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
+
+### Debrid
+
+| Variable | Purpose |
+| --- | --- |
+| `RD_KEY` | Real-Debrid API token |
+| `TB_KEY` | TorBox API key |
+| `AD_KEY` | AllDebrid API key |
+| `DL_KEY` | Debrid-Link API key |
+| `OC_KEY` | Offcloud API key |
+
+Unconfigured providers are skipped. With no debrid key, torrent results fall back to P2P.
+
+### Usenet and indexers
+
+| Variable | Purpose |
+| --- | --- |
+| `NZB_INDEXERS` | JSON array of `{ "name", "url", "key", "categories"? }` Newznab indexers. |
+| `TORZNAB_INDEXERS` | JSON array for Jackett/Torznab endpoints (same shape). |
+| `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server (both required). |
+
+### File hosts and file search
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RSS_FEEDS` | — | JSON array of `{ "name", "url", "adult"?, "type"? }` file feeds. |
+| `FILE_INDEX_FILE` | `.quantum-file-index.json` | Path of the persistent hoster index (`/data/file-index.json` in Compose). |
+| `FILE_INDEX_ENABLED` | `true` | `false`, `0`, `no` or `off` disables the index refresh timer. |
+| `FILE_INDEX_REFRESH_HOURS` | `6` | Background refresh interval, 0–168. `0` disables the periodic timer. |
+| `FILE_INDEX_PAGES` | — | JSON array of `{ "name", "url", "pages"?, "follow"? }` listing pages. `{page}` placeholder supported. |
+| `FILE_INDEX_DORKS` | — | Search queries as a JSON array, one per line, or `auto` for the starter list. |
+| `FILE_INDEX_SEARCH` | auto | Dork backend: `google`, `searx`, `brave_api` or `brave`. |
+| `FILE_INDEX_DORK_RESULTS` | `10` | Results read per dork (1–50). |
+| `FILE_INDEX_THREAD_BUDGET` | `180` | Forum threads followed per refresh (max `2000`). |
+| `FILE_INDEX_PRESETS` | — | Built-in sources, comma-separated: `scnlog`, `rlsbb`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. |
+| `FILE_INDEX_TOKEN` | — | Enables `POST /api/files/refresh` when the `x-index-token` header matches. |
+| `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | — | Google Custom Search credentials (`google` backend). |
+| `SEARX_URL` | — | SearxNG base URL with JSON output enabled (`searx` backend). |
+| `SEARX_ENGINES` | — | Comma list restricting SearxNG engines, e.g. `searchrockit,luxxle`. |
+| `BRAVE_SEARCH_KEY` | — | Brave Search API key (`brave_api` backend). |
+| `SMG_COOKIE` | — | `forums.socialmediagirls.com` session cookie (hidden file links, SMG forum feeds). |
+| `FILEJOKER_API_KEY` | — | FileJoker API key (`api.filejoker.net`). |
+| `K2S_USER` / `K2S_PASS` | — | Keep2Share premium login. |
+| `TEZFILES_USER` / `TEZFILES_PASS` | — | TezFiles premium login. |
+| `GOFILE_TOKEN` | — | Optional GoFile account token. |
+
+### Adult metadata (opt-in)
+
+| Variable | Purpose |
+| --- | --- |
+| `TPDB_KEY` | ThePornDB API key |
+| `STASHDB_KEY` / `STASHDB_URL` | StashDB API key and GraphQL endpoint (default `https://stashdb.org/graphql`) |
+| `YTDLP_PATH` | `yt-dlp` binary (default `yt-dlp` on `PATH`) |
+| `YTDLP_COOKIES` | Cookie file passed to `yt-dlp --cookies` |
+| `YTDLP_ARGS` | Extra `yt-dlp` arguments, whitespace-separated |
+
+Setting `TPDB_KEY` or `STASHDB_KEY` counts as opting in to the adult catalogs for the server
+default config and, through the server-key merge, for every user config that does not set
+`adult.enabled: false` or `useServerKeys: false`. Leave them unset on a general-audience instance.
+
+### Gotchas
+
+- JSON variables (`NZB_INDEXERS`, `TORZNAB_INDEXERS`, `RSS_FEEDS`, `FILE_INDEX_PAGES`, a JSON
+  `FILE_INDEX_DORKS`) that do not parse are ignored silently.
+- If any URL in the env-derived config is invalid (for example an indexer URL without `http(s)://`),
+  `configFromEnv` falls back to **debrid keys only** and drops every other env setting. Check
+  `/health` after changing env JSON.
+- A `SECRET_FILE` that exists but holds fewer than 32 characters is overwritten with a new secret.
+
+## Reverse proxy and `PUBLIC_URL`
+
+Stremio requires HTTPS for remote addons (plain HTTP works on `localhost`). Put Quantum behind any
+TLS-terminating proxy (Traefik, Caddy, nginx) and set `PUBLIC_URL` to the external origin, for
+example `PUBLIC_URL=https://quantum.example.com`.
+
+Without `PUBLIC_URL`, Quantum derives the base URL from `X-Forwarded-Proto` / `X-Forwarded-Host`
+(Fastify `trustProxy` is on) and falls back to the `Host` header. Generated links — play tokens,
+the stream proxy, the image proxy, the configurator's install link — all use this base.
+
+Requirements for the proxy:
+
+- Allow long paths: the config segment can be up to 16 KB and play tokens are long.
+- Do not buffer or time out streaming responses on `/x/…` (the HLS-aware proxy) and `/d/…`
+  (downloads); pass `Range` headers through.
+- Keep the manifest URL private: it contains user keys. Avoid logging full request paths if you
+  can.
+
+## Data, secrets and backups
+
+| File | Default path | Image / Compose path | Purpose |
+| --- | --- | --- | --- |
+| Token secret | `.quantum-secret` | `/data/quantum-secret` | AES-256-GCM key material for play, proxy, image and link tokens. Generated on first start (mode `0600`) unless `SECRET` is set. |
+| File index | `.quantum-file-index.json` | `/data/file-index.json` | Hoster index, JSON `v: 1`, written atomically. |
+
+- If the secret changes, every previously issued play/download link stops working (Stremio simply
+  asks for a fresh stream list). Addon install URLs are **not** affected; they are not encrypted.
+- On a read-only filesystem, Quantum falls back to a per-process random secret: links stay valid
+  only until the process restarts.
+- Back up the data directory (the reference deployment uses `/opt/quantum/data`). There are no
+  schema migrations; rolling back means redeploying the previous image and restoring that directory.
+
+## File index and SearxNG
+
+The local index makes file hosts such as FileJoker searchable without crawling them. How it works,
+which sources it reads and what it never touches are described in [file-index.md](file-index.md).
+
+Operational summary:
+
+- With any index source configured (`RSS_FEEDS`, `FILE_INDEX_PAGES`, `FILE_INDEX_DORKS`,
+  `FILE_INDEX_PRESETS` or `SMG_COOKIE`), the server runs a first refresh 5 seconds after start and
+  then every `FILE_INDEX_REFRESH_HOURS` hours.
+- Build or refresh it by hand: `npm run index:files`, or
+  `npm run index:files -- --dorks --presets` for the starter dorks plus all built-in presets.
+  A running server picks up the new file within 30 seconds.
+- `GET /api/files/status` returns the entry count, last update and configured sources.
+- `POST /api/files/refresh` with header `x-index-token: $FILE_INDEX_TOKEN` refreshes now. It returns
+  `404` when `FILE_INDEX_TOKEN` is unset, `401` for a wrong token and `400` when no sources are
+  configured.
+
+### SearxNG backend
+
+Dorks need a search backend. The keyless `brave` backend is frequently rate-limited (HTTP 429) from
+servers; Google Custom Search is reliable (free tier: 100 queries/day). A self-hosted SearxNG
+instance is a good middle ground. [`deploy/searxng/settings.yml`](../deploy/searxng/settings.yml)
+is the config used in production: JSON output enabled, limiter off, not a public instance.
+
+```bash
+install -d -m 755 /opt/quantum/searxng
+install -m 644 deploy/searxng/settings.yml /opt/quantum/searxng/settings.yml
+umask 077
+printf 'SEARXNG_SECRET=%s\n' "$(openssl rand -hex 32)" > /opt/quantum/searxng/env
+```
+
+Edit `server.base_url` in `settings.yml` to your own hostname, then point Quantum at it over the
+internal Docker network:
+
+```dotenv
+SEARX_URL=http://qntm-searxng:8080      # internal network, no TLS/DNS dependency
+SEARX_ENGINES=searchrockit,luxxle       # engines that actually return dork results
+FILE_INDEX_SEARCH=searx
+FILE_INDEX_DORKS=auto
+FILE_INDEX_PRESETS=all
+FILE_INDEX_TOKEN=...                    # enables POST /api/files/refresh
+```
+
+## Reference deployment (Coolify / Traefik)
+
+[`deploy/coolify-quantum.yml`](../deploy/coolify-quantum.yml) is the live deployment of
+`https://qntm.sh`. Use it as a template for a Traefik-fronted setup:
+
+- The app joins an existing external Docker network (`coolify`) and publishes **no host port**, so
+  only Traefik can reach it.
+- Traefik terminates TLS with a Let's Encrypt HTTP-01 resolver. Labels add an HTTP→HTTPS redirect,
+  HSTS (one year, subdomains), `nosniff`, `frameDeny`, `Referrer-Policy: no-referrer` and
+  compression.
+- The container runs with `no-new-privileges`, rotated JSON logs, `restart: unless-stopped`, the
+  image's non-root user and healthcheck.
+- `/opt/quantum/data` is mounted at `/data`; `/opt/quantum/.env` supplies the environment.
+- SearxNG is the second service in the same file, with its own router, a Traefik rate limit and
+  `X-Robots-Tag: noindex, nofollow`.
+
+```bash
+cd /opt/quantum
+install -d -m 700 data
+openssl rand -hex 32 > data/quantum-secret && chmod 600 data/quantum-secret
+docker compose -f deploy/coolify-quantum.yml up -d --build
+```
+
+To adapt it, change the `Host(...)` rules, `PUBLIC_URL` and `SEARXNG_BASE_URL`, and the network
+name if you are not on Coolify. DNS records for Let's Encrypt HTTP-01 must point straight at the
+host (on Cloudflare: DNS-only, not proxied).
+
+### Other ways to get HTTPS
+
+The addon is a live Node server, so static hosting such as GitHub Pages cannot run it. For a
+personal instance at home, a tunnel works well, for example Tailscale Funnel:
+
+```bash
+tailscale funnel --bg --https=10000 http://127.0.0.1:7010
+```
+
+Then use `https://<machine>.<tailnet>.ts.net:10000/configure` on your phone, tablet or TV, and set
+`PUBLIC_URL` to that origin. To keep the server running at login on macOS or Linux, use your
+platform's service manager (launchd, systemd) to run `node dist/index.js` with your environment.

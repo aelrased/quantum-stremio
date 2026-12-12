@@ -11,3 +11,13 @@ coverage/
 .eng-evidence/
 .worktrees/
 .agents/**/__pycache__/
+
+# Local secrets and env files (keep the example)
+.env.*
+!.env.example
+
+# Atomic-write temp files from the file index
+*.tmp
+
+# Local service definitions (launchd etc.) carry machine-specific paths
+*.plist

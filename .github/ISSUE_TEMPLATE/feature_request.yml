@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest a new source, debrid provider, setting or improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Quantum indexes links that third parties already publish and resolves them through the user's own debrid
+        accounts. Requests to crawl sites that disallow it (for example via `robots.txt`), to bypass DRM, or to add
+        user accounts / server-side watch history are out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: For a new source or provider, link its public API documentation and terms of use.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The source/service allows automated access under its terms and robots.txt.
+        - label: I searched existing issues for this request.
+          required: true

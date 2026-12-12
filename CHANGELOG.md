@@ -1,0 +1,116 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). The addon version lives in
+`package.json` and `src/version.ts` and is shown in the Stremio manifest.
+
+## [Unreleased]
+
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- Rebuilt configurator: the install link updates live as you type; debrid cards with "Get key"
+  links and keyboard-accessible priority arrows; row editors for Newznab, Torznab, RSS feeds and
+  listing pages (replacing pipe-delimited text areas); inline validation that blocks a broken link;
+  quality presets; URL-length meter; import of an existing `https://` or `stremio://` link; sticky
+  install panel on desktop and an install bar on phone and iPad.
+- `/<cfg>/configure` reloads a personal link's settings into the form (Stremio's **Configure**
+  button now lands there). Fields the form does not expose are preserved, and re-saving an
+  unchanged config yields the identical link.
+- Redesigned landing page (install card, per-platform instructions, FAQ), file search (result
+  cards with Open / Copy / Source actions, empty states, `/` to focus search) and HTML 404/400
+  pages.
+
+- Open-source release: MIT license, GitHub Actions CI (Node 20/22/24, typecheck, lint, tests,
+  build, Docker build), tag-driven image release to `ghcr.io/wckdboy/quantum-stremio`, Dependabot,
+  issue and pull-request templates.
+- Documentation: rewritten README, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, and
+  `docs/` (configuration reference, self-hosting, architecture, file index, ADR 0001).
+- Biome for linting and formatting (`npm run lint`, `npm run format`, `npm run check`),
+  `.editorconfig` and `.nvmrc`.
+- File index: forum thread following on listing pages (budgeted and deduplicated) and page /
+  `og:title` titles for generic link text.
+- File index presets: `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`,
+  `akiba-idol-dvd`, `akiba-idol-clips`.
+- `FILE_INDEX_THREAD_BUDGET` (default 180, max 2000) and the `brave_api` dork backend
+  (`BRAVE_SEARCH_KEY`).
+- Site polish: WebP icon on pages, footer, skip link, focus-visible styles, reduced-motion support,
+  `robots.txt`, `sitemap.xml`, description/OpenGraph metadata, `noindex` on `/files`, version and
+  index-count pills, Configure section navigation.
+
+### Changed
+
+- Manifests set `behaviorHints.configurable: true` (the Stremio spec value) instead of an object.
+- The configurator never renders the server's own indexer URLs or keys; it shows only which
+  providers and how many indexers the server supplies, and writes only non-default values.
+- HTML pages are served with a strict Content-Security-Policy (no inline scripts or styles),
+  `X-Frame-Options: DENY` and `nosniff`; stylesheet and scripts are versioned static assets cached
+  as immutable.
+- Invalid encoded configs answer `400` instead of `500`; server errors log the route pattern, never
+  the raw URL (which can contain an encoded config).
+- Index entries whose title is just a URL now use the filename instead.
+- Documentation states that FileJoker's `robots.txt` disallows crawling and that only third-party
+  sources are indexed.
+
+### Fixed
+
+- File-search result cards were missing their card wrapper.
+- Regenerating a link from Configure could replace real indexer keys with masked server hints.
+- Removed unused imports and variables flagged by the new linter.
+
+### Removed
+
+- The macOS LaunchAgent example (`deploy/com.quantum.stremio.plist`), which contained
+  machine-specific paths.
+
+## [1.1.0] - 2026-12-12
+
+### Added
+
+- Stremio subtitles resource proxied from OpenSubtitles v3, advertised only when enabled
+  (`subtitles: false` turns it off).
+- Install flow: **Install in Stremio**, **Download manifest** and **Copy link** actions, platform
+  guidance, favicon, OpenGraph/Twitter metadata and a mobile layout.
+- Configurator covers debrid priority, Torznab, torrent sources, anime, subtitles, per-source caps
+  and the cache-check budget.
+- File search quality tags, relevance/newest sorting and richer result cards.
+- Searchable local file-host index (FileJoker, K2S, TezFiles, …) built from RSS feeds and listing
+  pages, refreshed in the background or with `npm run index:files`, merged into `/files`,
+  `/api/files` and the file catalogs.
+- Dork discovery with Google Custom Search, SearxNG and keyless Brave backends; index presets
+  (SCNLOG, RlsBB, Akiba-Online) and Social Media Girls forum feeds with a session cookie.
+- SearxNG service in the reference deployment and `SEARX_ENGINES`.
+- Sealed `/img` poster proxy with SSRF, redirect, type and size guards.
+- File-host search, anime (AniList + Nyaa), Internet Archive public-domain films, Torznab sources,
+  and debrid unlocking of file-hoster links.
+- Coolify/Traefik deployment for `https://qntm.sh`.
+
+### Changed
+
+- Adult and file-host catalogs are only advertised when explicitly enabled; `behaviorHints.adult`
+  is no longer set on the default manifest.
+- Unplayable results are dropped before ranking.
+- Default port is `7010` (macOS uses `7000` for AirPlay).
+- Container runs hardened (non-root, healthcheck, `no-new-privileges` in the reference deployment).
+- Restyled landing and configure pages.
+
+### Fixed
+
+- Compose build context for the `deploy/` directory.
+- Hoster-resolution fallbacks and labels for file-host streams.
+
+## [1.0.0] - 2026-12-11
+
+### Added
+
+- Initial release: torrent, Usenet and adult sources with Cinemeta metadata.
+- Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud resolution, cached results first.
+- AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
+- Configuration carried in the addon URL, `/configure` page, Docker image and docs.
+
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...v1.2.0
+[1.1.0]: https://github.com/wckdboy/quantum-stremio/compare/47ff040...756e5b1
+[1.0.0]: https://github.com/wckdboy/quantum-stremio/commit/47ff040
