@@ -1,0 +1,154 @@
+/**
+ * Smoke test a running Quantum server: `npm run smoke -- https://qntm.sh [--deep] [--version 1.6.1]`.
+ *
+ * The shallow checks need no network beyond the server itself, so CI runs them against a freshly
+ * built server. `--deep` adds checks that depend on public sources (streams for a well-known
+ * film, a working file preview); run it after each production deploy. Exits non-zero on failure.
+ */
+
+interface Check {
+  name: string;
+  run: () => Promise<void>;
+}
+
+const args = process.argv.slice(2);
+const base = (args.find((a) => /^https?:\/\//.test(a)) ?? "http://127.0.0.1:7000").replace(/\/+$/, "");
+const deep = args.includes("--deep");
+const versionIndex = args.indexOf("--version");
+const expectedVersion = versionIndex >= 0 ? args[versionIndex + 1] : undefined;
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+async function get(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${base}${path}`, { redirect: "manual", signal: AbortSignal.timeout(30_000), ...init });
+}
+
+async function json<T>(path: string, init?: RequestInit): Promise<{ res: Response; body: T }> {
+  const res = await get(path, init);
+  return { res, body: (await res.json()) as T };
+}
+
+const checks: Check[] = [
+  {
+    name: "health is ok and reports routes",
+    run: async () => {
+      const { res, body } = await json<{ ok?: boolean; version?: string; routes?: unknown[]; sources?: unknown[] }>(
+        "/health",
+      );
+      assert(res.status === 200 && body.ok === true, `status ${res.status}`);
+      assert(Array.isArray(body.routes) && Array.isArray(body.sources), "routes/sources missing");
+      if (expectedVersion) assert(body.version === expectedVersion, `version ${body.version} ≠ ${expectedVersion}`);
+    },
+  },
+  {
+    name: "manifest is a valid Stremio manifest",
+    run: async () => {
+      const { res, body } = await json<{ id?: string; version?: string; resources?: unknown[]; catalogs?: unknown[] }>(
+        "/manifest.json",
+      );
+      assert(res.status === 200, `status ${res.status}`);
+      assert(body.id && body.version && Array.isArray(body.resources), "id/version/resources missing");
+      assert(JSON.stringify(body.resources).includes("stream"), "no stream resource");
+      assert(res.headers.get("access-control-allow-origin") === "*", "CORS header missing");
+    },
+  },
+  {
+    name: "configure page renders with its scripts under a strict CSP",
+    run: async () => {
+      const res = await get("/configure");
+      const html = await res.text();
+      assert(res.status === 200, `status ${res.status}`);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      assert(/script-src 'self'/.test(csp) && !/unsafe-inline/.test(csp.split("script-src")[1] ?? ""), "CSP weakened");
+      for (const id of ["checkKeys", "qr-toggle", "debridOrder", "sealLink"]) {
+        assert(html.includes(`id="${id}"`), `#${id} missing`);
+      }
+      const assets = [...html.matchAll(/(?:src|href)="(?:https?:\/\/[^/"]+)?(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+      assert(assets.length >= 3, "assets missing");
+      for (const asset of new Set(assets)) {
+        const a = await get(asset as string);
+        assert(a.status === 200, `${asset} → ${a.status}`);
+        await a.arrayBuffer();
+      }
+    },
+  },
+  {
+    name: "file search, status, privacy and OpenSearch pages render",
+    run: async () => {
+      for (const path of ["/files", "/files?q=matrix", "/status", "/privacy", "/opensearch.xml", "/"]) {
+        const res = await get(path);
+        assert(res.status === 200, `${path} → ${res.status}`);
+        await res.arrayBuffer();
+      }
+    },
+  },
+  {
+    name: "API endpoints answer and reject bad input",
+    run: async () => {
+      const keys = await json<{ results?: object }>("/api/keys/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      assert(keys.res.status === 200 && keys.body.results, `keys/check ${keys.res.status}`);
+      assert((await get("/files/preview/not-a-token")).status === 400, "preview accepted a bad token");
+      assert((await get("/img/not-a-token")).status === 400, "image proxy accepted a bad token");
+      const files = await json<{ results?: unknown[] }>("/api/files?q=matrix");
+      assert(files.res.status === 200 && Array.isArray(files.body.results), "api/files shape");
+    },
+  },
+  {
+    name: "rate limit headers are present",
+    run: async () => {
+      const res = await get("/configure");
+      await res.arrayBuffer();
+      assert(res.headers.get("ratelimit-limit") || res.headers.get("x-ratelimit-limit"), "no rate limit headers");
+    },
+  },
+];
+
+if (deep) {
+  checks.push(
+    {
+      name: "streams for The Matrix (public sources)",
+      run: async () => {
+        const { res, body } = await json<{ streams?: unknown[] }>("/stream/movie/tt0133093.json");
+        assert(res.status === 200, `status ${res.status}`);
+        assert((body.streams?.length ?? 0) >= 5, `only ${body.streams?.length ?? 0} streams`);
+      },
+    },
+    {
+      name: "a file preview loads",
+      run: async () => {
+        for (const mode of ["safe", "adult"]) {
+          const res = await get("/files", { headers: { cookie: `qntm_mode=${mode}` } });
+          const html = await res.text();
+          const preview = html.match(/(\/files\/preview\/[^"]+)"/)?.[1];
+          if (!preview) continue;
+          const image = await get(preview);
+          assert(image.status === 200, `preview → ${image.status}`);
+          assert((image.headers.get("content-type") ?? "").startsWith("image/"), "preview is not an image");
+          await image.arrayBuffer();
+          return;
+        }
+        throw new Error("no previews on the files page");
+      },
+    },
+  );
+}
+
+let failed = 0;
+for (const check of checks) {
+  const started = Date.now();
+  try {
+    await check.run();
+    console.log(`ok    ${check.name} (${Date.now() - started} ms)`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${check.name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+console.log(`${checks.length - failed}/${checks.length} checks passed against ${base}`);
+process.exit(failed ? 1 : 0);

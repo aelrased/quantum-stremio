@@ -892,3 +892,41 @@ test("check my keys: each debrid service is asked once, masked keys come from th
     await app.close();
   }
 });
+
+test("status page and /health report route timings without keeping request details", async () => {
+  const { resetRouteStats, routeKind } = await import("../src/server/route-stats.js");
+  resetRouteStats();
+  assert.equal(routeKind("/abc123/stream/movie/tt0133093.json"), "stream");
+  assert.equal(routeKind("/catalog/movie/quantum-movies.json"), "catalog");
+  assert.equal(routeKind("/q1.x.y/manifest.json"), "manifest");
+  assert.equal(routeKind("/p/q1.token"), "play");
+  assert.equal(routeKind("/files/preview/q1.t"), "preview");
+  assert.equal(routeKind("/files?q=x"), "files");
+  assert.equal(routeKind("/api/keys/check"), "api");
+  assert.equal(routeKind("/configure"), "page");
+  assert.equal(routeKind("/health"), undefined);
+  assert.equal(routeKind("/assets/site.css"), undefined);
+
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    await app.inject({ url: "/manifest.json" });
+    await app.inject({ url: "/configure" });
+    const health = (await app.inject({ url: "/health" })).json();
+    assert.equal(typeof health.version, "string");
+    assert.ok(health.uptimeSeconds >= 0);
+    const manifest = health.routes.find((r: { route: string }) => r.route === "manifest");
+    assert.equal(manifest.requests, 1);
+    assert.equal(manifest.serverErrors, 0);
+    assert.ok(manifest.p95Ms >= manifest.p50Ms);
+    assert.ok(!JSON.stringify(health.routes).includes("/"), "no paths are kept");
+
+    const status = await app.inject({ url: "/status" });
+    assert.equal(status.statusCode, 200);
+    assert.equal(status.headers["cache-control"], "no-store");
+    assert.match(status.body, /Response times/);
+    assert.match(status.body, /Manifests/);
+    assert.match(status.body, /href="[^"]*\/status">Status</, "footer links to the status page");
+  } finally {
+    await app.close();
+  }
+});

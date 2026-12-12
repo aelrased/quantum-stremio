@@ -1,3 +1,4 @@
+import { VERSION } from "../version.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import {
@@ -41,6 +42,7 @@ import {
   filesPage,
   landingPage,
   privacyPage,
+  statusPage,
   type FileResultView,
 } from "./pages.js";
 import {
@@ -63,6 +65,7 @@ import {
   sealConfig,
 } from "../core/sealed-config.js";
 import { checkDebridKeys } from "../debrid/account.js";
+import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
@@ -299,9 +302,47 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (initialRefresh) clearTimeout(initialRefresh);
   });
 
+  // Route timings for /health and /status: route kind, duration and status class only.
+  app.addHook("onResponse", async (req, reply) => {
+    const kind = routeKind(req.url);
+    if (kind) recordRoute(kind, reply.elapsedTime, reply.statusCode);
+  });
+
+  app.get("/status", async (req, reply) => {
+    const state = await getIndex();
+    const refreshHours = envConfig.files?.index?.refreshHours ?? 6;
+    reply.header("cache-control", "no-store");
+    sendHtml(
+      reply,
+      statusPage(requestBaseUrl(envConfig, req), {
+        version: VERSION,
+        uptimeSeconds: Math.round(process.uptime()),
+        index: {
+          total: entriesForMode(state.entries, "safe").length,
+          updatedAt: state.updatedAt,
+          refreshHours,
+          ...(lastRefresh
+            ? {
+                lastRun: {
+                  at: lastRefresh.at,
+                  added: lastRefresh.added,
+                  failed: lastRefresh.sources.filter((s) => s.errors && !s.found).length,
+                  sources: lastRefresh.sources.length,
+                },
+              }
+            : {}),
+        },
+        sources: sourceHealth(),
+        routes: routeHealth(),
+      }),
+    );
+  });
+
   app.get("/health", async (_req, reply) => {
     sendJson(reply, {
       ok: true,
+      version: VERSION,
+      uptimeSeconds: Math.round(process.uptime()),
       serverKeysShared: shareKeys,
       // Only what users of this instance actually get; unshared credentials are not advertised.
       providers: Object.keys(publicConfig.debrid),
@@ -319,6 +360,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       },
       // Response times of the public search sources since the last restart.
       sources: sourceHealth(),
+      // This server's own routes: requests, server errors, median and p95 latency.
+      routes: routeHealth(),
     });
   });
 

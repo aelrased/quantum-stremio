@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `/status`: a public status page with version, uptime, index freshness, public source health and
+  this server's response times (median and p95 per route kind). `/health` gains `version`,
+  `uptimeSeconds` and `routes`. Only route kinds and timings are kept, never paths or settings.
+- `npm run smoke -- <url> [--deep]`: a smoke test for a running server (health, manifest, CSP,
+  pages, assets, API input checks, rate-limit headers; `--deep` adds streams for a known film and a
+  working file preview). CI now runs it against the freshly built server on every push.
+
 ## [1.6.1] - 2026-12-13
 
 ### Fixed

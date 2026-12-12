@@ -33,6 +33,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
     "index:files": "tsx src/scripts/index-files.ts",
+    "smoke": "tsx src/scripts/smoke.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
     "format": "biome format --write .",

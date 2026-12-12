@@ -49,6 +49,8 @@
   and `npm run test`). Without the kit: `npm run check`.
 - Full check: `./.agents/bin/eng verify --profile full` (build + typecheck + lint + tests + scanners).
 - Targeted test: `npx tsx --test tests/files.test.ts`.
+- Smoke test a running server: `npm run smoke -- <base-url> [--deep] [--version X.Y.Z]`. CI runs the
+  shallow checks against the built server; run `--deep` against `https://qntm.sh` after every deploy.
 - Lint: `npm run lint` (Biome, `biome.json`). Format: `npm run format` (write) /
   `npm run format:check`. CI runs both lint and `format:check`.
 - Build/package: `npm run build`; container: `docker build .` or
@@ -92,7 +94,7 @@ the same change.
 ## Quality budgets
 
 - Test matrix: CI on Ubuntu with Node 20.x, 22.x and 24.x plus a Docker build; local macOS
-  (Node 24); production image on Node 22. 43 tests as of `v1.1.0`.
+  (Node 24); production image on Node 22. 94 tests plus a smoke test as of `v1.7.0`.
 - Performance budgets: **TBD** — no baseline measured for search latency, index refresh duration or
   page weight.
 - Accessibility/i18n: semantic HTML, focus-visible states and responsive breakpoints are in place;

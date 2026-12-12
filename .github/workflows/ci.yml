@@ -51,6 +51,17 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Smoke test the built server
+        env:
+          PORT: "7391"
+          FILE_INDEX_REFRESH_HOURS: "0"
+          FILE_INDEX_FILE: ${{ runner.temp }}/file-index.json
+          SECRET_FILE: ${{ runner.temp }}/quantum-secret
+        run: |
+          node dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:7391/health > /dev/null && break; sleep 1; done
+          npm run smoke -- http://127.0.0.1:7391 || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+
   docker:
     name: Docker build
     runs-on: ubuntu-latest

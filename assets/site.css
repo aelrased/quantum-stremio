@@ -1735,6 +1735,9 @@ textarea {
 .state.bad {
   color: var(--bad);
 }
+.state.warn {
+  color: var(--warn);
+}
 
 /* ---------- hero mockup ---------- */
 .mockup {

@@ -967,6 +967,97 @@ export function privacyPage(baseUrl: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+
+export interface StatusView {
+  version: string;
+  uptimeSeconds: number;
+  index: {
+    total: number;
+    updatedAt: number;
+    refreshHours: number;
+    lastRun?: { at: number; added: number; failed: number; sources: number };
+  };
+  sources: Array<{ id: string; requests: number; errorRate: number; avgMs: number; p95Ms: number }>;
+  routes: Array<{ route: string; requests: number; serverErrors: number; p50Ms: number; p95Ms: number }>;
+}
+
+const SOURCE_NAMES: Record<string, string> = {
+  apibay: "The Pirate Bay",
+  knaben: "Knaben",
+  yts: "YTS",
+  eztv: "EZTV",
+  torrentscsv: "Torrents-CSV",
+  nyaa: "Nyaa",
+  archive: "Internet Archive",
+  index: "File index",
+};
+
+const ROUTE_NAMES: Record<string, string> = {
+  stream: "Stremio streams",
+  catalog: "Stremio catalogs",
+  meta: "Stremio details",
+  subtitles: "Subtitles",
+  manifest: "Manifests",
+  play: "Play links",
+  files: "File search",
+  preview: "File previews",
+  image: "Posters & images",
+  api: "API",
+  page: "Pages",
+};
+
+function duration(seconds: number): string {
+  const d = Math.floor(seconds / 86_400);
+  const h = Math.floor((seconds % 86_400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${Math.max(1, m)} min`;
+}
+
+/** Public status: is the server up, how fast is it, how are the public sources doing. */
+export function statusPage(baseUrl: string, view: StatusView): string {
+  const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
+  const sourceRows = view.sources
+    .map((s) => {
+      const state = s.errorRate >= 0.5 ? "bad" : s.errorRate >= 0.15 ? "warn" : "ok";
+      const label = state === "bad" ? "failing" : state === "warn" ? "degraded" : "ok";
+      return `<tr><td>${esc(SOURCE_NAMES[s.id] ?? s.id)}</td><td class="num">${s.requests.toLocaleString("en")}</td><td class="num">${ms(s.avgMs)}</td><td class="num">${ms(s.p95Ms)}</td><td class="num">${Math.round(s.errorRate * 100)}%</td><td><span class="state ${state}">${label}</span></td></tr>`;
+    })
+    .join("");
+  const routeRows = view.routes
+    .map(
+      (r) =>
+        `<tr><td>${esc(ROUTE_NAMES[r.route] ?? r.route)}</td><td class="num">${r.requests.toLocaleString("en")}</td><td class="num">${ms(r.p50Ms)}</td><td class="num">${ms(r.p95Ms)}</td><td class="num">${r.serverErrors.toLocaleString("en")}</td></tr>`,
+    )
+    .join("");
+  const empty = (cols: number, text: string) => `<tr><td colspan="${cols}" class="muted">${text}</td></tr>`;
+  const last = view.index.lastRun;
+  return shell({
+    title: "Status · Quantum",
+    description: "Live status of this Quantum server: uptime, response times and public source health.",
+    baseUrl,
+    body: `<div class="page-head"><div><span class="eyebrow">Status</span><h1>All systems running</h1>
+<p>Live numbers since the last restart. Only counts and timings are kept: no addresses, settings or searches.</p></div></div>
+<div class="glass panel">
+  <div class="stats">
+    <div><strong>v${esc(view.version)}</strong><span>version</span></div>
+    <div><strong>${esc(duration(view.uptimeSeconds))}</strong><span>uptime</span></div>
+    <div><strong>${view.index.total.toLocaleString("en")}</strong><span>file links indexed</span></div>
+    <div><strong>${view.index.updatedAt ? esc(relativeTime(view.index.updatedAt)) : "—"}</strong><span>index refreshed${view.index.refreshHours > 0 ? ` · every ${view.index.refreshHours} h` : ""}</span></div>
+  </div>
+  ${last ? `<p class="hint mt">Last index run: ${last.added.toLocaleString("en")} new links from ${last.sources} sources${last.failed ? `, ${last.failed} failed` : ""}.</p>` : ""}
+</div>
+<section class="section"><div class="section-head"><div><span class="eyebrow">Search sources</span><h2>Public sources</h2></div></div>
+<div class="glass panel"><div class="table-wrap"><table><thead><tr><th>Source</th><th class="num">Requests</th><th class="num">Average</th><th class="num">p95</th><th class="num">Errors</th><th>State</th></tr></thead><tbody>${sourceRows || empty(6, "No searches yet since the last restart.")}</tbody></table></div>
+<p class="hint mt">Your own indexers, Easynews and debrid accounts are private to you and never listed.</p></div></section>
+<section class="section"><div class="section-head"><div><span class="eyebrow">This server</span><h2>Response times</h2></div></div>
+<div class="glass panel"><div class="table-wrap"><table><thead><tr><th>Route</th><th class="num">Requests</th><th class="num">Median</th><th class="num">p95</th><th class="num">Server errors</th></tr></thead><tbody>${routeRows || empty(5, "No requests yet since the last restart.")}</tbody></table></div></div></section>
+<p class="hint mt-lg">Machine-readable: <a href="${esc(baseUrl)}/health">/health</a>.</p>`,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 

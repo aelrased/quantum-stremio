@@ -177,7 +177,8 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `POST /api/config/seal` | Encrypts a configuration into an addon-link segment (ADR 0003). Stores nothing. |
 | `POST /api/keys/check` | "Check my keys" in Configure: tries each debrid key against its service's account endpoint ([`account.ts`](../src/debrid/account.ts)) and returns only valid/premium/expiry. Masked keys are read from the encrypted link being edited. Nothing is logged or stored. |
 | `/files/stremio` | "Open in Stremio": redirects a release title to its Stremio title page, or to a Stremio Web search. |
-| `/health` | Readiness, a summary of the server's configured providers (no keys) and `sources`: response time (average, p95) and error rate of each public search source since the last restart. |
+| `/health` | Readiness, `version`, `uptimeSeconds`, a summary of the server's configured providers (no keys), `sources` (response time and error rate of each public search source) and `routes` (requests, server errors, median and p95 latency per route kind: streams, catalogs, play links, file search, previews…), all since the last restart. Only route kinds and timings are kept, never paths or configs ([`route-stats.ts`](../src/server/route-stats.ts)). |
+| `/status` | The same numbers as a page, linked from the footer. |
 | `/robots.txt`, `/sitemap.xml` | Crawler hints; API, token and file routes are disallowed. |
 
 ## Failure model

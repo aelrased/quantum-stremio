@@ -58,7 +58,11 @@ On macOS, port `7000` is taken by AirPlay, which is why Quantum defaults to `701
 ```bash
 curl -sS http://localhost:7010/health
 curl -sS http://localhost:7010/manifest.json | head -c 200
+npm run smoke -- http://localhost:7010          # from a checkout; add --deep to test streams too
 ```
+
+`/status` shows the same health as a page: uptime, index freshness, source health and response
+times.
 
 Then open `http://localhost:7010/configure`, copy the install link and add it to Stremio.
 
