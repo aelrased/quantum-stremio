@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-13
+
+### Fixed
+
+- Configure: the install panel and the phone's Install/Copy bar no longer judder while scrolling.
+  The page backdrop moved to its own fixed layer (instead of `background-attachment: fixed`, which
+  repainted the whole window every frame), and the sticky panel is solid instead of live-blurred.
+
 ## [1.6.0] - 2026-12-13
 
 ### Security
@@ -321,7 +329,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...v1.4.0

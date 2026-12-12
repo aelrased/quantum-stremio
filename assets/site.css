@@ -46,13 +46,24 @@ body {
   color: var(--text);
   font: 15px / 1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+}
+html {
+  background: #05060a;
+}
+/* The page backdrop lives on its own fixed layer. (`background-attachment: fixed` on <body> made
+   browsers repaint the whole window on every scroll frame, which made sticky bars judder.) */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(1000px 560px at 85% -12%, rgba(158, 184, 210, 0.16), transparent 62%),
     radial-gradient(760px 460px at 0% 0%, rgba(96, 112, 130, 0.12), transparent 60%),
     linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 46%, #05060a 100%);
-  background-attachment: fixed;
-  display: flex;
-  flex-direction: column;
 }
 body::before {
   content: "";
@@ -1061,6 +1072,10 @@ textarea {
   position: sticky;
   top: calc(var(--header-h) + 20px);
   padding: 18px;
+  /* Solid instead of a live blur: a blurred sticky panel is re-rendered on every scroll frame. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: linear-gradient(180deg, #13161b, #0f1115);
 }
 .install-panel h2 {
   font-size: 16px;
@@ -1352,6 +1367,9 @@ textarea {
     padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
     background: linear-gradient(180deg, #0c0e12, #0a0c10);
     border-top: 1px solid var(--line);
+    /* Own compositing layer, so the bar doesn't judder while the page scrolls under it. */
+    transform: translateZ(0);
+    will-change: transform;
   }
   .mobile-bar .btn {
     flex: 1;
