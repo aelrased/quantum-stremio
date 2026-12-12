@@ -74,7 +74,7 @@ export function isValidImageUrl(raw: string | undefined): raw is string {
 export function imageProxyUrl(baseUrl: string, raw: string | undefined): string | undefined {
   if (!isValidImageUrl(raw)) return undefined;
   if (raw.startsWith(`${baseUrl}/`)) return raw;
-  return `${baseUrl}/img/${seal({ u: raw })}`;
+  return `${baseUrl}/img/${seal({ p: "img", u: raw })}`;
 }
 
 /**
@@ -100,7 +100,9 @@ export function previewFromToken(token: string): { link: string; image?: string 
 /** Decode an `/img/:token` path into its source URL. */
 export function imageSourceFromToken(token: string): string | undefined {
   try {
-    const payload = open<{ u?: string }>(token);
+    const payload = open<{ p?: string; u?: string }>(token);
+    // Image tokens only (or ones made before tokens carried a purpose).
+    if (payload.p !== undefined && payload.p !== "img") return undefined;
     return isValidImageUrl(payload.u) ? payload.u : undefined;
   } catch {
     return undefined;
@@ -127,12 +129,33 @@ export function proxyAddonImage<T extends ImageFields>(baseUrl: string, item: T)
   };
 }
 
+/** Read a body, giving up as soon as it passes `limit` bytes (no content-length is trusted). */
+async function readLimited(response: Response, limit: number): Promise<Buffer | undefined> {
+  if (!response.body) return undefined;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 export interface ImageFetchContext {
   http: HttpClient;
   logger: Logger;
   signal?: AbortSignal;
   /** Keep the picture in the in-memory cache (default). File previews pass `false`. */
   store?: boolean;
+  /** Largest picture accepted (default 8 MB). */
+  maxBytes?: number;
 }
 
 export async function fetchProxiedImage(
@@ -175,12 +198,16 @@ export async function fetchProxiedImage(
       await response?.body?.cancel().catch(() => undefined);
       return undefined;
     }
+    const limit = ctx.maxBytes ?? MAX_BYTES;
     const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > MAX_BYTES) return undefined;
+    if (declared > limit) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
     const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
     if (!IMAGE_TYPES.has(type)) return undefined;
-    const data = Buffer.from(await response.arrayBuffer());
-    if (!data.length || data.length > MAX_BYTES) return undefined;
+    const data = await readLimited(response, limit);
+    if (!data?.length) return undefined;
     const result = { data, type };
     if (store) imageCache.set(source, result);
     return result;

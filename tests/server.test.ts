@@ -1008,3 +1008,98 @@ test("operator TPDB/StashDB keys never reach users or a user-chosen StashDB URL"
     else process.env.STASHDB_KEY = saved.stash;
   }
 });
+
+test("stream proxy: purpose-bound tokens, media types only, safe headers, private guard", async () => {
+  const { seal } = await import("../src/core/tokens.js");
+  const { proxyUrl } = await import("../src/server/proxy.js");
+  const { createHttp } = await import("../src/core/http.js");
+  const net = await import("../src/core/net.js");
+  const bodies: Record<string, { type: string; body: string }> = {
+    "https://cdn.example/movie.mp4": { type: "video/mp4", body: "MP4DATA" },
+    "https://evil.example/page": { type: "text/html", body: "<script>alert(1)</script>" },
+    "https://cdn.example/pack.zip": { type: "application/zip", body: "PK" },
+  };
+  const fetchImpl = async (input: string | URL) => {
+    const url = String(input);
+    if (url === "https://bounce.example/v.mp4") {
+      return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } });
+    }
+    const hit = bodies[url];
+    return hit
+      ? new Response(hit.body, { status: 200, headers: { "content-type": hit.type } })
+      : new Response("nope", { status: 404 });
+  };
+  net.setHostResolverForTests(async () => ["203.0.113.9"]);
+  const app = buildServer({
+    http: createHttp(fetchImpl),
+    logger,
+    envConfig: normalizeConfig({}),
+    privateUrls: "block",
+  });
+  try {
+    const base = "http://localhost";
+    const path = (url: string) => new URL(url).pathname;
+    const media = await app.inject({ url: path(proxyUrl(base, "https://cdn.example/movie.mp4")) });
+    assert.equal(media.statusCode, 200);
+    assert.equal(media.body, "MP4DATA");
+    assert.equal(media.headers["x-content-type-options"], "nosniff");
+    assert.match(String(media.headers["content-security-policy"]), /sandbox/);
+
+    const html = await app.inject({ url: path(proxyUrl(base, "https://evil.example/page")) });
+    assert.equal(html.statusCode, 415, "HTML is never relayed from this origin");
+    assert.ok(!html.body.includes("<script>"));
+
+    const download = await app.inject({
+      url: path(proxyUrl(base, "https://cdn.example/pack.zip", undefined, "pack.zip")),
+    });
+    assert.equal(download.headers["content-type"], "application/octet-stream");
+    assert.match(String(download.headers["content-disposition"]), /^attachment/);
+
+    const bounced = await app.inject({ url: path(proxyUrl(base, "https://bounce.example/v.mp4")) });
+    assert.equal(bounced.statusCode, 502, "a redirect into link-local space is refused");
+
+    // Tokens are bound to their route.
+    const imgToken = seal({ p: "img", u: "https://cdn.example/movie.mp4" });
+    const legacyImg = seal({ u: "https://evil.example/page" });
+    assert.equal((await app.inject({ url: `/x/${imgToken}` })).statusCode, 400);
+    assert.equal((await app.inject({ url: `/x/${legacyImg}` })).statusCode, 400);
+    assert.equal((await app.inject({ url: `/l/${imgToken}` })).statusCode, 400);
+    assert.equal((await app.inject({ url: `/l/${legacyImg}` })).statusCode, 400, "no open redirect");
+    const pxToken = new URL(proxyUrl(base, "https://cdn.example/movie.mp4")).pathname.split("/x/")[1];
+    assert.equal((await app.inject({ url: `/img/${pxToken}` })).statusCode, 400);
+    const link = await app.inject({ url: `/l/${seal({ p: "ln", u: "https://cdn.example/movie.mp4" })}` });
+    assert.equal(link.statusCode, 302);
+    const legacyHoster = await app.inject({
+      url: `/l/${seal({ u: "https://rapidgator.net/file/abc123def456", h: "rapidgator" })}`,
+    });
+    assert.equal(legacyHoster.statusCode, 302, "older hoster links keep working");
+  } finally {
+    await app.close();
+    net.setPrivateUrlPolicy("allow");
+    net.setHostResolverForTests();
+  }
+});
+
+test("image fetches stop at the size limit even without a content-length", async () => {
+  const { fetchProxiedImage, setImageHostResolverForTests: setResolver } = await import("../src/core/images.js");
+  setResolver(async () => ["203.0.113.10"]);
+  let pulled = 0;
+  const big = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled += 1;
+      if (pulled > 400) return controller.close();
+      controller.enqueue(new Uint8Array(64 * 1024));
+    },
+  });
+  const http = {
+    raw: async () => new Response(big, { status: 200, headers: { "content-type": "image/jpeg" } }),
+  } as unknown as HttpClient;
+  const result = await fetchProxiedImage("https://pics.example/huge.jpg", {
+    http,
+    logger,
+    store: false,
+    maxBytes: 1024 * 1024,
+  });
+  assert.equal(result, undefined);
+  assert.ok(pulled < 40, `stopped early (read ${pulled} chunks)`);
+});

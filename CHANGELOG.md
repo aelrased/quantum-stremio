@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format is based on
   metadata providers are now built only from the resolved configuration (the user's own keys, or
   the operator's when `SHARE_SERVER_KEYS` is on), and a StashDB key is only sent to the URL
   configured with it. StashDB requests also honour `PRIVATE_URLS=block`. Found in an audit.
+- Stream proxy (`/x/`) hardening, from the same audit: every sealed token now carries its purpose
+  (`px` stream, `ln` link, `img` image) and each route accepts only its own, so an image token
+  minted from a feed picture can no longer open the stream proxy or redirect anywhere through
+  `/l/` (older hoster links still work). The proxy honours `PRIVATE_URLS=block` on every
+  redirect hop, relays only media and playlist types (HTML and other pages get `415`), forces
+  downloads to `application/octet-stream` attachments, and sends `nosniff` plus a sandboxing CSP
+  on every response, so nothing it relays can run script on this origin. Image fetches stop
+  reading as soon as a body passes the size limit, and previews are capped at 3 MB.
 
 ### Fixed
 

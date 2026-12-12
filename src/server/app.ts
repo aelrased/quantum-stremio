@@ -746,7 +746,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       ...previewFor(base, entry.url, entry.image, safe),
       ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
       pageUrl: entry.url,
-      playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+      playUrl: `${base}/l/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
     };
   };
 
@@ -795,7 +795,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
-          playUrl: `${base}/l/${seal({ u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
+          playUrl: `${base}/l/${seal({ p: "ln", u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
           ...posterFor(base, candidate.title, isSafeCandidate(candidate) && looksMainstream(candidate.title)),
           ...previewFor(base, webUrl, candidate.poster, isSafeCandidate(candidate)),
         } satisfies FileResultView;
@@ -936,6 +936,8 @@ ${items
 
   // File previews: the publishing post's picture or the host's own thumbnail. Fetched on request
   // and passed straight through; nothing is cached or stored on the server.
+  /** Previews are small cards; a picture larger than this is skipped rather than relayed. */
+  const PREVIEW_MAX_BYTES = 3 * 1024 * 1024;
   app.get("/files/preview/:token", async (req, reply) => {
     reply.header("x-robots-tag", "noindex");
     const preview = previewFromToken((req.params as { token?: string }).token ?? "");
@@ -945,8 +947,8 @@ ${items
     // Prefer the host's thumbnail size when it has a predictable one; fall back to the original.
     const smaller = source ? thumbnailVariant(source) : undefined;
     const image =
-      (smaller ? await fetchProxiedImage(smaller, { ...ctx, store: false }) : undefined) ??
-      (source ? await fetchProxiedImage(source, { ...ctx, store: false }) : undefined);
+      (smaller ? await fetchProxiedImage(smaller, { ...ctx, store: false, maxBytes: PREVIEW_MAX_BYTES }) : undefined) ??
+      (source ? await fetchProxiedImage(source, { ...ctx, store: false, maxBytes: PREVIEW_MAX_BYTES }) : undefined);
     if (!image) return reply.code(404).header("cache-control", "public, max-age=3600").send("No preview");
     return reply.header("content-type", image.type).header("cache-control", "public, max-age=86400").send(image.data);
   });
@@ -1052,7 +1054,7 @@ ${items
         source: candidate.sourceLabel,
         url: candidate.webUrl ?? null,
         play: candidate.webUrl
-          ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
+          ? `${base}/l/${seal({ p: "ln", u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
           : null,
         direct: candidate.direct === true,
         ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
@@ -1087,7 +1089,7 @@ ${items
           hoster: entry.hoster,
           source: "Index",
           url: entry.url,
-          play: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+          play: `${base}/l/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
           direct: false,
           indexed: true,
           ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
@@ -1179,14 +1181,18 @@ ${items
         return reply.code(400).send("Invalid addon settings in link");
       }
     }
-    let payload: { u?: string; h?: string };
+    let payload: { p?: string; u?: string; h?: string };
     try {
-      payload = open<{ u?: string; h?: string }>(params.token ?? "");
+      payload = open<{ p?: string; u?: string; h?: string }>(params.token ?? "");
     } catch {
       return reply.code(400).send("Invalid link");
     }
     const target = payload.u;
     if (!target || !/^https?:\/\//i.test(target)) return reply.code(400).send("Invalid target");
+    // Only link tokens open here. Links made before tokens carried a purpose are accepted when they
+    // point at a known file host, so an image or stream token can't become an open redirect.
+    const legacyHosterLink = payload.p === undefined && Boolean(payload.h) && Boolean(hosterIdForUrl(target));
+    if (payload.p !== "ln" && !legacyHosterLink) return reply.code(400).send("Invalid link");
     if (payload.h) {
       try {
         const resolved = await resolveHoster(target, {
