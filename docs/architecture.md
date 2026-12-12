@@ -175,6 +175,7 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |
 | `/:cfg/subtitles/:type/:id.json` | OpenSubtitles v3 proxy (`opensubtitles-v3.strem.io`). |
 | `POST /api/config/seal` | Encrypts a configuration into an addon-link segment (ADR 0003). Stores nothing. |
+| `POST /api/keys/check` | "Check my keys" in Configure: tries each debrid key against its service's account endpoint ([`account.ts`](../src/debrid/account.ts)) and returns only valid/premium/expiry. Masked keys are read from the encrypted link being edited. Nothing is logged or stored. |
 | `/files/stremio` | "Open in Stremio": redirects a release title to its Stremio title page, or to a Stremio Web search. |
 | `/health` | Readiness, a summary of the server's configured providers (no keys) and `sources`: response time (average, p95) and error rate of each public search source since the last restart. |
 | `/robots.txt`, `/sitemap.xml` | Crawler hints; API, token and file routes are disallowed. |

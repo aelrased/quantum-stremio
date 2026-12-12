@@ -13,7 +13,7 @@ import {
 } from "../core/config.js";
 import { createHttp, type HttpClient } from "../core/http.js";
 import { createLogger } from "../core/logger.js";
-import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
+import { type Candidate, type Config, DEBRID_IDS, type DebridId, type Logger, type MediaType } from "../core/types.js";
 import { buildManifest } from "../addon/manifest.js";
 import { handleCatalog, type CatalogExtra } from "../addon/catalog.js";
 import { handleMeta } from "../addon/meta.js";
@@ -54,7 +54,15 @@ import {
   modeFromCookie,
 } from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
-import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
+import {
+  isSealedSegment,
+  maskSecrets,
+  openSealedConfig,
+  restoreSecrets,
+  SECRET_MASK,
+  sealConfig,
+} from "../core/sealed-config.js";
+import { checkDebridKeys } from "../debrid/account.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
@@ -413,6 +421,30 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
     reply.header("referrer-policy", "no-referrer");
     return sendJson(reply, { segment });
+  });
+  // "Check my keys": each debrid key is tried against its service's account endpoint. Masked keys
+  // from an encrypted link are filled in from that link. Nothing is logged or stored.
+  app.post("/api/keys/check", { bodyLimit: 32 * 1024 }, async (req, reply) => {
+    const body = (req.body ?? {}) as { debrid?: unknown; base?: unknown };
+    const debrid = body.debrid && typeof body.debrid === "object" && !Array.isArray(body.debrid) ? body.debrid : {};
+    let original: Record<string, unknown> = {};
+    if (typeof body.base === "string" && isSealedSegment(body.base)) {
+      try {
+        const opened = openSealedConfig(body.base) as { debrid?: Record<string, unknown> };
+        original = opened.debrid ?? {};
+      } catch {
+        original = {};
+      }
+    }
+    const keys: Partial<Record<DebridId, string>> = {};
+    for (const id of DEBRID_IDS) {
+      let value = (debrid as Record<string, unknown>)[id];
+      if (value === SECRET_MASK) value = original[id];
+      if (typeof value === "string" && value.trim() && value.length <= 512) keys[id] = value.trim();
+    }
+    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    if (!Object.keys(keys).length) return sendJson(reply, { results: {} });
+    return sendJson(reply, { results: await checkDebridKeys(keys, http) });
   });
   app.get("/configure", configureHandler);
   app.get("/privacy", async (req, reply) => {

@@ -826,3 +826,69 @@ test("file results show previews: post pictures pass through uncached, adult one
     delete process.env.FILE_INDEX_FILE;
   }
 });
+
+test("check my keys: each debrid service is asked once, masked keys come from the encrypted link", async () => {
+  const { sealConfig, SECRET_MASK } = await import("../src/core/sealed-config.js");
+  const asked: Array<{ url: string; auth?: string }> = [];
+  const reply = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const http: HttpClient = {
+    json: async <T>(): Promise<T> => ({}) as T,
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "{}", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string, opts?: HttpOptions) => {
+      const auth = (opts?.headers as Record<string, string> | undefined)?.authorization;
+      asked.push({ url, ...(auth ? { auth } : {}) });
+      if (url.startsWith("https://api.real-debrid.com/rest/1.0/user")) {
+        return auth === "Bearer rd-good"
+          ? reply(200, { username: "someone", email: "x@y.z", type: "premium", expiration: "2027-03-01T00:00:00.000Z" })
+          : reply(401, { error: "bad_token" });
+      }
+      if (url.startsWith("https://api.torbox.app/v1/api/user/me")) {
+        return reply(200, { success: true, data: { plan: 0, email: "x@y.z" } });
+      }
+      if (url.startsWith("https://www.premiumize.me/api/account/info")) {
+        return reply(200, { status: "error", message: "not logged in" });
+      }
+      return reply(500, {});
+    },
+  };
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/keys/check",
+      payload: { debrid: { realdebrid: "rd-good", torbox: "tb-key", premiumize: "pm-key", alldebrid: "" } },
+    });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers["cache-control"], "no-store");
+    const { results } = res.json();
+    assert.deepEqual(results.realdebrid, { ok: true, premium: true, expires: "2027-03-01T00:00:00.000Z" });
+    assert.deepEqual(results.torbox, { ok: true, premium: false });
+    assert.equal(results.premiumize.ok, false);
+    assert.equal(results.alldebrid, undefined, "empty keys are not checked");
+    assert.ok(!res.body.includes("someone") && !res.body.includes("x@y.z"), "no user names or emails come back");
+
+    // An encrypted link's masked key is checked with the real key inside the link.
+    const sealed = sealConfig(normalizeConfig({ v: 1, debrid: { realdebrid: "rd-good" } }));
+    asked.length = 0;
+    const masked = await app.inject({
+      method: "POST",
+      url: "/api/keys/check",
+      payload: { debrid: { realdebrid: SECRET_MASK }, base: sealed },
+    });
+    assert.equal(masked.json().results.realdebrid.ok, true);
+    assert.equal(asked[0]?.auth, "Bearer rd-good");
+    const bad = await app.inject({
+      method: "POST",
+      url: "/api/keys/check",
+      payload: { debrid: { realdebrid: "nope" } },
+    });
+    assert.deepEqual(bad.json().results.realdebrid, { ok: false, error: "Key rejected" });
+
+    const page = await app.inject({ url: "/configure" });
+    assert.match(page.body, /id="checkKeys"/);
+  } finally {
+    await app.close();
+  }
+});

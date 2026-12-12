@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Configure: "Check my keys" asks each debrid service whether your key works and whether the
+  account is premium (and until when), without saving anything (`POST /api/keys/check`). Keys in
+  an encrypted link being edited are checked without revealing them. Only the outcome comes back;
+  no user names or emails.
+
 ### Changed
 
 - GoFile links resolve with the user's own account token (`files.hosters.gofile.token`,
