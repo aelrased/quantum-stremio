@@ -127,7 +127,9 @@ export function mergeFileIndex(
   const byUrl = new Map<string, FileIndexEntry>();
   for (const entry of existing) {
     const url = normalizeFileUrl(entry.url);
-    if (url && isIndexableFileUrl(url, entry.hoster)) byUrl.set(url, { ...entry, url });
+    if (url && isIndexableFileUrl(url, entry.hoster)) {
+      byUrl.set(url, { ...entry, url, title: cleanEntryTitle(entry.title, url) });
+    }
   }
   for (const entry of incoming) {
     const url = normalizeFileUrl(entry.url);
@@ -137,8 +139,10 @@ export function mergeFileIndex(
       byUrl.set(url, { ...entry, url });
       continue;
     }
-    const title =
-      entry.title.length > current.title.length ? entry.title : current.title;
+    const title = cleanEntryTitle(
+      entry.title.length > current.title.length ? entry.title : current.title,
+      url,
+    );
     byUrl.set(url, {
       ...current,
       title,
@@ -148,6 +152,12 @@ export function mergeFileIndex(
   }
   const merged = [...byUrl.values()].sort((a, b) => b.addedAt - a.addedAt);
   return merged.length > max ? merged.slice(0, max) : merged;
+}
+
+function cleanEntryTitle(title: string, url: string): string {
+  const value = title.trim();
+  if (!value || /^https?:\/\//i.test(value)) return fileIndexFilename(url) || value;
+  return value;
 }
 
 export interface FileIndexSearchOptions {
@@ -217,7 +227,10 @@ function sanitizeEntries(raw: unknown[]): FileIndexEntry[] {
     const hoster = typeof record.hoster === "string" ? (record.hoster as HosterId) : "generic";
     out.push({
       url,
-      title: typeof record.title === "string" ? record.title.slice(0, 400) : fileIndexFilename(url),
+      title: cleanEntryTitle(
+        typeof record.title === "string" ? record.title.slice(0, 400) : "",
+        url,
+      ),
       hoster,
       source: typeof record.source === "string" ? record.source.slice(0, 120) : "index",
       addedAt: typeof record.addedAt === "number" && Number.isFinite(record.addedAt) ? record.addedAt : 0,

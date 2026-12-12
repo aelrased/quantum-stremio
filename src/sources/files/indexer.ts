@@ -142,9 +142,10 @@ function entryFromLink(
   const hoster = hosterIdForUrl(normalized);
   if (!hoster || !isIndexableFileUrl(normalized, hoster)) return undefined;
   const cleaned = truncate(cleanAnchorText(title), 300);
+  const usable = /^https?:\/\//i.test(cleaned) ? "" : cleaned;
   return {
     url: normalized,
-    title: cleaned || fileIndexFilename(normalized) || hoster,
+    title: usable || fileIndexFilename(normalized) || hoster,
     hoster,
     source: truncate(source, 120),
     addedAt,

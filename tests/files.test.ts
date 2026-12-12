@@ -252,6 +252,12 @@ test("file index normalises, merges and searches FileJoker links", () => {
   assert.equal(searchFileIndex(entries, "lena paul", { hoster: "keep2share" }).length, 0);
   assert.equal(searchFileIndex(entries, "other 720p", { hoster: "keep2share" }).length, 1);
 
+  const urlTitled = mergeFileIndex(
+    [{ url: "https://filejoker.net/ffffffffffff/File.720p.mkv", title: "https://filejoker.net/ffffffffffff/File.720p.mkv", hoster: "filejoker", source: "dork", addedAt: 4 }],
+    [],
+  );
+  assert.equal(urlTitled[0]?.title, "File.720p.mkv");
+
   const parsed = parseFileIndex(JSON.stringify({ v: 1, updatedAt: 42, entries: [{ ...merged }] }));
   assert.equal(parsed.updatedAt, 42);
   assert.equal(parsed.entries.length, 1);
