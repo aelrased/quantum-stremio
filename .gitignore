@@ -4,5 +4,10 @@ dist/
 .env
 .env.local
 .quantum-secret
+.quantum-file-index.json
 .DS_Store
 coverage/
+.agents/evidence/
+.eng-evidence/
+.worktrees/
+.agents/**/__pycache__/
