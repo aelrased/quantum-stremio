@@ -43,6 +43,7 @@ import {
   modeFromCookie,
 } from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
+import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
 import {
@@ -66,9 +67,26 @@ export interface ServerOptions {
   envConfig?: Config;
   /** Let every user of this instance use the operator's credentials. Default: SHARE_SERVER_KEYS. */
   shareServerKeys?: boolean;
-  trustProxy?: boolean;
+  /** Proxy hops to trust for the client address. Default: TRUST_PROXY, else 1 (one reverse proxy). */
+  trustProxy?: boolean | number;
+  /** Per-minute request limits; `null` turns limiting off. Default: RATE_LIMIT. */
+  rateLimits?: Record<RateGroup, number> | null;
   /** Refresh the local hoster index on a timer (production entry point). */
   scheduleIndexRefresh?: boolean;
+}
+
+/** TRUST_PROXY: `true`/`false`, or the number of proxy hops in front of the server (default 1). */
+function trustProxyFromEnv(value = process.env.TRUST_PROXY): boolean | number {
+  const raw = (value ?? "").trim().toLowerCase();
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  const hops = Number(raw);
+  return raw !== "" && Number.isInteger(hops) && hops >= 0 ? hops : 1;
+}
+
+/** Fastify's typings take hop counts as a function: trust the first `hops` proxies. */
+function trustProxySetting(value: boolean | number): boolean | ((address: string, hop: number) => boolean) {
+  return typeof value === "number" ? (_address, hop) => hop < value : value;
 }
 
 function requestBaseUrl(config: Config, req: FastifyRequest): string {
@@ -142,9 +160,38 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const publicConfig = shareKeys ? envConfig : withoutCredentials(envConfig);
   const app = Fastify({
     logger: false,
-    trustProxy: opts.trustProxy ?? true,
+    // Trust only the proxy in front of us: with `true`, a client could pick its own address via
+    // X-Forwarded-For and dodge the rate limits.
+    trustProxy: trustProxySetting(opts.trustProxy ?? trustProxyFromEnv()),
     routerOptions: { maxParamLength: 20_000 },
   });
+  const limits = opts.rateLimits === undefined ? rateLimitsFromEnv() : (opts.rateLimits ?? undefined);
+  if (limits) {
+    const limiter = new RateLimiter(limits);
+    app.addHook("onRequest", async (req, reply) => {
+      const group = rateGroupFor(req.method, req.url);
+      if (!group) return;
+      const decision = limiter.check(req.ip, group);
+      reply.header("ratelimit-limit", decision.limit).header("ratelimit-remaining", decision.remaining);
+      if (decision.allowed) return;
+      reply.code(429).header("retry-after", decision.resetSeconds);
+      if (wantsHtml(req)) {
+        return sendHtml(
+          reply,
+          errorPage(
+            requestBaseUrl(envConfig, req),
+            429,
+            "Slow down a little",
+            `Too many requests from your network. Try again in ${decision.resetSeconds} seconds.`,
+          ),
+        );
+      }
+      return reply
+        .header("access-control-allow-origin", "*")
+        .header("cache-control", "no-store")
+        .send({ error: "rate_limited", retryAfter: decision.resetSeconds });
+    });
+  }
   // Small HTML forms (the 18+ toggle) post urlencoded bodies; parse them without a plugin.
   app.addContentTypeParser(
     "application/x-www-form-urlencoded",

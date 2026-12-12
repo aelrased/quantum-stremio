@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
+### Security
+
+- Per-client rate limits on the public routes (search, API, feeds, posters, image proxy, play
+  links, pages and addon requests), answering `429` with `Retry-After`. Tune or disable with
+  `RATE_LIMIT`. The client address now comes from the nearest proxy only (`TRUST_PROXY`, default
+  1), so a forged `X-Forwarded-For` cannot dodge the limits.
+
 ### Added
 
 - Landing hero: an HTML/CSS product mockup of Quantum's stream list in Stremio (cached 4K first,
@@ -209,7 +218,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...v1.2.0
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/wckdboy/quantum-stremio/compare/efc7027...v1.3.0
+[1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...efc7027
 [1.1.0]: https://github.com/wckdboy/quantum-stremio/compare/47ff040...756e5b1
 [1.0.0]: https://github.com/wckdboy/quantum-stremio/commit/47ff040

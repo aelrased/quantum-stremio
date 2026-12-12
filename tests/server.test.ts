@@ -518,3 +518,56 @@ test("every page starts with the same header and page-head structure", async () 
     await app.close();
   }
 });
+
+test("rate limits group routes per client and answer 429 with Retry-After", async () => {
+  const limits = { addon: 3, play: 1, search: 2, image: 5, page: 2 };
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}), rateLimits: limits });
+  try {
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++)
+      statuses.push((await app.inject({ method: "GET", url: "/api/files/status" })).statusCode);
+    assert.deepEqual(statuses, [200, 200, 429]);
+    const limited = await app.inject({ method: "GET", url: "/api/files/status" });
+    assert.equal(limited.json().error, "rate_limited");
+    assert.ok(Number(limited.headers["retry-after"]) > 0);
+    // Another client and other groups are unaffected; health and assets are never limited.
+    const other = await app.inject({ method: "GET", url: "/api/files/status", remoteAddress: "10.9.9.9" });
+    assert.equal(other.statusCode, 200);
+    assert.equal((await app.inject({ method: "GET", url: "/manifest.json" })).statusCode, 200);
+    for (let i = 0; i < 5; i++) assert.equal((await app.inject({ method: "GET", url: "/health" })).statusCode, 200);
+    // Pages get a friendly HTML 429.
+    await app.inject({ method: "GET", url: "/privacy" });
+    await app.inject({ method: "GET", url: "/privacy" });
+    const page = await app.inject({ method: "GET", url: "/privacy", headers: { accept: "text/html" } });
+    assert.equal(page.statusCode, 429);
+    assert.match(page.body, /Slow down/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("only the nearest proxy is trusted for the client address", async () => {
+  const app = buildServer({
+    http: fakeHttp(() => ({})),
+    logger,
+    envConfig: normalizeConfig({}),
+    rateLimits: { addon: 1, play: 1, search: 1, image: 1, page: 1 },
+  });
+  try {
+    // A client that forges X-Forwarded-For still shares the address the proxy appended.
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/files/status",
+      headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.7" },
+    });
+    const forged = await app.inject({
+      method: "GET",
+      url: "/api/files/status",
+      headers: { "x-forwarded-for": "8.8.8.8, 203.0.113.7" },
+    });
+    assert.equal(first.statusCode, 200);
+    assert.equal(forged.statusCode, 429);
+  } finally {
+    await app.close();
+  }
+});
