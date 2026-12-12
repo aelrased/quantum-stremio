@@ -235,19 +235,19 @@ export async function resolveHoster(
           return await scrapeResolve(pageUrl, ctx);
         case "filejoker":
           return (
-            (await filejokerResolve(url, ctx)) ??
+            (await filejokerResolve(url, ctx).catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
         case "keep2share":
           return (
-            (await keep2shareResolve(url, ctx, "https://keep2share.cc/api/v2", ctx.config.files?.hosters?.keep2share, "k2s")) ??
+            (await keep2shareResolve(url, ctx, "https://keep2share.cc/api/v2", ctx.config.files?.hosters?.keep2share, "k2s").catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
         case "tezfiles":
           return (
-            (await keep2shareResolve(url, ctx, "https://tezfiles.com/api/v2", ctx.config.files?.hosters?.tezfiles, "tezfiles")) ??
+            (await keep2shareResolve(url, ctx, "https://tezfiles.com/api/v2", ctx.config.files?.hosters?.tezfiles, "tezfiles").catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
