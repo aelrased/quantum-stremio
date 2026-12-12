@@ -60,9 +60,11 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `FILE_INDEX_DORKS` | JSON array or newline list of search queries used to discover hoster links |
 | `FILE_INDEX_SEARCH` | Dork backend: `google`, `searx` or `brave` (auto-detected when unset) |
 | `FILE_INDEX_DORK_RESULTS` | Results read per dork (default `10`) |
+| `FILE_INDEX_THREAD_BUDGET` | Forum threads followed per refresh (default `180`, max `2000`) |
 | `FILE_INDEX_PRESETS` | Built-in sources: `scnlog`, `rlsbb`, `akiba`, or `all` |
 | `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | Google Custom Search credentials for the google backend |
 | `SEARX_URL` | SearxNG base URL for the searx backend |
+| `BRAVE_SEARCH_KEY` | Brave Search API key for the `brave_api` backend |
 | `FILE_INDEX_TOKEN` | Enables `POST /api/files/refresh` when the `x-index-token` header matches |
 | `SMG_COOKIE` | `forums.socialmediagirls.com` session cookie (hidden file links) |
 | `FILEJOKER_API_KEY` | FileJoker API key (`api.filejoker.net`) |
@@ -100,6 +102,8 @@ Adult catalogues are opt-in: they are only advertised in the manifest when `adul
 
 ### File hosts & file search
 
+FileJoker's `robots.txt` is `Disallow: /`, so Quantum never crawls FileJoker itself. The index is built from third-party forums/feeds and search indexes (dorks); only add sources whose terms allow crawling.
+
 `Quantum · File search` and `Quantum · New files` surface file-hoster links instead of torrents. They are opt-in catalogs (enable them in Configure or set `files.catalogs: true`). Sources:
 
 - **Local index** — the main path. FileJoker has no public search API, so Quantum crawls the RSS feeds and listing pages you configure, extracts FileJoker/K2S/TezFiles/GoFile/Bunkr/Turbo.cr links, and stores them in `.quantum-file-index.json` (or `FILE_INDEX_FILE`). Feed items that only link to an article are followed once (bounded), listing pages follow `rel=next`, and `{page}` templates crawl numbered pages. Searches match indexed titles and filenames instantly, with no network round-trip.
@@ -118,9 +122,10 @@ Dorks find FileJoker pages through a search engine instead of crawling the host 
 
 - **google** — official Custom Search JSON API (`GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX`).
 - **searx** — any SearxNG instance with JSON output (`SEARX_URL`); `SEARX_ENGINES` restricts it to reliable engines such as `searchrockit,luxxle`.
+- **brave_api** — Brave's official Search API (`BRAVE_SEARCH_KEY`), if you want a keyed backend instead of HTML search.
 - **brave** — keyless Brave Search HTML, best-effort and rate-limited.
 
-Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, `akiba`, or `all`. Nothing is enabled by default.
+Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. Nothing is enabled by default.
 
 Keyless Brave requests are frequently rate-limited (HTTP 429) when sent from a server; the Google CSE backend is the reliable path, and the free tier is 100 queries/day.
 

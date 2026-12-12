@@ -91,7 +91,7 @@ function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
 const MAX_ARTICLE_FETCHES = 25;
-const MAX_THREADS_PER_REFRESH = 120;
+const MAX_THREADS_PER_REFRESH = 180;
 
 interface CrawlBudget {
   threads: number;
@@ -340,7 +340,12 @@ export async function refreshFileIndex(
     ...smgFeedSources(config),
   ]);
   const pages = [...(config.files?.index?.pages ?? []), ...presetPages(presets)];
-  const budget: CrawlBudget = { threads: MAX_THREADS_PER_REFRESH, visited: new Set() };
+  const configuredBudget = Math.round(Number(process.env.FILE_INDEX_THREAD_BUDGET ?? ""));
+  const threadBudget =
+    Number.isFinite(configuredBudget) && configuredBudget > 0
+      ? Math.min(2000, configuredBudget)
+      : MAX_THREADS_PER_REFRESH;
+  const budget: CrawlBudget = { threads: threadBudget, visited: new Set() };
 
   for (const feed of feeds) {
     scanned += 1;

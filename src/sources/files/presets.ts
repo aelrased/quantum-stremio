@@ -34,6 +34,43 @@ export const INDEX_PRESETS: IndexPreset[] = [
     follow: true,
     adult: true,
   },
+  {
+    id: "akiba-jav",
+    name: "Akiba JAV downloads",
+    kind: "rss",
+    url: "https://www.akiba-online.com/forums/fetish-jav-downloads.45/index.rss",
+    adult: true,
+  },
+  {
+    id: "akiba-jav-pages",
+    name: "Akiba JAV archive",
+    kind: "page",
+    url: "https://www.akiba-online.com/forums/fetish-jav-downloads.45/",
+    pages: 15,
+    follow: true,
+    adult: true,
+  },
+  {
+    id: "akiba-idol",
+    name: "Akiba idol downloads",
+    kind: "rss",
+    url: "https://www.akiba-online.com/forums/idol-downloads.54/index.rss",
+    adult: true,
+  },
+  {
+    id: "akiba-idol-dvd",
+    name: "Akiba idol DVD/BluRay",
+    kind: "rss",
+    url: "https://www.akiba-online.com/forums/idol-dvd-bluray-downloads.55/index.rss",
+    adult: true,
+  },
+  {
+    id: "akiba-idol-clips",
+    name: "Akiba idol video clips",
+    kind: "rss",
+    url: "https://www.akiba-online.com/forums/idol-video-clip-downloads.57/index.rss",
+    adult: true,
+  },
 ];
 
 /** Parse FILE_INDEX_PRESETS ("all" or a comma list of preset ids). */

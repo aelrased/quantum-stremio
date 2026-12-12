@@ -101,7 +101,7 @@ export interface FileIndexConfig {
   /** Search queries ("dorks") used to discover hoster links. */
   dorks?: string[];
   /** Search backend for dorks. Auto-detected when omitted. */
-  search?: "google" | "brave" | "searx";
+  search?: "google" | "brave" | "brave_api" | "searx";
   /** Maximum results to read per dork. */
   maxResultsPerDork?: number;
 }

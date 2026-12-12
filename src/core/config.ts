@@ -370,7 +370,10 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
           .slice(0, 40)
       : undefined;
     const search =
-      raw.index.search === "google" || raw.index.search === "brave" || raw.index.search === "searx"
+      raw.index.search === "google" ||
+      raw.index.search === "brave" ||
+      raw.index.search === "brave_api" ||
+      raw.index.search === "searx"
         ? raw.index.search
         : undefined;
     const maxResultsPerDork = cleanNumber(raw.index.maxResultsPerDork, 1, 50);
@@ -601,6 +604,7 @@ export interface ServerEnv {
   GOOGLE_CSE_KEY?: string;
   GOOGLE_CSE_CX?: string;
   SEARX_URL?: string;
+  BRAVE_SEARCH_KEY?: string;
 }
 
 /** Keys and indexers the operator configured once, server-side. */

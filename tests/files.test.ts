@@ -465,3 +465,16 @@ test("listing pages follow same-site threads and use page titles", async () => {
     await rm(path, { force: true });
   }
 });
+
+test("the brave api backend reads web results", async () => {
+  const http = fakeHttp(() => ({
+    json: { web: { results: [{ url: "https://filejoker.net/eeeeeeeeeeee/One.mkv", title: "One" }] } },
+  }));
+  process.env.BRAVE_SEARCH_KEY = "test-key";
+  try {
+    const hits = await runDork("filejoker 1080p", "brave_api", { http, logger }, 5);
+    assert.equal(hits[0]?.url, "https://filejoker.net/eeeeeeeeeeee/One.mkv");
+  } finally {
+    delete process.env.BRAVE_SEARCH_KEY;
+  }
+});

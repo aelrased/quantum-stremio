@@ -15,7 +15,7 @@ import { fetchHtml } from "../hosters/scrape.js";
  *   - brave: Brave Search HTML, as a keyless best-effort
  */
 
-export type DorkProvider = "google" | "brave" | "searx";
+export type DorkProvider = "google" | "brave" | "brave_api" | "searx";
 
 export interface DorkHit {
   url: string;
@@ -47,6 +47,7 @@ export function resolveDorkProvider(config: Config): DorkProvider {
   const configured = config.files?.index?.search;
   if (configured) return configured;
   if (process.env.GOOGLE_CSE_KEY && process.env.GOOGLE_CSE_CX) return "google";
+  if (process.env.BRAVE_SEARCH_KEY) return "brave_api";
   if (process.env.SEARX_URL) return "searx";
   return "brave";
 }
@@ -129,6 +130,26 @@ async function searchSearx(query: string, ctx: DorkContext, limit: number): Prom
   return hits;
 }
 
+async function searchBraveApi(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+  const key = process.env.BRAVE_SEARCH_KEY;
+  if (!key) throw new Error("BRAVE_SEARCH_KEY is required for the brave_api backend");
+  const params = new URLSearchParams({ q: query, count: String(Math.min(20, Math.max(1, limit))) });
+  const data = await ctx.http.json<{
+    web?: { results?: Array<{ url?: string; title?: string }> };
+  }>(`https://api.search.brave.com/res/v1/web/search?${params.toString()}`, {
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    headers: { "x-subscription-token": key, accept: "application/json" },
+  });
+  const hits: DorkHit[] = [];
+  for (const result of data.web?.results ?? []) {
+    if (!result.url || !/^https?:\/\//i.test(result.url)) continue;
+    hits.push({ url: result.url, ...(result.title ? { title: result.title } : {}) });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
 async function searchBrave(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
   const params = new URLSearchParams({ q: query, source: "web" });
   const html = await fetchHtml(`https://search.brave.com/search?${params.toString()}`, ctx, {
@@ -148,5 +169,6 @@ export async function runDork(
   const max = Math.max(1, Math.min(50, limit));
   if (provider === "google") return searchGoogle(query, ctx, max);
   if (provider === "searx") return searchSearx(query, ctx, max);
+  if (provider === "brave_api") return searchBraveApi(query, ctx, max);
   return searchBrave(query, ctx, max);
 }

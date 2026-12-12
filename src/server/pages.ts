@@ -444,6 +444,7 @@ export function configurePage(
               <option value="google" ${searchValue === "google" ? "selected" : ""}>Google Custom Search (API key)</option>
               <option value="searx" ${searchValue === "searx" ? "selected" : ""}>SearxNG (SEARX_URL)</option>
               <option value="brave" ${searchValue === "brave" ? "selected" : ""}>Brave Search (keyless, best-effort)</option>
+              <option value="brave_api" ${searchValue === "brave_api" ? "selected" : ""}>Brave Search API (key)</option>
             </select></div>
           <div><label for="indexDorkResults">Results per dork</label>
             <input id="indexDorkResults" type="number" min="1" max="50" value="${config.files?.index?.maxResultsPerDork ?? 10}"/></div>
