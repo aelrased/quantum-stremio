@@ -1,8 +1,9 @@
 import type { HttpClient } from "../../core/http.js";
 import type { Config, FileIndexPage, Logger, RssFeedConfig } from "../../core/types.js";
 import { decodeHtmlEntities, truncate } from "../../core/util.js";
-import { extractHosterLinks, hosterIdForUrl } from "../hosters/index.js";
+import { extractHosterLinks, HOSTER_LABELS, hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
+import { indexerMayFetch } from "./robots.js";
 import { DEFAULT_DORKS, resolveDorkProvider, runDork } from "./discovery.js";
 import { presetFeeds, presetPages, smgFeedSources, type IndexPreset } from "./presets.js";
 import {
@@ -138,9 +139,12 @@ function entryFromLink(url: string, title: string, source: string, addedAt: numb
   if (!hoster || !isIndexableFileUrl(normalized, hoster)) return undefined;
   const cleaned = truncate(cleanAnchorText(title), 300);
   const usable = /^https?:\/\//i.test(cleaned) ? "" : cleaned;
+  const finalTitle = usable || fileIndexFilename(normalized) || hoster;
+  // A bare file id ("68a079d6c8798ca9…") can never be searched for; skip it.
+  if (/^[a-z0-9]{8,64}$/i.test(finalTitle) && !/[a-z]{4}/i.test(finalTitle.replace(/[0-9a-f]/gi, ""))) return undefined;
   return {
     url: normalized,
-    title: usable || fileIndexFilename(normalized) || hoster,
+    title: finalTitle,
     hoster,
     source: truncate(source, 120),
     addedAt,
@@ -156,6 +160,37 @@ function absoluteUrl(href: string, base: string): string | undefined {
 }
 
 /** Pull hoster links out of arbitrary HTML using anchor text and filenames. */
+/** Link text that only names the host ("RAPiDGATOR", "NF", "Download from Nitroflare"). */
+const HOSTER_WORDS = new Set(
+  [
+    ...Object.keys(HOSTER_LABELS),
+    ...Object.values(HOSTER_LABELS),
+    "rg",
+    "nf",
+    "ddl",
+    "fj",
+    "k2s",
+    "1f",
+    "rapidgatornet",
+    "nitroflarecom",
+    "ddownloadcom",
+  ].map((word) => word.toLowerCase().replace(/[^a-z0-9]/g, "")),
+);
+
+function isHosterAnchor(anchor: string): boolean {
+  const word = anchor
+    .toLowerCase()
+    .replace(/^(?:download|mirror|get it)\s+(?:from|on|at|via)?\s*/i, "")
+    .replace(/[^a-z0-9]/g, "");
+  return Boolean(word) && HOSTER_WORDS.has(word);
+}
+
+/** A release-style filename from a hoster URL ("Show.S01E02.1080p.mkv"), or "" when there is none. */
+function releaseFilename(url: string): string {
+  const name = fileIndexFilename(url);
+  return /\.[a-z0-9]{2,4}$/i.test(name) && name.length >= 8 ? name : "";
+}
+
 export function extractPageEntries(html: string, pageUrl: string, source: string, now = Date.now()): FileIndexEntry[] {
   const out: FileIndexEntry[] = [];
   const seen = new Set<string>();
@@ -174,7 +209,9 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     const href = absoluteUrl(match[1] ?? "", pageUrl);
     if (!href || !hosterIdForUrl(href)) continue;
     const anchor = cleanAnchorText(match[2] ?? "");
-    push(href, GENERIC_ANCHOR.test(anchor) ? "" : anchor);
+    // "Download" inside a thread: the thread title names the release. A bare host name on a
+    // listing page ("RAPiDGATOR"): the release filename in the URL is the better title.
+    push(href, GENERIC_ANCHOR.test(anchor) ? "" : isHosterAnchor(anchor) ? releaseFilename(href) : anchor);
   }
 
   // Links that only appear in scripts, JSON blobs or plain text.
@@ -184,7 +221,21 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
   return out;
 }
 
+export class RobotsDisallowedError extends Error {
+  constructor(url: string) {
+    super(`robots.txt disallows ${new URL(url).origin}${new URL(url).pathname}`);
+    this.name = "RobotsDisallowedError";
+  }
+}
+
+/** Fetch a page for the indexer, honouring robots.txt; file hosts are never fetched. */
+async function politeHtml(url: string, ctx: IndexContext): Promise<string> {
+  if (!(await indexerMayFetch(url, ctx.http, ctx.signal))) throw new RobotsDisallowedError(url);
+  return fetchHtml(url, ctx, { headers: cookieFor(url, ctx) });
+}
+
 async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): Promise<FileIndexEntry[]> {
+  if (!(await indexerMayFetch(feed.url, ctx.http, ctx.signal))) throw new RobotsDisallowedError(feed.url);
   const response = await ctx.http.text(feed.url, {
     timeoutMs: 15_000,
     retries: 1,
@@ -213,7 +264,7 @@ async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): P
     if (!found && item.link && articleFetches < MAX_ARTICLE_FETCHES && /^https?:\/\//i.test(item.link)) {
       articleFetches += 1;
       try {
-        const html = await fetchHtml(item.link, ctx, { headers: cookieFor(item.link, ctx) });
+        const html = await politeHtml(item.link, ctx);
         entries.push(...extractPageEntries(html, item.link, feed.name, addedAt));
       } catch (error) {
         ctx.logger.debug({ err: String(error), url: item.link }, "index article failed");
@@ -262,7 +313,7 @@ async function crawlPage(
     visited.add(url);
     let html: string;
     try {
-      html = await fetchHtml(url, ctx, { headers: cookieFor(url, ctx) });
+      html = await politeHtml(url, ctx);
     } catch (error) {
       ctx.logger.debug({ err: String(error), url }, "index page failed");
       break;
@@ -276,7 +327,7 @@ async function crawlPage(
         budget.visited.add(thread);
         budget.threads -= 1;
         try {
-          const threadHtml = await fetchHtml(thread, ctx, { headers: cookieFor(thread, ctx) });
+          const threadHtml = await politeHtml(thread, ctx);
           entries.push(...extractPageEntries(threadHtml, thread, page.name, now));
         } catch (error) {
           ctx.logger.debug({ err: String(error), url: thread }, "index thread failed");
@@ -380,7 +431,7 @@ export async function refreshFileIndex(
           if (pageBudget <= 0) continue;
           pageBudget -= 1;
           try {
-            const html = await fetchHtml(hit.url, ctx, { headers: cookieFor(hit.url, ctx) });
+            const html = await politeHtml(hit.url, ctx);
             const entries = extractPageEntries(html, hit.url, `Dork: ${dork}`, now);
             found.push(...entries);
             hitsFound += entries.length;

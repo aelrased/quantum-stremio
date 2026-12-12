@@ -20,7 +20,25 @@ export type HosterId =
   | "doodstream"
   | "mixdrop"
   | "voe"
+  | "rapidgator"
+  | "nitroflare"
+  | "ddownload"
+  | "1fichier"
+  | "katfile"
+  | "turbobit"
+  | "mediafire"
   | "generic";
+
+/** Premium hosts that only resolve through a debrid account (no scraping, no free downloads). */
+export const DEBRID_ONLY_HOSTERS: ReadonlySet<HosterId> = new Set([
+  "rapidgator",
+  "nitroflare",
+  "ddownload",
+  "1fichier",
+  "katfile",
+  "turbobit",
+  "mediafire",
+]);
 
 export interface HosterResolveContext {
   http: HttpClient;
@@ -49,6 +67,13 @@ export const HOSTER_LABELS: Record<HosterId, string> = {
   doodstream: "DoodStream",
   mixdrop: "MixDrop",
   voe: "VOE",
+  rapidgator: "Rapidgator",
+  nitroflare: "Nitroflare",
+  ddownload: "DDownload",
+  "1fichier": "1fichier",
+  katfile: "Katfile",
+  turbobit: "Turbobit",
+  mediafire: "MediaFire",
   generic: "Hoster",
 };
 
@@ -64,6 +89,17 @@ const HOSTER_DOMAINS: Array<{ id: HosterId; match: RegExp }> = [
   { id: "doodstream", match: /(^|\.)(?:dood|doodstream|ds2play|dood\.)\.?[a-z]+$/i },
   { id: "mixdrop", match: /(^|\.)(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)$/i },
   { id: "voe", match: /(^|\.)voe\.(?:sx|re|bz|st)$/i },
+  { id: "rapidgator", match: /(^|\.)(?:rapidgator\.net|rg\.to)$/i },
+  { id: "nitroflare", match: /(^|\.)(?:nitroflare\.com|nitro\.download)$/i },
+  { id: "ddownload", match: /(^|\.)(?:ddownload\.com|ddl\.to)$/i },
+  {
+    id: "1fichier",
+    match:
+      /(^|\.)(?:1fichier\.com|alterupload\.com|cjoint\.net|desfichiers\.com|dl4free\.com|megadl\.fr|mesfichiers\.org|piecejointe\.net|pjointe\.com|tenvoi\.com)$/i,
+  },
+  { id: "katfile", match: /(^|\.)katfile\.(?:com|cloud)$/i },
+  { id: "turbobit", match: /(^|\.)turbobit\.(?:net|cc)$/i },
+  { id: "mediafire", match: /(^|\.)mediafire\.com$/i },
 ];
 
 export function hosterIdForUrl(url: string): HosterId | undefined {
@@ -266,6 +302,14 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
+        case "rapidgator":
+        case "nitroflare":
+        case "ddownload":
+        case "1fichier":
+        case "katfile":
+        case "turbobit":
+        case "mediafire":
+          return await viaDebrid(pageUrl, ctx);
         default:
           return undefined;
       }
@@ -277,7 +321,7 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
 }
 
 const LINK_RE =
-  /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st))(?:\/[^"'\s<>\\]*)?/gi;
+  /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st)|rapidgator\.net|rg\.to|nitroflare\.com|nitro\.download|ddownload\.com|ddl\.to|1fichier\.com|katfile\.(?:com|cloud)|turbobit\.(?:net|cc)|mediafire\.com)(?:\/[^"'\s<>\\]*)?/gi;
 
 export interface HosterLink {
   url: string;

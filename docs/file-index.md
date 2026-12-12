@@ -59,6 +59,9 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | --- | --- | --- |
 | `scnlog` | RSS | `https://scnlog.me/feed/` |
 | `rlsbb` | RSS | `https://rlsbb.in/feed/` |
+| `rlsbb-movies` / `rlsbb-tv` | RSS | RlsBB movie / TV category feeds (Rapidgator, Nitroflare) |
+| `rlsbb-movies-archive` / `rlsbb-tv-archive` | page, 10 pages, no follow | RlsBB category listing pages (`/page/{page}/`) |
+| `scnlog-movies` / `scnlog-tv` | RSS, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
 | `akiba` | RSS | Akiba-Online forums feed (adult) |
 | `akiba-posts` | page, 5 pages, follow | Akiba-Online latest posts (adult) |
 | `akiba-jav` | RSS | Akiba JAV downloads subforum (adult) |
@@ -67,7 +70,16 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `akiba-idol-dvd` | RSS | Akiba idol DVD/BluRay downloads (adult) |
 | `akiba-idol-clips` | RSS | Akiba idol video clips (adult) |
 
-These sites change addresses often; check them before relying on a preset.
+These sites change addresses often; check them before relying on a preset. For a one-off deep
+backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm run index:files --
+--presets` (max 50).
+
+Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr, VOE,
+StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
+DDownload, 1fichier, Katfile, Turbobit and MediaFire. Debrid-only hosts are never scraped; they open
+through the visitor's own debrid account (or on the host's page without one). Links whose only
+title would be an opaque file id are skipped, and when a listing labels a link with just the host
+name ("RAPiDGATOR"), the release filename in the URL becomes the title.
 
 ## Dorks
 
@@ -80,7 +92,7 @@ hoster links, at most 40 page fetches per refresh.
 | `google` | `GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX` | Official Custom Search JSON API, up to 3 result pages per dork. Reliable; free tier 100 queries/day. |
 | `searx` | `SEARX_URL`, optional `SEARX_ENGINES` | Any SearxNG instance with JSON output. `SEARX_ENGINES=searchrockit,luxxle` restricts it to engines that return dork results. See [self-hosting.md](self-hosting.md#searxng-backend). |
 | `brave_api` | `BRAVE_SEARCH_KEY` | Brave's official Search API. |
-| `brave` | nothing | Keyless Brave Search HTML. Best-effort and frequently rate-limited (HTTP 429) from servers. |
+| `brave` | nothing | **Disabled:** search.brave.com disallows `/search` in `robots.txt`, so this backend refuses to run and reports why. Use `brave_api`. |
 
 `FILE_INDEX_SEARCH` picks a backend. When unset, the order is `google` → `brave_api` → `searx` →
 `brave`, depending on which credentials exist.
@@ -100,7 +112,9 @@ hoster links, at most 40 page fetches per refresh.
 | Listing pages | 1–50 (templated) or up to 20 (`rel=next`). |
 | Threads followed | 20 per listing page, `FILE_INDEX_THREAD_BUDGET` per refresh (180 default, 2000 max). |
 | Dork result pages fetched | 40 per refresh. |
-| Pause between dorks | 1.2 s, or 12 s for keyless `brave`. |
+| robots.txt | Checked before every feed, listing, thread and result-page fetch (RFC 9309: our `quantumstremio` group, else `*`; longest rule wins; `*`/`$` wildcards). Missing robots.txt allows; an unreachable one (network error, 5xx) skips that fetch. Cached 6 h per origin. |
+| File hosts | Never fetched by the indexer, whatever robots.txt says. |
+| Pause between dorks | 1.2 s. |
 | Rate limiting | An HTTP 429 from the dork backend stops the remaining dorks for that run. |
 | Refresh interval | `FILE_INDEX_REFRESH_HOURS`, default 6 h (0–168, `0` disables the timer). |
 

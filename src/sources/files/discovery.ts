@@ -3,6 +3,7 @@ import type { Config, Logger } from "../../core/types.js";
 import { decodeHtmlEntities } from "../../core/util.js";
 import { hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
+import { indexerMayFetch } from "./robots.js";
 
 /**
  * Dork-based discovery for file-hoster links.
@@ -152,7 +153,14 @@ async function searchBraveApi(query: string, ctx: DorkContext, limit: number): P
 
 async function searchBrave(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
   const params = new URLSearchParams({ q: query, source: "web" });
-  const html = await fetchHtml(`https://search.brave.com/search?${params.toString()}`, ctx, {
+  const url = `https://search.brave.com/search?${params.toString()}`;
+  // search.brave.com disallows /search for crawlers; only the official API may be used.
+  if (!(await indexerMayFetch(url, ctx.http, ctx.signal))) {
+    throw new Error(
+      "search.brave.com disallows /search in robots.txt; set BRAVE_SEARCH_KEY to use the Brave Search API",
+    );
+  }
+  const html = await fetchHtml(url, ctx, {
     headers: { "accept-language": "en-US,en;q=0.9" },
   });
   return extractHosterUrls(html)

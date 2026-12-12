@@ -45,7 +45,14 @@ const HOSTER_PRIORITY: Record<string, number> = {
   gofile: 3,
   bunkr: 4,
   turbo: 5,
-  porndd: 6,
+  rapidgator: 6,
+  nitroflare: 7,
+  ddownload: 8,
+  "1fichier": 9,
+  katfile: 10,
+  turbobit: 11,
+  mediafire: 12,
+  porndd: 13,
 };
 
 export async function searchFiles(

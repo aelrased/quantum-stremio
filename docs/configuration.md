@@ -204,7 +204,7 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `files.index.refreshHours` | number 0–168 | `6` | `0` disables the periodic timer. |
 | `files.index.pages[]` | `{ name?, url, pages?, follow? }` | — | Up to 20 listing pages. `pages` 1–50; `{page}` in the URL is replaced with the page number. `follow` (default `true`) follows same-site forum threads once. |
 | `files.index.dorks` | string[] | — | Up to 40 search queries (≤ 200 chars). `["auto"]` uses the built-in starter list. |
-| `files.index.search` | `google` \| `searx` \| `brave_api` \| `brave` | auto | Dork backend. Auto order: `google` (if `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX`), `brave_api` (if `BRAVE_SEARCH_KEY`), `searx` (if `SEARX_URL`), else keyless `brave`. |
+| `files.index.search` | `google` \| `searx` \| `brave_api` \| `brave` | auto | Dork backend. Auto order: `google` (if `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX`), `brave_api` (if `BRAVE_SEARCH_KEY`), `searx` (if `SEARX_URL`), else `brave`, which is disabled (robots.txt) and reports an error instead of scraping. |
 | `files.index.maxResultsPerDork` | integer 1–50 | `10` | Results read per dork. |
 
 ## Filters

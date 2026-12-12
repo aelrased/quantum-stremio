@@ -125,10 +125,11 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `FILE_INDEX_REFRESH_HOURS` | `6` | Background refresh interval, 0–168. `0` disables the periodic timer. |
 | `FILE_INDEX_PAGES` | — | JSON array of `{ "name", "url", "pages"?, "follow"? }` listing pages. `{page}` placeholder supported. |
 | `FILE_INDEX_DORKS` | — | Search queries as a JSON array, one per line, or `auto` for the starter list. |
-| `FILE_INDEX_SEARCH` | auto | Dork backend: `google`, `searx`, `brave_api` or `brave`. |
+| `FILE_INDEX_SEARCH` | auto | Dork backend: `google`, `searx` or `brave_api` (`brave`, keyless scraping, is disabled because search.brave.com's robots.txt disallows it). |
 | `FILE_INDEX_DORK_RESULTS` | `10` | Results read per dork (1–50). |
 | `FILE_INDEX_THREAD_BUDGET` | `180` | Forum threads followed per refresh (max `2000`). |
-| `FILE_INDEX_PRESETS` | — | Built-in sources, comma-separated: `scnlog`, `rlsbb`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. |
+| `FILE_INDEX_PRESETS` | — | Built-in sources, comma-separated: `scnlog`, `rlsbb`, `rlsbb-movies`, `rlsbb-tv`, `rlsbb-movies-archive`, `rlsbb-tv-archive`, `scnlog-movies`, `scnlog-tv`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. See [file-index.md](file-index.md#presets). |
+| `FILE_INDEX_PAGE_DEPTH` | — | One-off backfill: raise the page count of paged presets (max `50`). |
 | `FILE_INDEX_TOKEN` | — | Enables `POST /api/files/refresh` when the `x-index-token` header matches. |
 | `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | — | Google Custom Search credentials (`google` backend). |
 | `SEARX_URL` | — | SearxNG base URL with JSON output enabled (`searx` backend). |
@@ -215,10 +216,9 @@ Operational summary:
 
 ### SearxNG backend
 
-Dorks need a search backend. The keyless `brave` backend is frequently rate-limited (HTTP 429) from
-servers; Google Custom Search is reliable (free tier: 100 queries/day). A self-hosted SearxNG
-instance is a good middle ground. [`deploy/searxng/settings.yml`](../deploy/searxng/settings.yml)
-is the config used in production: JSON output enabled, limiter off, not a public instance.
+Dorks need a search backend: Google Custom Search, your own SearxNG, or the Brave Search API
+(`BRAVE_SEARCH_KEY`). Keyless Brave scraping is disabled because search.brave.com's robots.txt
+disallows it.
 
 ```bash
 install -d -m 755 /opt/quantum/searxng

@@ -19,12 +19,15 @@ import type { FileIndexEntry } from "./index-store.js";
 export type ContentMode = "safe" | "adult";
 
 /** Source labels that only ever carry adult material (presets, forums, adult tubes). */
-const ADULT_SOURCE = /\b(akiba|smg forum|social ?media ?girls|porn\w*|jav|xxx|nsfw|onlyfans|adult|hentai|erotic\w*)\b/i;
+const ADULT_SOURCE =
+  /\b(akiba|smg forum|social ?media ?girls|porn\w*|jav|xxx|nsfw|onlyfans|adult|hentai|erotic\w*|vipergirls|planetsuzy|forumophilia)\b/i;
 
 const ADULT_TITLE: RegExp[] = [
   /\bxxx\b/i,
   /\[?\b18\+/,
   /\b(akiba|split scenes?|siterips?|flavou?r of the month|pet of the (month|year))\b/i,
+  // Adult forums and boards that titles often credit.
+  /\b(vipergirls|viper ?girls|planetsuzy|forumophilia|kitty-?kats|pornbb|intporn|freeones|sexyforums|phun\.org|adultdvdtalk)\b/i,
   /porn/i,
   /\bnsfw\b/i,
   /\b(onlyfans|fansly|manyvids|clips4sale|chaturbate|stripchat|camsoda|myfreecams|pornhub|xvideos|xhamster)\b/i,
@@ -48,6 +51,8 @@ const MAINSTREAM: RegExp[] = [
   /[._ ]S\d{1,2}[._ ](?:complete|480p|720p|1080p|2160p)/i,
   // Fansub style: [Group] Title - 01 (1080p)
   /^\[[^\]]{2,40}\][ ._]?.+[ ._]-[ ._]\d{1,4}\b/,
+  // Space-separated release titles: Get Away 2024 1080p Blu-ray Remux
+  /^[^()[\]]{1,80}? (19[2-9]\d|20[0-4]\d) (?:[\w.+-]+ ){0,3}?(?:480|720|1080|2160)p\b/i,
   // Title (2019) [1080p] / Title (2019) 1080p
   /^[^()[\]]{2,80} \((19[2-9]\d|20[0-4]\d)\) \[?(?:480|720|1080|2160)p/,
 ];
@@ -71,8 +76,9 @@ function safeDecode(value: string): string {
 
 /** An index entry may appear in safe mode. */
 export function isSafeIndexEntry(entry: Pick<FileIndexEntry, "title" | "source" | "url">): boolean {
-  const text = `${entry.title} ${safeDecode(entry.url.split("/").pop() ?? "")}`;
-  return !isAdultText(text, entry.source) && looksMainstream(entry.title);
+  const filename = safeDecode(entry.url.split("/").pop() ?? "").replace(/\.html?$/i, "");
+  const text = `${entry.title} ${filename}`;
+  return !isAdultText(text, entry.source) && (looksMainstream(entry.title) || looksMainstream(filename));
 }
 
 /** A live search candidate may appear in safe mode. Live sources are already non-adult in safe mode. */

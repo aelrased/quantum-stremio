@@ -4,6 +4,7 @@ import { VERSION } from "../version.js";
 import { assetUrl } from "./assets.js";
 import { icon, type IconName } from "./ui/icons.js";
 import { esc, jsonForScript, relativeTime, shell, stremioLink } from "./ui/layout.js";
+import { hosterLabel } from "../sources/hosters/index.js";
 
 export { relativeTime };
 
@@ -149,7 +150,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     ${feature("server", "Torrents and Usenet", "NZBs resolve through TorBox or Offcloud, so Usenet releases sit next to torrents in the same stream list.")}
     ${feature("sparkles", "Anime, properly", "AniList metadata, episode lists and seasonal catalogs, paired with Nyaa releases as new episodes air.")}
     ${feature("zap", "Cached first", "Cache checks are batched across Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud. Uncached releases only start when you press play.")}
-    ${feature("folder", "File hosts, opt-in", "FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links from a searchable index and your own feeds — hidden unless you enable them.")}
+    ${feature("folder", "File hosts, opt-in", "Rapidgator, Nitroflare, FileJoker, K2S, DDownload, 1fichier, GoFile and more, from a public, searchable index. Premium hosts open through your own debrid account.")}
     ${feature("lock", "Private by design", "No accounts. Your configuration lives in your addon link, play tokens are AES-256-GCM sealed, and the server keeps no watch history.")}
   </div>
 </section>
@@ -392,7 +393,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
             ${field(
               "indexSearch",
               "Dork backend",
-              `<select id="indexSearch"><option value="">Auto</option><option value="google">Google Custom Search</option><option value="searx">SearxNG</option><option value="brave_api">Brave Search API</option><option value="brave">Brave (keyless)</option></select>`,
+              `<select id="indexSearch"><option value="">Auto</option><option value="google">Google Custom Search</option><option value="searx">SearxNG</option><option value="brave_api">Brave Search API</option></select>`,
             )}
             ${field("indexDorkResults", "Results per dork", input("indexDorkResults", 'type="number" inputmode="numeric" min="1" max="50" placeholder="10"'))}
           </div>
@@ -491,16 +492,8 @@ export interface FileResultView {
   quality?: string;
 }
 
-const FILE_HOSTS: Array<{ id: string; label: string; adultOnly?: boolean }> = [
-  { id: "", label: "All hosts" },
-  { id: "filejoker", label: "FileJoker" },
-  { id: "keep2share", label: "K2S" },
-  { id: "tezfiles", label: "TezFiles" },
-  { id: "gofile", label: "GoFile" },
-  { id: "bunkr", label: "Bunkr" },
-  { id: "turbo", label: "Turbo.cr" },
-  { id: "porndd", label: "PornDD", adultOnly: true },
-];
+/** Hosts whose links are adult-only; their filter is hidden outside 18+ mode. */
+const ADULT_ONLY_HOSTS = new Set(["porndd"]);
 
 /** File-host search: the web counterpart of the quantum-files catalog. */
 export function filesPage(
@@ -542,34 +535,78 @@ export function filesPage(
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
   };
-  const chips = FILE_HOSTS.filter((h) => adult || !h.adultOnly)
-    .map(
-      (h) =>
-        `<a class="chip" href="${esc(href({ h: h.id, sort }))}"${hoster === h.id ? ' aria-current="true"' : ""}>${esc(h.label)}${
-          opts.overview
-            ? `<span class="count">${(h.id ? (opts.overview.hosts[h.id] ?? 0) : opts.overview.total).toLocaleString("en")}</span>`
-            : ""
-        }</a>`,
-    )
-    .join("");
+  // Host filters come from what is actually in the (visible) index, busiest first.
+  const hostCounts = opts.overview?.hosts ?? {};
+  const hostIds = Object.keys(hostCounts)
+    .filter((id) => (hostCounts[id] ?? 0) > 0 && (adult || !ADULT_ONLY_HOSTS.has(id)))
+    .sort((a, b) => (hostCounts[b] ?? 0) - (hostCounts[a] ?? 0));
+  if (hoster && !hostIds.includes(hoster)) hostIds.push(hoster);
+  const chip = (id: string, label: string, count?: number) =>
+    `<a class="chip" href="${esc(href({ h: id, sort }))}"${hoster === id ? ' aria-current="true"' : ""}>${esc(label)}${
+      count !== undefined ? `<span class="count">${count.toLocaleString("en")}</span>` : ""
+    }</a>`;
+  const chips = [
+    chip("", "All hosts", opts.overview?.total),
+    ...hostIds.map((id) => chip(id, hosterLabel(id), hostCounts[id] ?? 0)),
+  ].join("");
 
-  const cards = results
-    .map(
-      (r) => `<article class="glass result">
-  <div class="title" title="${esc(r.title)}">${esc(r.title)}</div>
+  // One card per release: the same file posted on several hosts becomes one card with a button
+  // per host (first = primary). Grouped by a case- and punctuation-insensitive release name.
+  const releaseKey = (title: string) =>
+    title
+      .toLowerCase()
+      .replace(/\.(?:mkv|mp4|avi|m4v|ts|wmv|rar|zip|7z)$/i, "")
+      .replace(/[^a-z0-9]+/g, "");
+  const groups: Array<{ title: string; items: FileResultView[] }> = [];
+  const byKey = new Map<string, { title: string; items: FileResultView[] }>();
+  for (const r of results) {
+    const key = releaseKey(r.title) || r.title;
+    let group = byKey.get(key);
+    if (!group) {
+      group = { title: r.title, items: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    if (!group.items.some((item) => item.hoster === r.hoster && item.playUrl === r.playUrl)) group.items.push(r);
+  }
+  /** "Show.Name.S01E02.1080p.WEB.H.264-GRP.mkv" → "Show Name S01E02 1080p WEB H.264-GRP". */
+  const displayTitle = (title: string) => {
+    const bare = title.replace(/\.(?:mkv|mp4|avi|m4v|ts|wmv)$/i, "");
+    if (/\s/.test(bare) || (bare.match(/\./g) ?? []).length < 3) return bare;
+    // Keep the dot in audio channels (DDP5.1, AAC2.0) and codecs (H.264); space out the rest.
+    return bare
+      .replace(/\.(?!(?<=[^\d.]\d\.)\d(?!\d))(?!(?<=\b[hHxX]\.)26[45])/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  const cards = groups
+    .map((g) => {
+      const first = g.items[0] as FileResultView;
+      const quality = g.items.find((i) => i.quality)?.quality;
+      const size = g.items.find((i) => i.size)?.size;
+      const sources = [...new Set(g.items.map((i) => i.source).filter(Boolean))].slice(0, 2);
+      const hostButtons = g.items
+        .filter((i) => i.playUrl)
+        .map(
+          (i, n) =>
+            `<a class="btn small${n === 0 ? "" : " secondary"}" href="${esc(i.playUrl as string)}" data-open rel="noreferrer" aria-label="Open on ${esc(i.hosterLabel)}">${n === 0 ? icon("play") : ""}${esc(i.hosterLabel)}</a>`,
+        )
+        .join("");
+      return `<article class="glass result">
+  <div class="title" title="${esc(g.title)}">${esc(displayTitle(g.title))}</div>
   <div class="meta">
-    <span class="tag strong">${esc(r.hosterLabel)}</span>
-    ${r.quality ? `<span class="tag">${esc(r.quality)}</span>` : ""}
-    ${r.size ? `<span class="tag">${esc(r.size)}</span>` : ""}
-    ${r.source ? `<span class="tag">${esc(r.source)}</span>` : ""}
+    ${quality ? `<span class="tag strong">${esc(quality)}</span>` : ""}
+    ${size ? `<span class="tag">${esc(size)}</span>` : ""}
+    ${sources.map((src) => `<span class="tag">${esc(src)}</span>`).join("")}
+    ${g.items.length > 1 ? `<span class="tag">${g.items.length} hosts</span>` : ""}
   </div>
+  <div class="hosts">${hostButtons}</div>
   <div class="actions">
-    ${r.playUrl ? `<a class="btn small" href="${esc(r.playUrl)}" data-open rel="noreferrer">${icon("play")}Open</a>` : ""}
-    ${r.playUrl ? `<button class="icon-btn" type="button" data-copy="${esc(r.playUrl)}" aria-label="Copy link to ${esc(r.title.slice(0, 80))}">${icon("copy")}</button>` : ""}
-    ${r.pageUrl ? `<a class="icon-btn" href="${esc(r.pageUrl)}" target="_blank" rel="noreferrer nofollow" aria-label="Open source page">${icon("external")}</a>` : ""}
+    ${first.playUrl ? `<button class="btn small ghost" type="button" data-copy="${esc(first.playUrl)}" aria-label="Copy link to ${esc(g.title.slice(0, 80))}">${icon("copy")}Copy link</button>` : ""}
+    ${first.pageUrl ? `<a class="btn small ghost" href="${esc(first.pageUrl)}" target="_blank" rel="noreferrer nofollow">${icon("external")}Host page</a>` : ""}
   </div>
-</article>`,
-    )
+</article>`;
+    })
     .join("");
 
   const indexed =
@@ -577,7 +614,7 @@ export function filesPage(
       ? `${opts.index.total.toLocaleString("en")} links indexed${opts.index.updatedAt ? ` · updated ${relativeTime(opts.index.updatedAt)}` : ""}`
       : "The index is empty — it fills as the background crawler runs.";
   const status = query
-    ? `${results.length ? `${results.length} result${results.length === 1 ? "" : "s"}` : "No results"} for “${esc(query)}” · ${esc(opts.note ?? indexed)}`
+    ? `${groups.length ? `${groups.length} release${groups.length === 1 ? "" : "s"}` : "No results"} for “${esc(query)}” · ${esc(opts.note ?? indexed)}`
     : opts.browse
       ? `Newest in the index · page ${opts.browse.page} · ${esc(indexed)}`
       : esc(opts.note ?? indexed);
@@ -606,7 +643,7 @@ export function filesPage(
   <p class="hint">Open to everyone, no account needed. Links come from public forums, RSS feeds and search engines; FileJoker itself is never crawled. Quantum stores links only, never files. Machine-readable: <a href="${esc(baseUrl)}/api/files">/api/files</a> · <a href="${esc(baseUrl)}/api/files/status">/api/files/status</a>.</p>
 </section>`
     : "";
-  const unlock = `<div class="notice" id="unlock">${icon("lock")}<p><span data-unlock-text>Anyone can search and open keyless hosts. To unlock FileJoker, K2S and TezFiles through <em>your own</em> debrid account, add your key in <a href="${esc(baseUrl)}/configure#debrid">Configure</a> and switch on “Remember my settings on this device”.</span></p></div>`;
+  const unlock = `<div class="notice" id="unlock">${icon("lock")}<p><span data-unlock-text>Anyone can search, and keyless hosts open directly. To unlock premium hosts (Rapidgator, Nitroflare, FileJoker…) through <em>your own</em> debrid account, add your key in <a href="${esc(baseUrl)}/configure#debrid">Configure</a> and switch on “Remember my settings on this device”.</span></p></div>`;
 
   const hiddenNote =
     !adult && opts.hidden
@@ -640,11 +677,11 @@ export function filesPage(
     noindex: true,
     scripts: ["files.js"],
     body: `
-<section class="search-hero">
+<div class="page-head"><div>
   <span class="eyebrow">File search</span>
   <h1>Find it on a file host</h1>
-  <p>A public index of FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links collected from public feeds, forums and search engines. Browse the newest links or search; open them through your own debrid account.</p>
-</section>
+  <p>A public index of file-host links — Rapidgator, Nitroflare, FileJoker, K2S, DDownload, 1fichier and more — collected from public release blogs, feeds, forums and search engines. Browse the newest or search, then open through your own debrid account.</p>
+</div></div>
 <form class="glass searchbar" method="get" action="${esc(baseUrl)}/files" role="search">
   <label class="sr-only" for="q">Search file links</label>
   <input id="q" name="q" type="search" value="${esc(query)}" placeholder="Title, release name or filename" enterkeyhint="search" data-search${query ? "" : " autofocus"}/>
@@ -697,7 +734,7 @@ export function privacyPage(baseUrl: string): string {
     baseUrl,
     body: `<div class="page-head"><div><span class="eyebrow">Privacy &amp; age policy</span><h1>We keep (almost) nothing</h1>
 <p>No accounts, no analytics, no tracking pixels, no third-party scripts or fonts. This page lists everything that is stored, and where.</p></div></div>
-<div class="grid">
+<div class="grid-3">
   ${row("Your settings", "Live in your personal install link. The server decodes it for each request and keeps no copy. Treat the link like a password: it contains your keys.")}
   ${row("This browser, if you choose", "“Remember my settings on this device” saves the same link in your browser's local storage so you can edit it later. “Forget saved settings” or “Reset to defaults” removes it. It is never sent anywhere else.")}
   ${row("One cookie, if you choose", "<code>qntm_mode=adult</code> is set only after you confirm you are 18 or older on the file-search 18+ page, so the choice survives a reload. “Back to safe search” deletes it. There are no other cookies.")}

@@ -85,12 +85,20 @@ export function isIndexableFileUrl(raw: string, hoster?: HosterId): boolean {
   if (!kind) return false;
   if (STATIC_HOSTER_PATH.test(url.pathname)) return false;
   const segments = url.pathname.split("/").filter(Boolean);
+  // 1fichier puts the file id in the query: https://1fichier.com/?abcdefghij
+  if (kind === "1fichier") return /^\?[a-z0-9]{8,30}(?:&|$)/i.test(url.search);
   if (!segments.length) return false;
   if (kind === "filejoker") return /^[a-z0-9]{6,24}$/i.test(segments[0] ?? "");
   if (kind === "keep2share" || kind === "tezfiles") {
     return segments[0] === "file" && segments.length >= 2;
   }
   if (kind === "gofile") return segments[0] === "d" && segments.length >= 2;
+  if (kind === "rapidgator") return segments[0] === "file" && segments.length >= 2;
+  if (kind === "nitroflare") return segments[0] === "view" && segments.length >= 2;
+  if (kind === "mediafire") return segments[0] === "file" && segments.length >= 2;
+  if (kind === "ddownload" || kind === "katfile") return /^[a-z0-9]{12}$/i.test(segments[0] ?? "");
+  if (kind === "turbobit")
+    return /^[a-z0-9]{6,}(?:\.html)?$/i.test(segments.at(-1) ?? "") && segments[0] !== "download";
   return true;
 }
 
@@ -98,7 +106,10 @@ export function isIndexableFileUrl(raw: string, hoster?: HosterId): boolean {
 export function fileIndexFilename(url: string): string {
   try {
     const name = decodeSegment(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
-    return name.replace(/[_+]+/g, " ").trim();
+    return name
+      .replace(/\.html?$/i, "")
+      .replace(/[_+]+/g, " ")
+      .trim();
   } catch {
     return "";
   }

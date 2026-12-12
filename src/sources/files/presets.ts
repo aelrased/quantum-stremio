@@ -10,6 +10,7 @@ export interface IndexPreset {
   name: string;
   kind: "rss" | "page";
   url: string;
+  /** Listing pages to crawl, or for WordPress feeds the number of `?paged=N` feed pages. */
   pages?: number;
   follow?: boolean;
   adult?: boolean;
@@ -18,6 +19,29 @@ export interface IndexPreset {
 export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog", name: "SCNLOG", kind: "rss", url: "https://scnlog.me/feed/" },
   { id: "rlsbb", name: "RlsBB", kind: "rss", url: "https://rlsbb.in/feed/" },
+  // Mainstream film and TV release blogs. Posts carry Rapidgator, Nitroflare, DDownload and
+  // 1fichier links (playable .mkv/.mp4) that debrid services unlock. Their robots.txt allows "*";
+  // the indexer checks it on every fetch anyway.
+  { id: "rlsbb-movies", name: "RlsBB Movies", kind: "rss", url: "https://rlsbb.in/category/movies/feed/" },
+  { id: "rlsbb-tv", name: "RlsBB TV", kind: "rss", url: "https://rlsbb.in/category/tv-shows/feed/" },
+  {
+    id: "rlsbb-movies-archive",
+    name: "RlsBB Movies",
+    kind: "page",
+    url: "https://rlsbb.in/category/movies/page/{page}/",
+    pages: 10,
+    follow: false,
+  },
+  {
+    id: "rlsbb-tv-archive",
+    name: "RlsBB TV",
+    kind: "page",
+    url: "https://rlsbb.in/category/tv-shows/page/{page}/",
+    pages: 10,
+    follow: false,
+  },
+  { id: "scnlog-movies", name: "SCNLOG Movies", kind: "rss", url: "https://scnlog.me/movies/feed/" },
+  { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/" },
   {
     id: "akiba",
     name: "Akiba-Online",
@@ -113,13 +137,23 @@ export function presetFeeds(presets: IndexPreset[]): RssFeedConfig[] {
     }));
 }
 
+/**
+ * Listing pages to crawl for a paged preset. `FILE_INDEX_PAGE_DEPTH` raises it for a one-off
+ * backfill, e.g. `FILE_INDEX_PAGE_DEPTH=40 npm run index:files -- --presets` (max 50).
+ */
+function pageDepth(preset: IndexPreset): number | undefined {
+  if (!preset.pages) return undefined;
+  const override = Math.round(Number(process.env.FILE_INDEX_PAGE_DEPTH ?? ""));
+  return Number.isFinite(override) && override > preset.pages ? Math.min(50, override) : preset.pages;
+}
+
 export function presetPages(presets: IndexPreset[]): FileIndexPage[] {
   return presets
     .filter((preset) => preset.kind === "page")
     .map((preset) => ({
       name: preset.name,
       url: preset.url,
-      ...(preset.pages ? { pages: preset.pages } : {}),
+      ...(pageDepth(preset) ? { pages: pageDepth(preset) } : {}),
       ...(preset.follow !== undefined ? { follow: preset.follow } : {}),
     }));
 }

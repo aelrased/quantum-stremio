@@ -726,3 +726,94 @@ test("privacy page and adult age confirmation are served", async () => {
     await app.close();
   }
 });
+
+test("robots.txt rules are parsed per RFC 9309 and enforced by the indexer", async () => {
+  const { parseRobots, rulesAllow, indexerMayFetch, clearRobotsCache } = await import("../src/sources/files/robots.js");
+  const rlsbbStyle = parseRobots("User-agent: *\nAllow: /\n\nUser-agent: ClaudeBot\nUser-agent: CCBot\nDisallow: /\n");
+  assert.ok(rulesAllow(rlsbbStyle, new URL("https://rlsbb.example/feed/")), "bot-specific blocks do not apply to us");
+
+  const strict = parseRobots(
+    "User-agent: *\nDisallow: /search\nAllow: /search?conversation=\nDisallow: /*.php$\nDisallow:\n",
+  );
+  assert.equal(rulesAllow(strict, new URL("https://x.example/search?q=a")), false);
+  assert.equal(rulesAllow(strict, new URL("https://x.example/search?conversation=1")), true, "longest rule wins");
+  assert.equal(rulesAllow(strict, new URL("https://x.example/index.php")), false, "$ anchors");
+  assert.equal(rulesAllow(strict, new URL("https://x.example/index.php?x=1")), true);
+  assert.equal(rulesAllow(strict, new URL("https://x.example/feed/")), true);
+
+  const ours = parseRobots("User-agent: *\nAllow: /\n\nUser-agent: QuantumStremio\nDisallow: /private\n");
+  assert.equal(rulesAllow(ours, new URL("https://x.example/private/a")), false, "our own group takes precedence");
+
+  const http: HttpClient = {
+    json: async <T>() => ({}) as T,
+    text: async (url: string) => {
+      if (url === "https://blocked.example/robots.txt") {
+        return { status: 200, headers: new Headers(), body: "User-agent: *\nDisallow: /\n", url };
+      }
+      if (url === "https://down.example/robots.txt") return { status: 503, headers: new Headers(), body: "", url };
+      if (url.endsWith("/robots.txt")) return { status: 404, headers: new Headers(), body: "", url };
+      return { status: 200, headers: new Headers(), body: "", url };
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response(""),
+  };
+  clearRobotsCache();
+  assert.equal(await indexerMayFetch("https://blocked.example/feed", http), false);
+  assert.equal(await indexerMayFetch("https://down.example/feed", http), false, "unreachable robots disallows");
+  assert.equal(await indexerMayFetch("https://open.example/feed", http), true, "missing robots allows");
+  assert.equal(await indexerMayFetch("https://filejoker.net/abc123def/x.mp4", http), false, "file hosts never");
+  assert.equal(await indexerMayFetch("https://rapidgator.net/file/abc", http), false);
+
+  const { refreshFileIndex } = await import("../src/sources/files/indexer.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-robots-${process.pid}.json`);
+  try {
+    const report = await refreshFileIndex(
+      normalizeConfig({ files: { feeds: [{ name: "Blocked", url: "https://blocked.example/feed" }] } }),
+      { http, logger },
+      path,
+    );
+    const blocked = report.sources.find((s) => s.name === "Blocked");
+    assert.match(String(blocked?.error), /robots\.txt disallows/);
+  } finally {
+    await rm(path, { force: true });
+    clearRobotsCache();
+  }
+});
+
+test("debrid-supported premium hosts from release blogs are recognised and indexable", () => {
+  const html = `
+    <a href="https://rapidgator.net/file/0123456789abcdef0123456789abcdef/Dune.Part.Two.2024.2160p.mkv.html">RG</a>
+    <a href="https://nitroflare.com/view/ABCDEF1234567/Dune.Part.Two.2024.2160p.mkv">NF</a>
+    https://ddownload.com/abcdef123456/Show.S01E01.1080p.mkv
+    https://1fichier.com/?abcdefghij1234567890
+    <a href="https://www.mediafire.com/file/abc123xyz/Show.S01E02.mkv/file">MF</a>
+    <a href="https://rapidgator.net/article/premium">promo</a>
+  `;
+  const links = extractHosterLinks(html);
+  const hosts = links.map((l) => l.hoster).sort();
+  assert.deepEqual(hosts, ["1fichier", "ddownload", "mediafire", "nitroflare", "rapidgator", "rapidgator"]);
+  assert.equal(isIndexableFileUrl("https://rapidgator.net/file/0123456789abcdef/x.html"), true);
+  assert.equal(isIndexableFileUrl("https://rapidgator.net/article/premium"), false);
+  assert.equal(isIndexableFileUrl("https://1fichier.com/?abcdefghij1234567890"), true);
+  assert.equal(isIndexableFileUrl("https://1fichier.com/"), false);
+  assert.equal(isIndexableFileUrl("https://nitroflare.com/view/ABCDEF1234567/x.mkv"), true);
+  assert.equal(isIndexableFileUrl("https://ddownload.com/abcdef123456/x.mkv"), true);
+  assert.equal(hosterIdForUrl("https://rg.to/file/abc"), "rapidgator");
+
+  // Release-blog listings label links with the host name; the filename is the real title.
+  const entries = extractPageEntries(
+    `<a href="https://rapidgator.net/file/0123456789abcdef/Dune.Part.Two.2024.2160p.WEB.mkv.html">RAPiDGATOR</a>
+     <a href="https://nitroflare.com/view/ABCDEF1234567/Dune.Part.Two.2024.2160p.WEB.mkv">NiTROFLARE</a>
+     <a href="https://rapidgator.net/file/68a079d6c8798ca92a2f1a2ba70d4320">RG</a>`,
+    "https://blog.example/category/movies/page/2/",
+    "Blog",
+  );
+  assert.deepEqual(
+    entries.map((e) => e.title),
+    ["Dune.Part.Two.2024.2160p.WEB.mkv", "Dune.Part.Two.2024.2160p.WEB.mkv"],
+    "host-name anchors use the filename; id-only links are skipped",
+  );
+});

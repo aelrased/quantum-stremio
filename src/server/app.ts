@@ -444,11 +444,19 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     await handleProxy(req, reply, { http, logger, baseUrl: base });
   });
 
-  const entryToView = (base: string, entry: { url: string; title: string; hoster: string }): FileResultView => ({
+  const entryToView = (
+    base: string,
+    entry: { url: string; title: string; hoster: string; source?: string },
+  ): FileResultView => ({
     title: entry.title,
     hoster: entry.hoster,
     hosterLabel: hosterLabel(entry.hoster),
-    source: "Index",
+    // The first contributing source ("RlsBB TV", "SCNLOG Movies"); dork labels read as "Search".
+    source:
+      (entry.source ?? "")
+        .split(",")[0]
+        ?.trim()
+        .replace(/^Dork:.*$/, "Search") || "Index",
     ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
     pageUrl: entry.url,
     playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,

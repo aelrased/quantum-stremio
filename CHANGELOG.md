@@ -9,6 +9,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- More sources: RlsBB and SCNLOG movie/TV presets (feeds plus RlsBB listing archives) and the
+  debrid-only premium hosts Rapidgator, Nitroflare, DDownload, 1fichier, Katfile, Turbobit and
+  MediaFire, which open through the visitor's own debrid account. Safe search now has real film
+  and TV results. `FILE_INDEX_PAGE_DEPTH` raises paged-preset depth for a one-off backfill.
+- The indexer enforces `robots.txt` (RFC 9309) before every feed, listing, thread and result-page
+  fetch, and never fetches file hosts.
+- File search groups one release posted on several hosts into a single card with a button per
+  host, shows readable titles and the contributing source, and builds host filters from what is
+  actually in the index.
+
 - Public, browsable file index: `/files` without a query lists the newest links (paginated), host
   filters show counts, and an "About this index" panel shows totals, sources and refresh time.
   `/api/files` without `q` pages through the newest links; `/api/files/status` adds `hosts` and
@@ -27,11 +37,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Listing pages that label links with the host name ("RAPiDGATOR") produced that name as the title;
+  the release filename is used instead, and links titled only by a file id are skipped.
+
 - The hoster-resolution cache was keyed by provider name, so one user's unlocked link could be
   served to another user of the same provider for 20 minutes. It is now keyed per account.
 
 ### Changed
 
+- The keyless `brave` dork backend is disabled because search.brave.com's `robots.txt` disallows
+  `/search`; use `brave_api`. The configurator no longer offers it.
+- File search pages use the same page header as Configure and Privacy; the privacy grid is 3×2.
 - The reference Traefik deployment turns access logs off for Quantum and SearxNG routers: addon
   URLs carry users' encoded settings and search URLs carry queries.
 - **Users bring their own keys.** Operator credentials from environment variables (debrid,
