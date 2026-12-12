@@ -21,9 +21,10 @@ import { handleStream, type PlayToken } from "../addon/stream.js";
 import { handleSubtitles } from "../addon/subtitles.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
 import { prefetchNextEpisode } from "../pipeline/prefetch.js";
+import { sourceHealth } from "../pipeline/source-stats.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageProxyUrl, imageSourceFromToken } from "../core/images.js";
-import { findPoster, posterQueryFor } from "./posters.js";
+import { findPoster, findTitle, posterQueryFor } from "./posters.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
 import {
   adultConfirmPage,
@@ -276,6 +277,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         feeds: publicConfig.files?.feeds?.length ?? 0,
         hosters: Object.keys(publicConfig.files?.hosters ?? {}),
       },
+      // Response times of the public search sources since the last restart.
+      sources: sourceHealth(),
     });
   });
 
@@ -593,12 +596,20 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   };
 
   /** Poster lookup URL for mainstream results only; adult results never get artwork. */
-  const posterFor = (base: string, title: string, mainstream: boolean): { poster?: string } => {
+  const posterFor = (base: string, title: string, mainstream: boolean): { poster?: string; stremioUrl?: string } => {
     if (!mainstream) return {};
     const q = posterQueryFor(title);
     if (!q) return {};
     const params = new URLSearchParams({ t: q.title, k: q.type, ...(q.year ? { y: String(q.year) } : {}) });
-    return { poster: `${base}/files/poster?${params.toString()}` };
+    const parsed = parseReleaseName(title);
+    const episode = new URLSearchParams(params);
+    if (q.type === "series" && parsed.season !== undefined) episode.set("s", String(parsed.season));
+    if (q.type === "series" && parsed.season !== undefined && parsed.episode !== undefined)
+      episode.set("e", String(parsed.episode));
+    return {
+      poster: `${base}/files/poster?${params.toString()}`,
+      stremioUrl: `${base}/files/stremio?${episode.toString()}`,
+    };
   };
 
   const entryToView = (
@@ -820,6 +831,27 @@ ${items
     const proxied = url ? imageProxyUrl(requestBaseUrl(envConfig, req), url) : undefined;
     if (!proxied) return reply.code(404).send("No poster");
     return reply.redirect(proxied, 302);
+  });
+
+  // "Open in Stremio": the title's page in the Stremio app, where Quantum lists its streams. Falls
+  // back to a Stremio Web search when the release cannot be matched to a title.
+  app.get("/files/stremio", async (req, reply) => {
+    const query = req.query as { t?: string; y?: string; k?: string; s?: string; e?: string };
+    const title = String(query.t ?? "")
+      .trim()
+      .slice(0, 120);
+    const type = query.k === "series" ? "series" : "movie";
+    const year = Number(query.y);
+    const season = Number(query.s);
+    const episode = Number(query.e);
+    reply.header("cache-control", "no-store").header("x-robots-tag", "noindex");
+    if (title.length < 2) return reply.redirect("https://web.stremio.com/", 302);
+    const match = await findTitle(http, { title, type, ...(Number.isInteger(year) && year > 1900 ? { year } : {}) });
+    const id = match.id && /^tt\d+$/.test(match.id) ? match.id : undefined;
+    if (!id) return reply.redirect(`https://web.stremio.com/#/search?search=${encodeURIComponent(title)}`, 302);
+    const video =
+      type === "series" && Number.isInteger(season) && Number.isInteger(episode) ? `/${id}:${season}:${episode}` : "";
+    return reply.redirect(`stremio:///detail/${type}/${id}${video}`, 302);
   });
 
   app.get("/files/adult", async (req, reply) => {

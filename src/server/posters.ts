@@ -20,8 +20,14 @@ export interface PosterQuery {
 
 const TTL_MS = 24 * 60 * 60_000;
 const MAX_ENTRIES = 5_000;
-const cache = new Map<string, { at: number; url: string | null }>();
-const inflight = new Map<string, Promise<string | null>>();
+export interface TitleMatch {
+  poster: string | null;
+  /** Cinemeta (IMDb) id of the matched title. */
+  id?: string;
+}
+
+const cache = new Map<string, { at: number; match: TitleMatch }>();
+const inflight = new Map<string, Promise<TitleMatch>>();
 
 /** Where a release name stops being the title: episode, season, year, resolution or source tags. */
 const TITLE_END =
@@ -63,34 +69,38 @@ function metaYear(value: unknown): number | undefined {
 
 /** Find a poster URL for the query (cached), or null. */
 export async function findPoster(http: HttpClient, q: PosterQuery): Promise<string | null> {
+  return (await findTitle(http, q)).poster;
+}
+
+/** Match a release to a Cinemeta title (cached): its poster and IMDb id, when the match is close. */
+export async function findTitle(http: HttpClient, q: PosterQuery): Promise<TitleMatch> {
   const key = keyFor(q);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.url;
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.match;
   const pending = inflight.get(key);
   if (pending) return pending;
-  const lookup = (async () => {
-    let url: string | null = null;
+  const lookup = (async (): Promise<TitleMatch> => {
+    let match: TitleMatch = { poster: null };
     try {
       const metas = await searchCinemeta(http, q.type, q.title, AbortSignal.timeout(6_000));
       const wanted = normalizeText(q.title);
       for (const meta of metas.slice(0, 8)) {
-        if (!meta.poster) continue;
         if (normalizeText(meta.name ?? "") !== wanted) continue;
         const year = metaYear(meta.releaseInfo ?? meta.year);
         // Films must agree on the year when both sides have one; series years are ranges.
         if (q.type === "movie" && q.year && year && Math.abs(year - q.year) > 1) continue;
-        url = meta.poster;
+        match = { poster: meta.poster ?? null, ...(meta.id ? { id: meta.id } : {}) };
         break;
       }
     } catch {
-      url = null;
+      match = { poster: null };
     }
     if (cache.size >= MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
     }
-    cache.set(key, { at: Date.now(), url });
-    return url;
+    cache.set(key, { at: Date.now(), match });
+    return match;
   })();
   inflight.set(key, lookup);
   try {

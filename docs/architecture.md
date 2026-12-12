@@ -173,7 +173,9 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |
 | `/:cfg/subtitles/:type/:id.json` | OpenSubtitles v3 proxy (`opensubtitles-v3.strem.io`). |
-| `/health` | Readiness and a summary of the server's configured providers (no keys). |
+| `POST /api/config/seal` | Encrypts a configuration into an addon-link segment (ADR 0003). Stores nothing. |
+| `/files/stremio` | "Open in Stremio": redirects a release title to its Stremio title page, or to a Stremio Web search. |
+| `/health` | Readiness, a summary of the server's configured providers (no keys) and `sources`: response time (average, p95) and error rate of each public search source since the last restart. |
 | `/robots.txt`, `/sitemap.xml` | Crawler hints; API, token and file routes are disallowed. |
 
 ## Failure model

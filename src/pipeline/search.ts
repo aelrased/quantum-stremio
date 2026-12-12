@@ -7,6 +7,7 @@ import { uniqueBy } from "../core/util.js";
 import { checkCachedForCandidates, createDebridProviders } from "../debrid/index.js";
 import { buildAdultProviders, buildSources } from "../sources/index.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
+import { recordSource } from "./source-stats.js";
 
 export interface SearchContext {
   http: HttpClient;
@@ -54,7 +55,17 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
     (source) => source.supports(query) && (!source.adultOnly || query.adult === true),
   );
   const settled = await Promise.allSettled(
-    sources.map((source) => source.search(query, sourceCtx, filters.maxPerSource)),
+    sources.map(async (source) => {
+      const started = performance.now();
+      try {
+        const found = await source.search(query, sourceCtx, filters.maxPerSource);
+        recordSource(source.id, performance.now() - started, true);
+        return found;
+      } catch (error) {
+        recordSource(source.id, performance.now() - started, false);
+        throw error;
+      }
+    }),
   );
   const candidates: Candidate[] = [];
   settled.forEach((result, index) => {

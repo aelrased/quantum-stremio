@@ -30,6 +30,11 @@ All notable changes to this project are documented here. The format is based on
 - Your lists as catalogs: add Trakt or MDBList lists (paste the list's address) and they show up
   as movie and series rows in Stremio, using your own Trakt client ID or MDBList API key
   (`lists`, `listKeys`).
+- File search: "Open in Stremio" on film and episode results jumps to that title (and episode) in
+  the Stremio app, where Quantum lists its streams; unmatched releases open a Stremio search. The
+  RSS button is now "Follow (RSS)".
+- `/health` reports response times (average and p95) and error rates of the public search
+  sources since the last restart; users' own indexers are never listed.
 - Next episode, ready: when an episode starts, Quantum adds the next episode's top release to your
   debrid account if it isn't cached yet, so it plays instantly (`playback.prefetchNext`, on by
   default, toggle in Configure).

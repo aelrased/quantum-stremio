@@ -694,3 +694,44 @@ test("encrypted links: seal endpoint, masked Configure prefill and streams", asy
     await app.close();
   }
 });
+
+test("Open in Stremio redirects a release to its title page, or to a Stremio search", async () => {
+  const { clearPosterCache } = await import("../src/server/posters.js");
+  clearPosterCache();
+  const http = fakeHttp((url) => {
+    if (url.includes("cinemeta") && url.includes("Boston"))
+      return { metas: [{ id: "tt0000042", type: "series", name: "Boston Blue", poster: "https://img/p.jpg" }] };
+    return { metas: [] };
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const episode = await app.inject({ method: "GET", url: "/files/stremio?t=Boston+Blue&k=series&s=2&e=7" });
+    assert.equal(episode.statusCode, 302);
+    assert.equal(episode.headers.location, "stremio:///detail/series/tt0000042/tt0000042:2:7");
+    const unknown = await app.inject({ method: "GET", url: "/files/stremio?t=Nothing+Here&k=movie" });
+    assert.equal(unknown.headers.location, "https://web.stremio.com/#/search?search=Nothing%20Here");
+  } finally {
+    await app.close();
+  }
+});
+
+test("/health reports public source timings but never private indexers", async () => {
+  const { recordSource, resetSourceStats } = await import("../src/pipeline/source-stats.js");
+  resetSourceStats();
+  recordSource("apibay", 120, true);
+  recordSource("apibay", 480, false);
+  recordSource("newznab:my-private-indexer", 50, true);
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const health = (await app.inject({ method: "GET", url: "/health" })).json();
+    assert.equal(health.sources.length, 1);
+    assert.equal(health.sources[0].id, "apibay");
+    assert.equal(health.sources[0].requests, 2);
+    assert.equal(health.sources[0].errorRate, 0.5);
+    assert.ok(health.sources[0].p95Ms >= 120);
+    assert.ok(health.sources[0].lastErrorAt);
+  } finally {
+    await app.close();
+    resetSourceStats();
+  }
+});

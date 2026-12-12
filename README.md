@@ -194,7 +194,7 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/api/files/status` · `/api/files/refresh` | Index status · refresh (`x-index-token`) |
 | `/configure` · `/:config/configure` | Configurator (the second form reloads an existing link's settings) |
 | `/privacy` | What is stored (no accounts, no analytics) and the 18+ policy |
-| `/health` | Readiness and configured-provider summary |
+| `/health` | Readiness, configured-provider summary and public source response times |
 
 ## Development
 

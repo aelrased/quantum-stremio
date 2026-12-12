@@ -592,6 +592,8 @@ export interface FileResultView {
   pageUrl?: string;
   playUrl?: string;
   poster?: string;
+  /** "Open in Stremio" redirect for releases that look like a film or episode. */
+  stremioUrl?: string;
   description?: string;
   size?: string;
   quality?: string;
@@ -718,6 +720,7 @@ export function filesPage(
         )
         .join("");
       const poster = g.items.find((i) => i.poster)?.poster;
+      const stremioUrl = g.items.find((i) => i.stremioUrl)?.stremioUrl;
       return `<article class="glass result${poster ? " has-poster" : ""}">
   ${poster ? `<img class="poster" src="${esc(poster)}" alt="" width="72" height="108" loading="lazy" decoding="async" data-poster/>` : ""}
   <div class="result-body">
@@ -731,6 +734,7 @@ export function filesPage(
   </div>
   <div class="hosts">${hostButtons}</div>
   <div class="actions">
+    ${stremioUrl ? `<a class="btn small ghost" href="${esc(stremioUrl)}" rel="nofollow" title="Open this title in the Stremio app, where Quantum lists its streams">${icon("external")}Open in Stremio</a>` : ""}
     ${first.playUrl ? `<button class="btn small ghost" type="button" data-copy="${esc(first.playUrl)}" aria-label="Copy link to ${esc(g.title.slice(0, 80))}">${icon("copy")}Copy link</button>` : ""}
     ${first.pageUrl ? `<a class="btn small ghost" href="${esc(first.pageUrl)}" target="_blank" rel="noreferrer nofollow">${icon("external")}Host page</a>` : ""}
   </div>
@@ -883,7 +887,7 @@ ${modeBar}
   <p class="hint m0" role="status">${status}</p>
   <div class="row">
   ${query ? sortForm : ""}
-  <a class="btn small ghost" href="${esc(`${baseUrl}/files/feed.xml${here.includes("?") ? here.slice(here.indexOf("?")) : ""}`)}" title="RSS feed of the newest safe matches">${icon("feed")}RSS</a>
+  <a class="btn small ghost" href="${esc(`${baseUrl}/files/feed.xml${here.includes("?") ? here.slice(here.indexOf("?")) : ""}`)}" title="Follow this search: an RSS feed of new safe matches for your feed reader">${icon("feed")}Follow (RSS)</a>
   </div>
 </div>
 ${unlock}
