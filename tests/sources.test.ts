@@ -246,3 +246,62 @@ test("Premiumize is a selectable debrid provider in config and env", () => {
   assert.equal(config.debrid.premiumize, "key");
   assert.ok(config.debridOrder?.includes("premiumize"));
 });
+
+test("Easynews searches with Basic auth, skips samples and passworded posts, and plays through the proxy", async () => {
+  const { easynewsSource } = await import("../src/sources/easynews.js");
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  let auth = "";
+  let terms = "";
+  const http = fakeHttp((url, opts) => {
+    auth = String((opts?.headers as Record<string, string>)?.authorization ?? "");
+    terms = new URL(url).searchParams.get("gps") ?? "";
+    return {
+      json: {
+        downURL: "https://members.easynews.com/dl",
+        dlFarm: "auto",
+        dlPort: 443,
+        data: [
+          {
+            "0": "h1",
+            "10": "Show.S01E02.1080p.WEB.h264-GRP",
+            "11": ".mkv",
+            "14": "45m:10s",
+            rawSize: 2e9,
+            type: "VIDEO",
+          },
+          { "0": "h2", "10": "Show.S01E02.sample", "11": ".mkv", "14": "0m:40s", type: "VIDEO" },
+          { "0": "h3", "10": "Show.S01E02.720p", "11": ".mkv", passwd: true, type: "VIDEO" },
+        ],
+      },
+    };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const query = { type: "series" as const, title: "Show", season: 1, episode: 2 };
+  const found = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.equal(terms, "Show S01E02");
+  assert.equal(auth, `Basic ${Buffer.from("me:secret").toString("base64")}`);
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.webUrl, "https://members.easynews.com/dl/auto/443/h1.mkv/Show.S01E02.1080p.WEB.h264-GRP.mkv");
+  assert.equal(found[0]?.size, 2e9);
+  // No account, no search.
+  assert.deepEqual(await easynewsSource.search(query, ctx(http), 10), []);
+
+  const resolved = await resolveCandidate(config, found[0] as never, query, { http, logger, baseUrl: "http://x" });
+  assert.equal(resolved.headers?.authorization, auth);
+  assert.ok(!resolved.url.includes("secret"));
+  // A forged candidate cannot send the login anywhere else.
+  await assert.rejects(
+    resolveCandidate(config, { ...(found[0] as object), webUrl: "https://evil.example/x" } as never, query, {
+      http,
+      logger,
+      baseUrl: "http://x",
+    }),
+  );
+});
+
+test("Easynews credentials follow the key-sharing rules", async () => {
+  const { withoutCredentials } = await import("../src/core/config.js");
+  const env = normalizeConfig({ easynews: { username: "op", password: "oppass" } });
+  assert.equal(withoutCredentials(env).easynews, undefined);
+  assert.equal(normalizeConfig({ easynews: { username: "only-user" } }).easynews, undefined);
+});

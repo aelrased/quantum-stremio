@@ -77,6 +77,50 @@ export interface ProxyDeps {
   baseUrl: string;
 }
 
+/** Last two labels of a host name ("dl.easynews.com" -> "easynews.com"). */
+function siteOf(host: string): string {
+  return host.split(".").slice(-2).join(".");
+}
+
+/**
+ * Fetch, following redirects by hand when the request carries credentials. `fetch` drops the
+ * Authorization header on any cross-origin redirect; services such as Easynews redirect to a
+ * download farm on a sibling host, so credentials are kept for hosts on the same site and dropped
+ * everywhere else.
+ */
+async function fetchKeepingAuth(http: HttpClient, url: string, headers: Record<string, string>): Promise<Response> {
+  if (!headers.authorization) return http.raw(url, { headers, timeoutMs: 60_000, retries: 1 });
+  const site = siteOf(new URL(url).hostname);
+  let target = url;
+  let sendHeaders = headers;
+  for (let hop = 0; hop < 5; hop++) {
+    const response = await http.raw(target, {
+      headers: sendHeaders,
+      timeoutMs: 60_000,
+      retries: 1,
+      redirect: "manual",
+      throwOnError: false,
+    });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location) {
+      if (response.status >= 400) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`HTTP ${response.status} for ${new URL(target).host}`);
+      }
+      return response;
+    }
+    await response.body?.cancel().catch(() => undefined);
+    const next = new URL(location, target);
+    if (next.protocol !== "https:" && next.protocol !== "http:") throw new Error("Unsupported redirect");
+    if (siteOf(next.hostname) !== site) {
+      const { authorization: _drop, ...rest } = sendHeaders;
+      sendHeaders = rest;
+    }
+    target = next.toString();
+  }
+  throw new Error("Too many redirects");
+}
+
 export async function handleProxy(req: FastifyRequest, reply: FastifyReply, deps: ProxyDeps): Promise<void> {
   const token = (req.params as { token?: string }).token;
   if (!token) {
@@ -101,11 +145,7 @@ export async function handleProxy(req: FastifyRequest, reply: FastifyReply, deps
 
   let upstream: Response;
   try {
-    upstream = await deps.http.raw(payload.u, {
-      headers,
-      timeoutMs: 60_000,
-      retries: 1,
-    });
+    upstream = await fetchKeepingAuth(deps.http, payload.u, headers);
   } catch (error) {
     deps.logger.warn({ err: String(error), url: payload.u }, "proxy upstream failed");
     reply.code(502).send("Upstream fetch failed");

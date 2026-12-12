@@ -32,6 +32,11 @@ export interface TorznabIndexerConfig {
   categories?: number[];
 }
 
+export interface EasynewsConfig {
+  username: string;
+  password: string;
+}
+
 export interface ProwlarrConfig {
   url: string;
   key: string;
@@ -196,6 +201,8 @@ export interface Config {
   newznab?: NewznabIndexerConfig[];
   torznab?: TorznabIndexerConfig[];
   prowlarr?: ProwlarrConfig;
+  /** Easynews account: Usenet search and streaming without an indexer or debrid. */
+  easynews?: EasynewsConfig;
   anime?: AnimeConfig;
   adult?: AdultConfig;
   files?: FilesConfig;

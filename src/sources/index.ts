@@ -13,6 +13,7 @@ import { createTpdbProvider } from "./adult/tpdb.js";
 import { createWebAdultProvider } from "./adult/web.js";
 import { fileSources } from "./files/index.js";
 import { indexSource } from "./files/index-source.js";
+import { easynewsSource } from "./easynews.js";
 import type { AdultProvider, Source } from "./types.js";
 
 /** All torrent/NZB/web sources enabled for this config. */
@@ -33,6 +34,7 @@ export function buildSources(config: Config): Source[] {
     sources.push(createNewznabSource(indexer));
   }
   if (config.prowlarr) sources.push(createProwlarrSource(config.prowlarr));
+  if (config.easynews) sources.push(easynewsSource);
   sources.push(...fileSources(config));
   // Mainstream file-host releases from the local index (only with a debrid account).
   sources.push(indexSource);

@@ -199,6 +199,8 @@
     for (const entry of cfg.torznab || []) addRow("torznab", entry);
     setVal("prowlarrUrl", cfg.prowlarr?.url || "");
     setVal("prowlarrKey", cfg.prowlarr?.key || "");
+    setVal("easynewsUser", cfg.easynews?.username || "");
+    setVal("easynewsPass", cfg.easynews?.password || "");
 
     setVal("qualities", (filters.qualities || []).join(","));
     setVal("maxResults", filters.maxResults);
@@ -342,6 +344,14 @@
     else {
       if (pUrl && !pKey) errors.push("Prowlarr: an API key is required.");
       delete cfg.prowlarr;
+    }
+
+    const enUser = val("easynewsUser");
+    const enPass = val("easynewsPass");
+    if (enUser && enPass) cfg.easynews = { username: enUser, password: enPass };
+    else {
+      if (enUser || enPass) errors.push("Easynews: enter both the username and the password.");
+      delete cfg.easynews;
     }
 
     // Filters: only values that differ from the defaults, so defaults can evolve.
@@ -497,6 +507,7 @@
       "newznab",
       "torznab",
       "prowlarr",
+      "easynews",
       "anime",
       "subtitles",
       "filters",
@@ -656,7 +667,8 @@
     });
 
     // Section badges.
-    const indexers = (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0);
+    const indexers =
+      (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0) + (cfg.easynews ? 1 : 0);
     for (const [key, count] of [
       ["debrid", ownKeys],
       ["indexers", indexers],

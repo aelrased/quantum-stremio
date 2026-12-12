@@ -365,7 +365,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
     </section>
 
     <section class="glass config-section" id="usenet" aria-labelledby="usenet-h">
-      <header><div><h2 id="usenet-h">Indexers</h2><p>Your own Newznab (Usenet), Torznab (Jackett) and Prowlarr indexers. Usenet playback needs TorBox or Offcloud.</p></div></header>
+      <header><div><h2 id="usenet-h">Indexers</h2><p>Your own Newznab (Usenet), Torznab (Jackett) and Prowlarr indexers, or an Easynews account. Newznab playback needs TorBox or Offcloud.</p></div></header>
       <h3 class="subhead">Newznab</h3>
       <div class="rows" id="newznab" data-kind="indexer" data-empty="No Newznab indexers"></div>
       <button class="btn small secondary row-add" type="button" data-add="newznab">${icon("plus")}Add Newznab indexer</button>
@@ -384,6 +384,12 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <div class="fields-2">
         ${field("prowlarrUrl", "Prowlarr URL", input("prowlarrUrl", 'type="url" inputmode="url" placeholder="http://localhost:9696"'))}
         ${field("prowlarrKey", "Prowlarr API key", secret("prowlarrKey"))}
+      </div>
+      <h3 class="subhead">Easynews</h3>
+      <p class="hint">An Easynews account searches and streams Usenet on its own, with no indexer or debrid needed. Playback runs through this server so your password never reaches the player.</p>
+      <div class="fields-2">
+        ${field("easynewsUser", "Easynews username", input("easynewsUser", 'autocomplete="off" spellcheck="false"'))}
+        ${field("easynewsPass", "Easynews password", secret("easynewsPass"))}
       </div>
     </section>
 

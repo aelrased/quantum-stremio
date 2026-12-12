@@ -4,6 +4,7 @@ import type { Candidate, Config, Logger, ResolvedLink, SearchQuery } from "../co
 import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
 import { resolveHoster } from "../sources/hosters/index.js";
+import { easynewsAuth, isEasynewsUrl } from "../sources/easynews.js";
 
 export interface ResolveContext {
   http: HttpClient;
@@ -22,6 +23,12 @@ export async function resolveCandidate(
   if (candidate.protocol === "web") {
     const pageUrl = candidate.webUrl;
     if (!pageUrl) throw new Error("Web candidate has no URL");
+    if (candidate.sourceId === "easynews") {
+      // The login is added here, server-side, and only ever sent to Easynews itself.
+      if (!config.easynews) throw new Error("Easynews is not configured for this account");
+      if (!isEasynewsUrl(pageUrl)) throw new Error("Not an Easynews link");
+      return { url: pageUrl, headers: easynewsAuth(config.easynews), filename: candidate.title };
+    }
     if (candidate.direct) {
       return {
         url: pageUrl,

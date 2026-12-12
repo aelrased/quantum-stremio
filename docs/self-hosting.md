@@ -117,6 +117,7 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `NZB_INDEXERS` | JSON array of `{ "name", "url", "key", "categories"? }` Newznab indexers. |
 | `TORZNAB_INDEXERS` | JSON array for Jackett/Torznab endpoints (same shape). |
 | `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server (both required). |
+| `EASYNEWS_USERNAME` / `EASYNEWS_PASSWORD` | Easynews account (both required). Easynews streams pass through this server's proxy, so they use its bandwidth. |
 
 ### File hosts and file search
 

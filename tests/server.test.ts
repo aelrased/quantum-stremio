@@ -609,3 +609,35 @@ interface QuantumQR {
   encode(text: string): { version: number; size: number; modules: boolean[][] } | null;
   pathData(code: { size: number; modules: boolean[][] }): string;
 }
+
+test("the stream proxy keeps a login across same-site redirects and drops it cross-site", async () => {
+  const { proxyUrl } = await import("../src/server/proxy.js");
+  const calls: Array<{ url: string; auth?: string }> = [];
+  const http: HttpClient = {
+    ...fakeHttp(() => ({})),
+    raw: async (url: string, opts?: HttpOptions) => {
+      const auth = (opts?.headers as Record<string, string> | undefined)?.authorization;
+      calls.push({ url, ...(auth ? { auth } : {}) });
+      if (url.startsWith("https://members.easynews.com/"))
+        return new Response(null, { status: 302, headers: { location: "https://iad-dl.easynews.com/file.mkv" } });
+      if (url.startsWith("https://iad-dl.easynews.com/"))
+        return new Response(null, { status: 302, headers: { location: "https://cdn.other.example/file.mkv" } });
+      return new Response("video", { status: 200, headers: { "content-type": "video/x-matroska" } });
+    },
+  };
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const link = proxyUrl("http://localhost", "https://members.easynews.com/dl/auto/443/h.mkv/f.mkv", {
+      authorization: "Basic abc",
+    });
+    const res = await app.inject({ method: "GET", url: new URL(link).pathname });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(calls, [
+      { url: "https://members.easynews.com/dl/auto/443/h.mkv/f.mkv", auth: "Basic abc" },
+      { url: "https://iad-dl.easynews.com/file.mkv", auth: "Basic abc" },
+      { url: "https://cdn.other.example/file.mkv" },
+    ]);
+  } finally {
+    await app.close();
+  }
+});

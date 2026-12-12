@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format is based on
   first, and optionally hide other languages (`filters.languages`, `filters.languagesOnly`).
 - Premiumize as a debrid provider (`debrid.premiumize`, `PM_KEY`): cache checks, cached and
   uncached torrents, and file-host links such as Rapidgator or 1fichier.
+- Easynews (`easynews`, `EASYNEWS_USERNAME`/`EASYNEWS_PASSWORD`): Usenet search and streaming
+  with no indexer or debrid. Playback goes through the stream proxy, which adds the login
+  server-side; the proxy now keeps credentials across same-site redirects only.
 
 ## [1.3.0] - 2026-12-12
 

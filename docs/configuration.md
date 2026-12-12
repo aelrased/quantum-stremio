@@ -57,7 +57,7 @@ When sharing is on, `effectiveConfig` merges the operator's values into each use
 | --- | --- |
 | `debrid` | Per provider; the user's key wins over the server's. |
 | `debridOrder` | User order first, then server order, then the default order; only configured providers remain. |
-| `newznab`, `torznab`, `prowlarr`, `anime` | Server value is used only if the user has none. |
+| `newznab`, `torznab`, `prowlarr`, `easynews`, `anime` | Server value is used only if the user has none. |
 | `files` | Server value if the user has none; otherwise a shallow merge where user fields win, `hosters` are merged per hoster, and `feeds` fall back to the server's when the user has none. |
 | `adult` | Merged when the server has adult keys; user fields win, `stashdb`/`web` from the user replace the server's. |
 | `publicUrl` | Server value if the user has none. |
@@ -82,6 +82,7 @@ environment can still be used as a fallback by the adult providers.)
 | `newznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `torznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `prowlarr` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `easynews` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `anime` | object | enabled | See [Anime](#anime). |
 | `adult` | object | off | See [Adult](#adult-opt-in). |
 | `files` | object | see below | See [File hosts and file search](#file-hosts-and-file-search). |
@@ -137,6 +138,7 @@ All sources are on by default. Only values that differ from the default are stor
 | `newznab[]` | `{ name?, url, key, categories? }` | Up to 25 entries. Entries without `url` or `key` are skipped. `name` (≤ 64) defaults to the URL host. `categories`: up to 20 integer ids (1–999,999); empty means all. |
 | `torznab[]` | same shape as `newznab` | Up to 25 entries. Jackett or any Torznab endpoint. |
 | `prowlarr` | `{ url, key, indexerIds? }` | Dropped unless both `url` and `key` are set. `indexerIds`: up to 50 integers. |
+| `easynews` | `{ username, password }` | Dropped unless both are set. Easynews searches and streams Usenet itself, so no indexer or debrid is needed. Streams are played through the server's proxy, which adds the login as a header; the password never reaches the player. |
 
 NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.
 
