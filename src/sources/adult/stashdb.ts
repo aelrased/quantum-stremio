@@ -123,6 +123,8 @@ async function graphql(
       body: JSON.stringify({ query, variables }),
       timeoutMs: 12_000,
       signal: ctx.signal,
+      // The endpoint may come from a user's configuration.
+      publicOnly: true,
     });
     if (response.errors?.length) {
       ctx.logger.debug({ errors: response.errors, source: "stashdb" }, "StashDB GraphQL errors");
@@ -140,11 +142,12 @@ export function createStashdbProvider(key: string | undefined, url: string | und
     id: "stashdb",
     label: "StashDB",
     enabled(config) {
-      return Boolean(config.adult?.stashdb?.key ?? key);
+      return Boolean(key);
     },
     async search(query, ctx, limit): Promise<AdultScene[]> {
-      const apiKey = ctx.config.adult?.stashdb?.key ?? key;
-      const endpoint = ctx.config.adult?.stashdb?.url ?? url ?? DEFAULT_URL;
+      // The key and the URL always come as a pair; see buildAdultProviders.
+      const apiKey = key;
+      const endpoint = url ?? DEFAULT_URL;
       if (!apiKey || !query.trim()) return [];
       return searchCache.getOrSet(cacheKey(["stashdb", endpoint, query.toLowerCase(), limit]), CACHE_TTL, async () => {
         const response = await graphql(ctx, endpoint, apiKey, SEARCH_QUERY, {
@@ -157,8 +160,9 @@ export function createStashdbProvider(key: string | undefined, url: string | und
     async find(metaId, ctx): Promise<AdultScene | undefined> {
       if (!metaId.startsWith("quantum:s:")) return undefined;
       const id = metaId.slice("quantum:s:".length);
-      const apiKey = ctx.config.adult?.stashdb?.key ?? key;
-      const endpoint = ctx.config.adult?.stashdb?.url ?? url ?? DEFAULT_URL;
+      // The key and the URL always come as a pair; see buildAdultProviders.
+      const apiKey = key;
+      const endpoint = url ?? DEFAULT_URL;
       if (!apiKey || !id) return undefined;
       return findCache.getOrSet(cacheKey(["stashdb-find", endpoint, id]), 6 * 60 * 60_000, async () => {
         const response = await graphql(ctx, endpoint, apiKey, FIND_QUERY, { id });
@@ -166,8 +170,9 @@ export function createStashdbProvider(key: string | undefined, url: string | und
       });
     },
     async recent(ctx, limit, genre): Promise<AdultScene[]> {
-      const apiKey = ctx.config.adult?.stashdb?.key ?? key;
-      const endpoint = ctx.config.adult?.stashdb?.url ?? url ?? DEFAULT_URL;
+      // The key and the URL always come as a pair; see buildAdultProviders.
+      const apiKey = key;
+      const endpoint = url ?? DEFAULT_URL;
       if (!apiKey) return [];
       if (genre) return this.search ? this.search(genre, ctx, limit) : [];
       return searchCache.getOrSet(cacheKey(["stashdb-recent", endpoint, limit]), CACHE_TTL, async () => {

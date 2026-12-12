@@ -44,12 +44,13 @@ export function buildSources(config: Config): Source[] {
 /** Adult metadata providers, in display priority order. */
 export function buildAdultProviders(config: Config): AdultProvider[] {
   const providers: AdultProvider[] = [];
-  const tpdbKey = config.adult?.tpdb ?? process.env.TPDB_KEY;
-  const stashKey = config.adult?.stashdb?.key ?? process.env.STASHDB_KEY;
+  // Keys come only from the resolved config: the user's own, or the operator's when
+  // SHARE_SERVER_KEYS merged them in (ADR 0002). A StashDB key is only ever sent to the URL
+  // configured alongside it, never to a URL from somewhere else.
+  const tpdbKey = config.adult?.tpdb;
+  const stash = config.adult?.stashdb;
   if (tpdbKey) providers.push(createTpdbProvider(tpdbKey));
-  if (stashKey) {
-    providers.push(createStashdbProvider(stashKey, config.adult?.stashdb?.url ?? process.env.STASHDB_URL));
-  }
+  if (stash?.key) providers.push(createStashdbProvider(stash.key, stash.url));
   providers.push(createWebAdultProvider());
   return providers.filter((provider) => provider.enabled(config));
 }

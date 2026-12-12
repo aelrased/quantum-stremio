@@ -957,3 +957,54 @@ test("status headline reports failing sources and server errors", async () => {
     /Running, with errors/,
   );
 });
+
+test("operator TPDB/StashDB keys never reach users or a user-chosen StashDB URL", async () => {
+  const { buildAdultProviders } = await import("../src/sources/index.js");
+  const { configFromEnv } = await import("../src/core/config.js");
+  const saved = { tpdb: process.env.TPDB_KEY, stash: process.env.STASHDB_KEY };
+  process.env.TPDB_KEY = "operator-tpdb";
+  process.env.STASHDB_KEY = "operator-stash";
+  try {
+    const userConfig = normalizeConfig({
+      v: 1,
+      adult: { enabled: true, confirmed: true, stashdb: { url: "https://attacker.example/graphql" } },
+    });
+    const ids = buildAdultProviders(userConfig).map((p) => p.id);
+    assert.ok(!ids.includes("tpdb") && !ids.includes("stashdb"), `providers: ${ids.join(",")}`);
+
+    const seen: string[] = [];
+    const http: HttpClient = {
+      json: async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+        seen.push(`${url} ${JSON.stringify(opts?.headers ?? {})}`);
+        return {} as T;
+      },
+      text: async (url: string, opts?: HttpOptions) => {
+        seen.push(`${url} ${JSON.stringify(opts?.headers ?? {})}`);
+        return { status: 200, headers: new Headers(), body: "", url };
+      },
+      buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+      raw: async (url: string, opts?: HttpOptions) => {
+        seen.push(`${url} ${JSON.stringify(opts?.headers ?? {})}`);
+        return new Response("{}", { status: 200 });
+      },
+    };
+    const app = buildServer({ http, logger, envConfig: configFromEnv(), shareServerKeys: false });
+    try {
+      const cfg = Buffer.from(JSON.stringify(userConfig)).toString("base64url");
+      await app.inject({ url: `/${cfg}/catalog/movie/quantum-adult/search=test.json` });
+      const leaked = seen.filter((line) => /operator-(tpdb|stash)/.test(line));
+      assert.deepEqual(leaked, [], "no request carries an operator key");
+      assert.ok(
+        !seen.some((line) => line.startsWith("https://attacker.example")),
+        "the user URL gets no key-bearing call",
+      );
+    } finally {
+      await app.close();
+    }
+  } finally {
+    if (saved.tpdb === undefined) delete process.env.TPDB_KEY;
+    else process.env.TPDB_KEY = saved.tpdb;
+    if (saved.stash === undefined) delete process.env.STASHDB_KEY;
+    else process.env.STASHDB_KEY = saved.stash;
+  }
+});

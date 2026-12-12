@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- Operator `TPDB_KEY` and `STASHDB_KEY` were read straight from the environment for every user,
+  bypassing ADR 0002, and a user-chosen StashDB URL received the operator's StashDB key. Adult
+  metadata providers are now built only from the resolved configuration (the user's own keys, or
+  the operator's when `SHARE_SERVER_KEYS` is on), and a StashDB key is only sent to the URL
+  configured with it. StashDB requests also honour `PRIVATE_URLS=block`. Found in an audit.
+
 ### Fixed
 
 - YTS returned nothing: yts.mx stopped answering. YTS now uses the API's announced new base
