@@ -20,7 +20,8 @@ import { handleStream, type PlayToken } from "../addon/stream.js";
 import { handleSubtitles } from "../addon/subtitles.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
-import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
+import { fetchProxiedImage, imageProxyUrl, imageSourceFromToken } from "../core/images.js";
+import { findPoster, posterQueryFor } from "./posters.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
 import {
   adultConfirmPage,
@@ -35,6 +36,9 @@ import {
   type ContentMode,
   entriesForMode,
   isSafeCandidate,
+  isAdultText,
+  isSafeIndexEntry,
+  looksMainstream,
   MODE_COOKIE,
   modeFromCookie,
 } from "../sources/files/safety.js";
@@ -44,6 +48,7 @@ import { searchFiles } from "../sources/files/index.js";
 import {
   browseFileIndex,
   fileIndexOverview,
+  filterFileIndex,
   fileIndexPath,
   loadFileIndex,
   searchFileIndex,
@@ -162,6 +167,38 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     indexState = await loadFileIndex(indexFile);
     indexLoadedAt = Date.now();
     return indexState;
+  };
+
+  // The last refresh, summarised per source, for the public index health view.
+  let lastRefresh:
+    | {
+        at: number;
+        durationMs: number;
+        added: number;
+        sources: Array<{ name: string; found: number; errors: number; adult: boolean; error?: string }>;
+      }
+    | undefined;
+  const recordRefresh = (
+    report: { added: number; sources: Array<{ name: string; found: number; error?: string }> },
+    started: number,
+  ) => {
+    const byName = new Map<string, { name: string; found: number; errors: number; adult: boolean; error?: string }>();
+    for (const source of report.sources) {
+      const name = source.name.startsWith("Dork:") ? "Search-engine discovery" : source.name;
+      const row = byName.get(name) ?? { name, found: 0, errors: 0, adult: isAdultText("", source.name) };
+      row.found += source.found;
+      if (source.error) {
+        row.errors += 1;
+        row.error = source.error.slice(0, 160);
+      }
+      byName.set(name, row);
+    }
+    lastRefresh = {
+      at: Date.now(),
+      durationMs: Date.now() - started,
+      added: report.added,
+      sources: [...byName.values()].sort((a, b) => b.found - a.found),
+    };
   };
 
   app.addHook("onClose", async () => {
@@ -444,6 +481,35 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     await handleProxy(req, reply, { http, logger, baseUrl: base });
   });
 
+  /** `quality` (2160p, 1080p, 720p, sd) and `type` (movie, series) filters from the query string. */
+  const fileFilters = (req: FastifyRequest): { quality?: string; kind?: "movie" | "series" } => {
+    const q = req.query as { quality?: string; type?: string };
+    const quality = String(q.quality ?? "").toLowerCase();
+    const kind = String(q.type ?? "").toLowerCase();
+    return {
+      ...(["2160p", "1080p", "720p", "sd"].includes(quality) ? { quality } : {}),
+      ...(kind === "movie" || kind === "series" ? { kind } : {}),
+    };
+  };
+  const liveMatchesFilters = (title: string, quality?: string, kind?: "movie" | "series"): boolean => {
+    if (!quality && !kind) return true;
+    const parsed = parseReleaseName(title);
+    const series = parsed.season !== undefined || parsed.episode !== undefined;
+    if (kind && (kind === "series") !== series) return false;
+    if (!quality) return true;
+    if (quality === "sd") return !parsed.quality || !/^(2160p|1080p|720p)$/.test(parsed.quality);
+    return parsed.quality === quality;
+  };
+
+  /** Poster lookup URL for mainstream results only; adult results never get artwork. */
+  const posterFor = (base: string, title: string, mainstream: boolean): { poster?: string } => {
+    if (!mainstream) return {};
+    const q = posterQueryFor(title);
+    if (!q) return {};
+    const params = new URLSearchParams({ t: q.title, k: q.type, ...(q.year ? { y: String(q.year) } : {}) });
+    return { poster: `${base}/files/poster?${params.toString()}` };
+  };
+
   const entryToView = (
     base: string,
     entry: { url: string; title: string; hoster: string; source?: string },
@@ -457,6 +523,11 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         .split(",")[0]
         ?.trim()
         .replace(/^Dork:.*$/, "Search") || "Index",
+    ...posterFor(
+      base,
+      entry.title,
+      isSafeIndexEntry({ title: entry.title, source: entry.source ?? "", url: entry.url }),
+    ),
     ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
     pageUrl: entry.url,
     playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
@@ -475,6 +546,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!adult && hosterFilter === "porndd") hosterFilter = "";
     const sort =
       String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
+    const { quality, kind } = fileFilters(req);
     // 18+ mode searches deeper: adult forums and tubes are queried and more results are kept.
     const limit = adult ? 120 : 60;
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
@@ -486,6 +558,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
     const filtered = candidates.filter((candidate) => {
       if (!adult && !isSafeCandidate(candidate)) return false;
+      if (!liveMatchesFilters(candidate.title, quality, kind)) return false;
       const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
       if (hosterFilter) return hoster === hosterFilter;
       // Default view is file-host links; direct video sources are a chip away.
@@ -506,16 +579,25 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
           playUrl: `${base}/l/${seal({ u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
+          ...posterFor(base, candidate.title, isSafeCandidate(candidate) && looksMainstream(candidate.title)),
         } satisfies FileResultView;
       });
 
     const state = await getIndex();
-    const searchOpts = { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) };
+    const searchOpts = {
+      limit,
+      ...(hosterFilter ? { hoster: hosterFilter } : {}),
+      ...(quality ? { quality } : {}),
+      ...(kind ? { kind } : {}),
+    };
     const visible = entriesForMode(state.entries, mode);
     const page = Math.max(1, Number((req.query as { p?: string }).p ?? 1) || 1);
     const browse = q
       ? undefined
-      : browseFileIndex(visible, { ...(hosterFilter ? { hoster: hosterFilter } : {}), page });
+      : browseFileIndex(filterFileIndex(visible, { ...(quality ? { quality } : {}), ...(kind ? { kind } : {}) }), {
+          ...(hosterFilter ? { hoster: hosterFilter } : {}),
+          page,
+        });
     const indexedEntries = q ? searchFileIndex(visible, q, searchOpts) : (browse?.entries ?? []);
     // Tell safe-mode visitors that more exists, without showing any of it.
     const hidden =
@@ -532,8 +614,11 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         hoster: hosterFilter,
         sort,
         mode,
+        ...(quality ? { quality } : {}),
+        ...(kind ? { kind } : {}),
         hidden,
         ...(browse ? { browse: { page: browse.page, hasMore: browse.hasMore } } : {}),
+        ...(lastRefresh ? { health: lastRefresh } : {}),
         overview: {
           ...fileIndexOverview(visible),
           refreshHours: envConfig.files?.index?.refreshHours ?? 6,
@@ -550,6 +635,101 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const value = typeof raw === "string" ? raw : "";
     return /^\/files(?:[/?#]|$)/.test(value) && !value.startsWith("//") && !/[\\\r\n]/.test(value) ? value : "/files";
   };
+
+  const xml = (value: string) =>
+    value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // Lets browsers add Quantum file search as a search engine.
+  app.get("/opensearch.xml", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const body = `<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>Quantum files</ShortName>
+  <Description>Search the Quantum file-host index</Description>
+  <InputEncoding>UTF-8</InputEncoding>
+  <Image width="64" height="64" type="image/png">${xml(base)}/assets/icon.png</Image>
+  <Url type="text/html" method="get" template="${xml(base)}/files?q={searchTerms}"/>
+  <Url type="application/rss+xml" template="${xml(base)}/files/feed.xml?q={searchTerms}"/>
+</OpenSearchDescription>
+`;
+    return reply
+      .header("content-type", "application/opensearchdescription+xml; charset=utf-8")
+      .header("cache-control", "public, max-age=86400")
+      .send(body);
+  });
+
+  // RSS for any search or filter. Always safe mode: feed readers have no age gate.
+  app.get("/files/feed.xml", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const q = String((req.query as { q?: string }).q ?? "")
+      .trim()
+      .slice(0, 200);
+    const hosterFilter = String((req.query as { h?: string }).h ?? "")
+      .trim()
+      .toLowerCase();
+    const { quality, kind } = fileFilters(req);
+    const state = await getIndex();
+    const safe = filterFileIndex(entriesForMode(state.entries, "safe"), {
+      ...(quality ? { quality } : {}),
+      ...(kind ? { kind } : {}),
+    });
+    const items = (
+      q
+        ? searchFileIndex(safe, q, { limit: 100, ...(hosterFilter ? { hoster: hosterFilter } : {}) })
+        : browseFileIndex(safe, { ...(hosterFilter ? { hoster: hosterFilter } : {}), perPage: 50 }).entries
+    )
+      .slice()
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, 50);
+    const pageParams = new URLSearchParams({
+      ...(q ? { q } : {}),
+      ...(hosterFilter ? { h: hosterFilter } : {}),
+      ...(quality ? { quality } : {}),
+      ...(kind ? { type: kind } : {}),
+    }).toString();
+    const title = `Quantum files${q ? `: ${q}` : ""}${quality ? ` · ${quality}` : ""}${kind ? ` · ${kind === "series" ? "TV" : "Films"}` : ""}`;
+    const body = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+  <title>${xml(title)}</title>
+  <link>${xml(`${base}/files${pageParams ? `?${pageParams}` : ""}`)}</link>
+  <description>Newest matching links in the Quantum file-host index (safe search).</description>
+  <ttl>120</ttl>
+${items
+  .map(
+    (entry) => `  <item>
+    <title>${xml(entry.title)}</title>
+    <link>${xml(entry.url)}</link>
+    <guid isPermaLink="true">${xml(entry.url)}</guid>
+    <category>${xml(hosterLabel(entry.hoster))}</category>
+    <pubDate>${new Date(entry.addedAt || state.updatedAt || Date.now()).toUTCString()}</pubDate>
+  </item>`,
+  )
+  .join("\n")}
+</channel>
+</rss>
+`;
+    return reply
+      .header("content-type", "application/rss+xml; charset=utf-8")
+      .header("cache-control", "public, max-age=600")
+      .header("x-robots-tag", "noindex")
+      .send(body);
+  });
+
+  app.get("/files/poster", async (req, reply) => {
+    const query = req.query as { t?: string; y?: string; k?: string };
+    const title = String(query.t ?? "")
+      .trim()
+      .slice(0, 120);
+    const type = query.k === "series" ? "series" : "movie";
+    const year = Number(query.y);
+    reply.header("cache-control", "public, max-age=86400").header("x-robots-tag", "noindex");
+    if (title.length < 2) return reply.code(404).send("No poster");
+    const url = await findPoster(http, { title, type, ...(Number.isInteger(year) && year > 1900 ? { year } : {}) });
+    const proxied = url ? imageProxyUrl(requestBaseUrl(envConfig, req), url) : undefined;
+    if (!proxied) return reply.code(404).send("No poster");
+    return reply.redirect(proxied, 302);
+  });
 
   app.get("/files/adult", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
@@ -600,10 +780,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           : modeFromCookie(req.headers.cookie);
     const adult = mode === "adult";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
+    const { quality, kind } = fileFilters(req);
     try {
       const found = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         if (!adult && !isSafeCandidate(candidate)) return false;
+        if (!liveMatchesFilters(candidate.title, quality, kind)) return false;
         const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
         if (hosterFilter) return hoster === hosterFilter;
         return hoster !== "porndd";
@@ -627,12 +809,20 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         ? searchFileIndex(entriesForMode(state.entries, mode), q, {
             limit,
             ...(hosterFilter ? { hoster: hosterFilter } : {}),
+            ...(quality ? { quality } : {}),
+            ...(kind ? { kind } : {}),
           })
-        : browseFileIndex(entriesForMode(state.entries, mode), {
-            ...(hosterFilter ? { hoster: hosterFilter } : {}),
-            page: apiPage,
-            perPage: limit,
-          }).entries;
+        : browseFileIndex(
+            filterFileIndex(entriesForMode(state.entries, mode), {
+              ...(quality ? { quality } : {}),
+              ...(kind ? { kind } : {}),
+            }),
+            {
+              ...(hosterFilter ? { hoster: hosterFilter } : {}),
+              page: apiPage,
+              perPage: limit,
+            },
+          ).entries;
       if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
       const indexed = indexedEntries
         .filter((entry) => !seen.has(entry.url))
@@ -669,6 +859,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       entries: state.entries.length,
       updatedAt: state.updatedAt,
       hosts: fileIndexOverview(state.entries).hosts,
+      ...(lastRefresh ? { lastRefresh } : {}),
       sourceCount: fileIndexOverview(state.entries).sources,
       sources: {
         feeds: envConfig.files?.feeds?.map((feed) => feed.name) ?? [],
@@ -699,6 +890,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       return reply.code(400).send({ error: "No feeds, index pages or dorks configured" });
     }
     try {
+      const started = Date.now();
       const report = await refreshFileIndex(
         envConfig,
         {
@@ -710,6 +902,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         { presets },
       );
       indexState = await loadFileIndex(indexFile);
+      recordRefresh(report, started);
       sendJson(reply, report);
     } catch (error) {
       reply.code(500);
@@ -798,6 +991,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const hours = envConfig.files?.index?.refreshHours ?? 6;
     const refresh = async (): Promise<void> => {
       try {
+        const started = Date.now();
         const report = await refreshFileIndex(
           envConfig,
           {
@@ -809,6 +1003,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           { presets },
         );
         indexState = await loadFileIndex(indexFile);
+        recordRefresh(report, started);
         logger.info(
           { total: report.total, added: report.added, sources: report.sources.length },
           "file index refreshed",

@@ -285,6 +285,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
   const catalogs = cleanBool(raw.catalogs);
   const porndd = cleanBool(raw.porndd);
   const smg = cleanBool(raw.smg);
+  const streams = cleanBool(raw.streams);
   const smgCookie = cleanString(raw.smgCookie, 4096);
   const smgForums = Array.isArray(raw.smgForums)
     ? raw.smgForums
@@ -402,6 +403,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     enabled === undefined &&
     catalogs === undefined &&
     porndd === undefined &&
+    streams === undefined &&
     smg === undefined &&
     !smgCookie &&
     !smgForums?.length &&
@@ -416,6 +418,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     ...(enabled !== undefined ? { enabled } : {}),
     ...(catalogs !== undefined ? { catalogs } : {}),
     ...(porndd !== undefined ? { porndd } : {}),
+    ...(streams !== undefined ? { streams } : {}),
     ...(smg !== undefined ? { smg } : {}),
     ...(smgCookie ? { smgCookie } : {}),
     ...(smgForums?.length ? { smgForums } : {}),

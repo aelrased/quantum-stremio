@@ -9,6 +9,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Mainstream index releases as Stremio streams: with a debrid key, Rapidgator/Nitroflare/DDownload/
+  FileJoker/K2S releases from the index appear next to torrents for the matching film or episode
+  (`files.streams`, default on, toggle in Configure). Archives and adult entries are never offered.
+- Better file search: prefix matching (`S02`), typo tolerance, exact-phrase and resolution ranking,
+  and 4K/1080p/720p/SD and films/TV filters on `/files`, `/api/files` and feeds.
+- Posters for mainstream results (Cinemeta, strict title/year match, lazy-loaded through the image
+  proxy); adult results get none.
+- Source health: per-source links and status from the last refresh under "About this index" and in
+  `/api/files/status`.
+- `/files/feed.xml` RSS for any search or filter (always safe mode) and `/opensearch.xml`.
+- Configure: one-click Newznab presets with verified API endpoints — nzb.life, NZBgeek, NZBFinder,
+  DrunkenSlug, NinjaCentral; users paste their own API key.
+
 - Deeper adult sources (all adult-only, hidden in safe search): SCNLOG XXX, JAV-Load and PornBB's
   studio, HD, movie, model, JAV and VR sections, rich in FileJoker and K2S links. Amateur, celebrity
   and webcam sections are deliberately excluded. More mainstream: SCNLOG foreign-language feeds and
@@ -46,6 +59,8 @@ All notable changes to this project are documented here. The format is based on
   only in 18+ mode.
 
 ### Fixed
+
+- A files config containing only `streams` was dropped as empty during normalisation.
 
 - Thread budget was spent first-come, first-served, so sources listed after Akiba's archive never had
   threads followed; it is now split evenly. Already-harvested articles and threads are skipped on

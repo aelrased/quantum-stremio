@@ -405,3 +405,98 @@ test("operator credentials are never lent to users unless sharing is switched on
     await shared.close();
   }
 });
+
+test("mainstream index releases appear as Stremio streams for users with a debrid key", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexSourceCache } = await import("../src/sources/files/index-source.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-streams-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  const entry = (url: string, title: string, hoster: string) => ({
+    url,
+    title,
+    hoster,
+    source: "RlsBB TV",
+    addedAt: now,
+  });
+  await saveFileIndex(
+    {
+      entries: [
+        entry(
+          "https://rapidgator.net/file/aaaaaaaaaaaa1/Boston.Blue.S02E07.1080p.mkv.html",
+          "Boston.Blue.S02E07.1080p.WEB.h264-GRP.mkv",
+          "rapidgator",
+        ),
+        entry(
+          "https://nitroflare.com/view/BBBBBBBBBBBB2/Boston.Blue.S02E08.1080p.mkv",
+          "Boston.Blue.S02E08.1080p.WEB.h264-GRP.mkv",
+          "nitroflare",
+        ),
+        entry(
+          "https://filejoker.net/cccccccccccc/Boston.Blue.S02E07.XXX.mp4",
+          "Boston Blue S02E07 XXX parody",
+          "filejoker",
+        ),
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexSourceCache();
+  const { isArchive } = await import("../src/sources/files/index-source.js");
+  assert.equal(
+    isArchive({
+      title: "Show.S01E11.1080p.WEB.h264-EDITH part1 rar",
+      url: "https://nitroflare.com/view/X/a.part1.rar",
+    }),
+    true,
+  );
+  assert.equal(
+    isArchive({ title: "Show.S01E11.1080p.WEB.h264-EDITH.mkv", url: "https://nitroflare.com/view/X/a.mkv" }),
+    false,
+  );
+  const http = fakeHttp((url) => {
+    if (url.includes("cinemeta") && url.includes("/meta/")) {
+      return { meta: { id: "tt9999999", type: "series", name: "Boston Blue", year: "2025-" } };
+    }
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const withKey = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "user-key" } })).toString("base64url");
+    const res = await app.inject({ url: `/${withKey}/stream/series/tt9999999:2:7.json` });
+    assert.equal(res.statusCode, 200);
+    const titles = res
+      .json()
+      .streams.map((s: { title: string }) => s.title)
+      .join("\n");
+    assert.match(titles, /Rapidgator/, "S02E07 from the index is offered");
+    assert.ok(
+      !/S02E08/.test(
+        res
+          .json()
+          .streams.map((s: { behaviorHints?: { filename?: string } }) => s.behaviorHints?.filename)
+          .join(" "),
+      ),
+      "other episodes are not",
+    );
+    assert.ok(!titles.includes("XXX") && !titles.includes("parody"), "adult index entries never appear");
+
+    const noKey = await app.inject({ url: "/stream/series/tt9999999:2:7.json" });
+    assert.ok(!noKey.json().streams.some((s: { title: string }) => /Rapidgator/.test(s.title)), "needs a debrid key");
+
+    const optedOut = Buffer.from(
+      JSON.stringify({ v: 1, debrid: { realdebrid: "user-key" }, files: { streams: false } }),
+    ).toString("base64url");
+    const off = await app.inject({ url: `/${optedOut}/stream/series/tt9999999:2:7.json` });
+    assert.ok(!off.json().streams.some((s: { title: string }) => /Rapidgator/.test(s.title)), "can be switched off");
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+    resetIndexSourceCache();
+  }
+});

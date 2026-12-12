@@ -71,5 +71,25 @@
     }
   });
 
+  // Posters that fail to load (no artwork found) are removed so the card falls back to text only.
+  document.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement) || !img.hasAttribute("data-poster")) return;
+      img.closest(".has-poster")?.classList.remove("has-poster");
+      img.remove();
+    },
+    true,
+  );
+
+  // …including any that already failed before this script ran.
+  for (const img of document.querySelectorAll("img[data-poster]")) {
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth === 0) {
+      img.closest(".has-poster")?.classList.remove("has-poster");
+      img.remove();
+    }
+  }
+
   window.Quantum = { toast, copyText };
 })();

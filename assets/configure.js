@@ -193,6 +193,7 @@
     for (const [key, id] of Object.entries(SOURCES)) setChecked(id, torrent[key] !== false);
     setChecked("animeEnabled", cfg.anime?.enabled !== false);
     setChecked("subtitlesEnabled", cfg.subtitles !== false);
+    setChecked("indexStreams", cfg.files?.streams !== false);
 
     for (const entry of cfg.newznab || []) addRow("newznab", entry);
     for (const entry of cfg.torznab || []) addRow("torznab", entry);
@@ -404,6 +405,8 @@
     const cookie = val("smgCookie");
     if (cookie) files.smgCookie = cookie;
     else delete files.smgCookie;
+    if (checked("indexStreams")) delete files.streams;
+    else files.streams = false;
     if (checked("pornddEnabled")) delete files.porndd;
     else files.porndd = false;
     if (checked("smgEnabled")) delete files.smg;
@@ -709,6 +712,26 @@
         const label = li.querySelector(".name label")?.firstChild?.textContent?.trim();
         toast(`${label} moved to position ${[...li.parentElement.children].indexOf(li) + 1}`);
       }
+      return;
+    }
+
+    const indexerButton = target.closest("[data-indexer]");
+    if (indexerButton) {
+      let info;
+      try {
+        info = JSON.parse(indexerButton.getAttribute("data-indexer") || "{}");
+      } catch {
+        return;
+      }
+      const existing = [...$("newznab").children].find(
+        (row) => row.querySelector('[data-k="url"]').value.trim() === info.url,
+      );
+      const row = existing || addRow("newznab", info);
+      row?.querySelector('[data-k="key"]')?.focus();
+      toast(
+        existing ? `${info.name} is already added — paste your API key` : `${info.name} added — paste your API key`,
+      );
+      scheduleRender();
       return;
     }
 

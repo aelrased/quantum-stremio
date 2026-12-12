@@ -28,6 +28,15 @@ const TORRENT_SOURCES: Array<{ key: keyof typeof DEFAULT_TORRENT_SOURCES; id: st
   { key: "archive", id: "srcArchive", label: "Internet Archive", note: "Public-domain film, direct streams" },
 ];
 
+/** Popular Newznab indexers (API endpoints verified); users paste their own API key. */
+const NEWZNAB_PRESETS = [
+  { name: "nzb.life", url: "https://api.nzb.life/api", categories: [2000, 5000] },
+  { name: "NZBgeek", url: "https://api.nzbgeek.info/api", categories: [2000, 5000] },
+  { name: "NZBFinder", url: "https://nzbfinder.ws/api", categories: [2000, 5000] },
+  { name: "DrunkenSlug", url: "https://drunkenslug.com/api", categories: [2000, 5000] },
+  { name: "NinjaCentral", url: "https://ninjacentral.co.za/api", categories: [2000, 5000] },
+];
+
 const STARTER_DORKS = [
   "site:filejoker.net 1080p",
   '"filejoker" 1080p',
@@ -308,6 +317,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <div class="toggles-2">
         ${toggle("animeEnabled", "Anime catalogs", "AniList metadata and seasonal catalogs", true)}
         ${toggle("subtitlesEnabled", "Subtitles", "OpenSubtitles v3 inside Stremio", true)}
+        ${toggle("indexStreams", "File-host releases", "Rapidgator, Nitroflare and more from the public index, unlocked by your debrid account", true)}
       </div>
     </section>
 
@@ -316,6 +326,14 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <h3 class="subhead">Newznab</h3>
       <div class="rows" id="newznab" data-kind="indexer" data-empty="No Newznab indexers"></div>
       <button class="btn small secondary row-add" type="button" data-add="newznab">${icon("plus")}Add Newznab indexer</button>
+      <div class="quick-add" role="group" aria-label="Quick add a Newznab indexer">
+        <span class="hint m0">Quick add:</span>
+        ${NEWZNAB_PRESETS.map(
+          (i) =>
+            `<button class="chip small" type="button" data-indexer="${esc(JSON.stringify(i))}">${icon("plus")}${esc(i.name)}</button>`,
+        ).join("")}
+      </div>
+      <p class="hint">Quick add fills in the indexer's API address; paste your own API key from your account on that site.</p>
       <h3 class="subhead">Torznab</h3>
       <div class="rows" id="torznab" data-kind="indexer" data-empty="No Torznab indexers"></div>
       <button class="btn small secondary row-add" type="button" data-add="torznab">${icon("plus")}Add Torznab indexer</button>
@@ -509,8 +527,19 @@ export function filesPage(
     mode?: "safe" | "adult";
     /** Index matches withheld by safe search. */
     hidden?: number;
+    /** Resolution filter: 2160p, 1080p, 720p or sd. */
+    quality?: string;
+    /** Films or TV only. */
+    kind?: "movie" | "series";
     /** Browsing the index without a query. */
     browse?: { page: number; hasMore: boolean };
+    /** Per-source results of the last refresh. */
+    health?: {
+      at: number;
+      durationMs: number;
+      added: number;
+      sources: Array<{ name: string; found: number; errors: number; adult: boolean; error?: string }>;
+    };
     /** Public index overview for the current mode. */
     overview?: { total: number; hosts: Record<string, number>; sources: number; refreshHours: number; all: number };
   } = {},
@@ -518,19 +547,28 @@ export function filesPage(
   const sort = opts.sort === "newest" ? "newest" : "relevance";
   const hoster = opts.hoster ?? "";
   const adult = opts.mode === "adult";
+  const quality = opts.quality ?? "";
+  const kind = opts.kind ?? "";
   const here = (() => {
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
       ...(hoster ? { h: hoster } : {}),
       ...(sort === "newest" ? { sort } : {}),
+      ...(quality ? { quality } : {}),
+      ...(kind ? { type: kind } : {}),
     }).toString();
     return `/files${search ? `?${search}` : ""}`;
   })();
-  const href = (params: { h?: string; sort?: string; p?: number }) => {
+  // Links keep the current quality/type filters unless they set them explicitly.
+  const href = (params: { h?: string; sort?: string; p?: number; quality?: string; kind?: string }) => {
+    const q2 = params.quality ?? quality;
+    const k2 = params.kind ?? kind;
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
       ...(params.h ? { h: params.h } : {}),
       ...(params.sort === "newest" ? { sort: "newest" } : {}),
+      ...(q2 ? { quality: q2 } : {}),
+      ...(k2 ? { type: k2 } : {}),
       ...(params.p && params.p > 1 ? { p: String(params.p) } : {}),
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
@@ -592,18 +630,23 @@ export function filesPage(
             `<a class="btn small${n === 0 ? "" : " secondary"}" href="${esc(i.playUrl as string)}" data-open rel="noreferrer" aria-label="Open on ${esc(i.hosterLabel)}">${n === 0 ? icon("play") : ""}${esc(i.hosterLabel)}</a>`,
         )
         .join("");
-      return `<article class="glass result">
+      const poster = g.items.find((i) => i.poster)?.poster;
+      return `<article class="glass result${poster ? " has-poster" : ""}">
+  ${poster ? `<img class="poster" src="${esc(poster)}" alt="" width="72" height="108" loading="lazy" decoding="async" data-poster/>` : ""}
+  <div class="result-body">
   <div class="title" title="${esc(g.title)}">${esc(displayTitle(g.title))}</div>
   <div class="meta">
     ${quality ? `<span class="tag strong">${esc(quality)}</span>` : ""}
     ${size ? `<span class="tag">${esc(size)}</span>` : ""}
     ${sources.map((src) => `<span class="tag">${esc(src)}</span>`).join("")}
     ${g.items.length > 1 ? `<span class="tag">${g.items.length} hosts</span>` : ""}
+    ${/\.(?:rar|zip|7z)\b|\bpart\d+[ .]rar\b/i.test(g.title) ? `<span class="tag" title="Split or packed archive: download and extract, it will not stream">Archive</span>` : ""}
   </div>
   <div class="hosts">${hostButtons}</div>
   <div class="actions">
     ${first.playUrl ? `<button class="btn small ghost" type="button" data-copy="${esc(first.playUrl)}" aria-label="Copy link to ${esc(g.title.slice(0, 80))}">${icon("copy")}Copy link</button>` : ""}
     ${first.pageUrl ? `<a class="btn small ghost" href="${esc(first.pageUrl)}" target="_blank" rel="noreferrer nofollow">${icon("external")}Host page</a>` : ""}
+  </div>
   </div>
 </article>`;
     })
@@ -640,6 +683,35 @@ export function filesPage(
     <div><strong>${ov.sources.toLocaleString("en")}</strong><span>sources contributed</span></div>
     <div><strong>${opts.index?.updatedAt ? esc(relativeTime(opts.index.updatedAt)) : "—"}</strong><span>last refresh${ov.refreshHours > 0 ? ` · every ${ov.refreshHours} h` : ""}</span></div>
   </div>
+  ${
+    opts.health
+      ? (
+          () => {
+            const h = opts.health;
+            const shown = h.sources.filter((src) => adult || !src.adult);
+            const hiddenAdult = h.sources.filter((src) => !adult && src.adult);
+            const rows = shown
+              .map(
+                (src) =>
+                  `<tr><td>${esc(src.name)}</td><td class="num">${src.found.toLocaleString("en")}</td><td>${
+                    src.errors
+                      ? `<span class="state bad" title="${esc(src.error ?? "")}">${src.found ? "partly failed" : "failed"}</span>`
+                      : `<span class="state ok">ok</span>`
+                  }</td></tr>`,
+              )
+              .join("");
+            const adultRow = hiddenAdult.length
+              ? `<tr><td class="muted">${hiddenAdult.length} adult source${hiddenAdult.length === 1 ? "" : "s"} (shown in 18+ mode)</td><td class="num">${hiddenAdult
+                  .reduce((n, src) => n + src.found, 0)
+                  .toLocaleString("en")}</td><td></td></tr>`
+              : "";
+            return `<details class="health"><summary>Sources · last run ${esc(relativeTime(h.at))} · ${h.added.toLocaleString("en")} new links · ${Math.round(h.durationMs / 1000)} s</summary>
+  <div class="table-wrap"><table><thead><tr><th>Source</th><th class="num">Links seen</th><th>Status</th></tr></thead><tbody>${rows}${adultRow}</tbody></table></div>
+</details>`;
+          }
+        )()
+      : ""
+  }
   <p class="hint">Open to everyone, no account needed. Links come from public forums, RSS feeds and search engines; FileJoker itself is never crawled. Quantum stores links only, never files. Machine-readable: <a href="${esc(baseUrl)}/api/files">/api/files</a> · <a href="${esc(baseUrl)}/api/files/status">/api/files/status</a>.</p>
 </section>`
     : "";
@@ -662,6 +734,8 @@ export function filesPage(
   const sortForm = `<form method="get" action="${esc(baseUrl)}/files">
     <input type="hidden" name="q" value="${esc(query)}"/>
     ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
+    ${quality ? `<input type="hidden" name="quality" value="${esc(quality)}"/>` : ""}
+    ${kind ? `<input type="hidden" name="type" value="${esc(kind)}"/>` : ""}
     <label class="hint m0" for="sort">Sort</label>
     <select id="sort" name="sort" data-autosubmit>
       <option value="relevance"${sort === "relevance" ? " selected" : ""}>Relevance</option>
@@ -687,13 +761,43 @@ export function filesPage(
   <input id="q" name="q" type="search" value="${esc(query)}" placeholder="Title, release name or filename" enterkeyhint="search" data-search${query ? "" : " autofocus"}/>
   ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
   ${sort === "newest" ? `<input type="hidden" name="sort" value="newest"/>` : ""}
+  ${quality ? `<input type="hidden" name="quality" value="${esc(quality)}"/>` : ""}
+  ${kind ? `<input type="hidden" name="type" value="${esc(kind)}"/>` : ""}
   <button class="btn" type="submit">${icon("search")}<span>Search</span></button>
 </form>
 ${modeBar}
 <nav class="chips" aria-label="Filter by host">${chips}</nav>
+<nav class="chips filters" aria-label="Filter by quality and type">
+  ${[
+    ["", "Any quality"],
+    ["2160p", "4K"],
+    ["1080p", "1080p"],
+    ["720p", "720p"],
+    ["sd", "SD"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<a class="chip small" href="${esc(href({ h: hoster, sort, quality: id ?? "" }))}"${quality === id ? ' aria-current="true"' : ""}>${esc(label ?? "")}</a>`,
+    )
+    .join("")}
+  <span class="divider" aria-hidden="true"></span>
+  ${[
+    ["", "Films & TV"],
+    ["movie", "Films"],
+    ["series", "TV"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<a class="chip small" href="${esc(href({ h: hoster, sort, kind: id ?? "" }))}"${kind === id ? ' aria-current="true"' : ""}>${esc(label ?? "")}</a>`,
+    )
+    .join("")}
+</nav>
 <div class="toolbar">
   <p class="hint m0" role="status">${status}</p>
+  <div class="row">
   ${query ? sortForm : ""}
+  <a class="btn small ghost" href="${esc(`${baseUrl}/files/feed.xml${here.includes("?") ? here.slice(here.indexOf("?")) : ""}`)}" title="RSS feed of the newest safe matches">${icon("feed")}RSS</a>
+  </div>
 </div>
 ${unlock}
 ${results.length ? `<div class="results">${cards}</div>${hiddenNote}${pager}` : empty}

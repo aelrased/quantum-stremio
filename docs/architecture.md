@@ -167,6 +167,8 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `/privacy` | What is stored and the 18+ policy. |
 | `/l/<token>`, `/<cfg>/l/<token>` | Hoster link redirect; the `<cfg>` form unlocks through the visitor's own accounts (cache keyed per account). |
 | `/files/adult`, `POST /files/mode` | 18+ confirmation and the file-search mode cookie (safe by default). |
+| `/files/feed.xml`, `/opensearch.xml` | Safe-mode RSS per search/filter; browser search-engine description. |
+| `/files/poster` | Poster for a mainstream release name via Cinemeta (cached 24 h, strict title/year match), redirected through `/img`. |
 | `/assets/:name` | Bundled icon, stylesheet and scripts; `?v=<hash>` URLs are cached as immutable. |
 | `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |

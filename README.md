@@ -124,6 +124,11 @@ FileJoker has no public search, so Quantum keeps a **local index** of file-host 
 the third-party RSS feeds, forum listings and search-engine dorks you configure. FileJoker's
 `robots.txt` is `Disallow: /`, so **Quantum never crawls FileJoker itself**.
 
+- **In Stremio too:** with a debrid key, mainstream releases from the index (Rapidgator,
+  Nitroflare, DDownload…) appear as streams next to torrents for the matching film or episode
+  (`files.streams`, on by default).
+- **Search:** prefix matching (`S02`, `2160`), typo tolerance, exact-phrase ranking, 4K/1080p/720p
+  and films/TV filters, posters for mainstream results, RSS per search and OpenSearch.
 - **Public:** anyone can browse the newest links at `/files` or search (`?q=…&h=filejoker`,
   `sort=newest`); JSON at `/api/files`. Visitors who saved their settings on the device open links
   through their own debrid account.
@@ -181,6 +186,9 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/l/:token` · `/:config/l/:token` | Resolve a file-hoster link and redirect (the second form unlocks through the visitor's own accounts) |
 | `/files` · `/api/files` | Browser · JSON file search (safe by default; `nsfw=1` or 18+ mode for adult) |
 | `/files/adult` · `POST /files/mode` | 18+ confirmation · set or clear the file-search mode cookie |
+| `/files/feed.xml` | RSS of the newest safe matches for any search or filter (`q`, `h`, `quality`, `type`) |
+| `/files/poster` | Cinemeta poster for a mainstream release name (redirects to the image proxy) |
+| `/opensearch.xml` | Add Quantum file search to a browser's search engines |
 | `/api/files/status` · `/api/files/refresh` | Index status · refresh (`x-index-token`) |
 | `/configure` · `/:config/configure` | Configurator (the second form reloads an existing link's settings) |
 | `/privacy` | What is stored (no accounts, no analytics) and the 18+ policy |

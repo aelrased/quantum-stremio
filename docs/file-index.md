@@ -221,6 +221,28 @@ Where it is used:
   `/<cfg>/l/<token>` so FileJoker, K2S and TezFiles unlock through the visitor's own accounts. The
   hoster cache is keyed per account, so unlocked links are never served to someone else.
 
+### Search
+
+`searchFileIndex` scores each entry by token coverage — exact tokens, prefixes (`S02` → `S02E07`,
+`2160` → `2160p`) and substrings — adds a bonus for the exact phrase and for 2160p/1080p/720p, and
+breaks ties by recency. When nothing matches, a second pass tolerates one or two typos per word
+(`interstelar`). `quality` (`2160p`, `1080p`, `720p`, `sd`) and `type` (`movie`, `series`) filter
+both search and browsing on `/files`, `/api/files` and `/files/feed.xml`.
+
+### In Stremio
+
+`files.streams` (default on) adds the index as a stream source for films and episodes when the user
+has a debrid key. It searches only safe-classified entries on playable hosts, skips archives
+(`.rar`, `.partN`), and leaves title/year/episode matching to the normal ranking, so a release
+appears under the same rules as a torrent.
+
+### Posters and source health
+
+Mainstream results on `/files` show a Cinemeta poster, looked up from the release name with a strict
+title (and film year) match and cached for 24 h; adult results never get artwork. "About this index"
+lists each source's links and status from the last refresh (`/api/files/status` → `lastRefresh`);
+in safe mode adult sources are summarised as a count.
+
 ### Safe search and 18+ mode
 
 Most hoster links are unlabelled, so content safety is decided at query time by

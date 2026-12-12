@@ -1570,3 +1570,92 @@ textarea {
   flex: 0 0 auto;
   color: var(--muted);
 }
+
+/* ---------- result posters (mainstream only) ---------- */
+.result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.result.has-poster {
+  flex-direction: row;
+  gap: 14px;
+}
+.result .poster {
+  flex: none;
+  width: 72px;
+  height: 108px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+.chips.filters {
+  margin-top: 8px;
+  align-items: center;
+}
+.chip.small {
+  min-height: 30px;
+  padding: 4px 11px;
+  font-size: 12.5px;
+}
+.chips .divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line-strong);
+  margin: 0 4px;
+}
+.quick-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+}
+.quick-add .chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- index health ---------- */
+.health {
+  margin: 6px 0 12px;
+  border-top: 1px solid var(--line);
+}
+.health > summary {
+  cursor: pointer;
+  padding: 12px 0 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.health table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.health th,
+.health td {
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+}
+.health th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+}
+.health .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.state.bad {
+  color: var(--bad);
+}

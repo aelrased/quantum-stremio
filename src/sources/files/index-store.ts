@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { normalizeText, significantTokens } from "../../core/title.js";
+import { normalizeText, parseReleaseName, significantTokens } from "../../core/title.js";
 import type { HosterId } from "../hosters/index.js";
 import { hosterIdForUrl } from "../hosters/index.js";
 
@@ -172,11 +172,83 @@ export interface FileIndexSearchOptions {
   limit?: number;
   hoster?: string;
   minCoverage?: number;
+  /** Only this resolution: "2160p", "1080p", "720p" or "sd" (anything lower or unknown). */
+  quality?: string;
+  /** Only films (no season/episode marker) or only TV (has one). */
+  kind?: "movie" | "series";
+}
+
+interface SearchDoc {
+  text: string;
+  tokens: string[];
+  tokenSet: Set<string>;
+  quality?: string;
+  series: boolean;
+}
+
+const docCache = new WeakMap<FileIndexEntry, SearchDoc>();
+
+function docFor(entry: FileIndexEntry): SearchDoc {
+  let doc = docCache.get(entry);
+  if (!doc) {
+    const text = normalizeText(`${entry.title} ${fileIndexFilename(entry.url)}`);
+    const tokens = significantTokens(text);
+    const parsed = parseReleaseName(entry.title);
+    doc = {
+      text,
+      tokens,
+      tokenSet: new Set(tokens),
+      ...(parsed.quality ? { quality: parsed.quality } : {}),
+      series: parsed.season !== undefined || parsed.episode !== undefined || /\bs\d{1,2}e\d{1,3}\b/.test(text),
+    };
+    docCache.set(entry, doc);
+  }
+  return doc;
+}
+
+/** Edit distance ≤ max (Levenshtein with early exit), for typo tolerance. */
+function withinEdits(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min((prev[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+      row.push(value);
+      if (value < best) best = value;
+    }
+    if (best > max) return false;
+    prev = row;
+  }
+  return (prev[b.length] ?? max + 1) <= max;
+}
+
+function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
+  if (doc.tokenSet.has(token)) return 1;
+  // Prefixes: "s02" finds "s02e07", "2160" finds "2160p", "inters" finds "interstellar".
+  if (token.length >= 2 && doc.tokens.some((t) => t.startsWith(token))) return 0.9;
+  if (token.length >= 4 && doc.text.includes(token)) return 0.8;
+  if (fuzzy && token.length >= 5) {
+    const max = token.length >= 8 ? 2 : 1;
+    if (doc.tokens.some((t) => t.length >= 4 && withinEdits(token, t, max))) return 0.7;
+  }
+  return 0;
+}
+
+const QUALITY_BONUS: Record<string, number> = { "2160p": 0.06, "1080p": 0.04, "720p": 0.02 };
+
+function qualityMatches(doc: SearchDoc, wanted: string | undefined): boolean {
+  if (!wanted) return true;
+  if (wanted === "sd") return !doc.quality || !/^(2160p|1080p|720p)$/.test(doc.quality);
+  return doc.quality === wanted;
 }
 
 /**
- * Rank index entries against a free-text query. Coverage of the query's
- * significant tokens decides; recency breaks ties. No fuzzy noise.
+ * Rank index entries against a free-text query: token coverage (exact, prefix and substring
+ * matches), an exact-phrase bonus, then resolution and recency. When nothing matches, a second
+ * pass tolerates small typos ("interstelar" → "interstellar").
  */
 export function searchFileIndex(
   entries: FileIndexEntry[],
@@ -187,22 +259,40 @@ export function searchFileIndex(
   if (!tokens.length) return [];
   const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
   const minCoverage = opts.minCoverage ?? 0.6;
-  const scored: Array<{ entry: FileIndexEntry; coverage: number }> = [];
-  for (const entry of entries) {
-    if (opts.hoster && entry.hoster !== opts.hoster) continue;
-    const text = normalizeText(`${entry.title} ${fileIndexFilename(entry.url)}`);
-    const haystack = new Set(significantTokens(text));
-    let hits = 0;
-    for (const token of tokens) {
-      if (haystack.has(token)) hits += 1;
-      else if (token.length >= 4 && text.includes(token)) hits += 1;
+  const phrase = normalizeText(query);
+  const run = (fuzzy: boolean) => {
+    const scored: Array<{ entry: FileIndexEntry; score: number }> = [];
+    for (const entry of entries) {
+      if (opts.hoster && entry.hoster !== opts.hoster) continue;
+      const doc = docFor(entry);
+      if (opts.kind && (opts.kind === "series") !== doc.series) continue;
+      if (!qualityMatches(doc, opts.quality)) continue;
+      let hits = 0;
+      for (const token of tokens) hits += tokenScore(token, doc, fuzzy);
+      const coverage = hits / tokens.length;
+      if (coverage < minCoverage) continue;
+      const exact = phrase.length >= 3 && doc.text.includes(phrase) ? 0.3 : 0;
+      scored.push({ entry, score: coverage + exact + (QUALITY_BONUS[doc.quality ?? ""] ?? 0) });
     }
-    const coverage = hits / tokens.length;
-    if (coverage < minCoverage) continue;
-    scored.push({ entry, coverage });
-  }
-  scored.sort((a, b) => b.coverage - a.coverage || b.entry.addedAt - a.entry.addedAt);
+    scored.sort((a, b) => b.score - a.score || b.entry.addedAt - a.entry.addedAt);
+    return scored;
+  };
+  let scored = run(false);
+  if (!scored.length) scored = run(true);
   return scored.slice(0, limit).map((hit) => hit.entry);
+}
+
+/** Entries matching only the quality/kind filters, for browsing without a query. */
+export function filterFileIndex(
+  entries: FileIndexEntry[],
+  opts: Pick<FileIndexSearchOptions, "quality" | "kind">,
+): FileIndexEntry[] {
+  if (!opts.quality && !opts.kind) return entries;
+  return entries.filter((entry) => {
+    const doc = docFor(entry);
+    if (opts.kind && (opts.kind === "series") !== doc.series) return false;
+    return qualityMatches(doc, opts.quality);
+  });
 }
 
 /** Parse a stored index file, tolerating old or partial files. */

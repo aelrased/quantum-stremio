@@ -108,6 +108,11 @@ export interface FilesConfig {
   /** Advertise the file-host catalogs in the manifest. Opt-in. */
   catalogs?: boolean;
   porndd?: boolean;
+  /**
+   * Offer mainstream releases from the file-host index as Stremio streams (needs a debrid
+   * account; premium hosts are unlocked through it). Default on.
+   */
+  streams?: boolean;
   smg?: boolean;
   /** forums.socialmediagirls.com session cookie (for hidden links). */
   smgCookie?: string;

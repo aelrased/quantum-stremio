@@ -178,6 +178,7 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.enabled` | boolean | on (sources), catalogs off | `false` turns off all file sources. |
 | `files.catalogs` | boolean | — | Advertise the file-host catalogs. |
 | `files.porndd` | boolean | `true` | PornDD keyless search and RSS, resolved straight to MP4 (adult queries only). |
+| `files.streams` | boolean | `true` | Offer mainstream releases from the file-host index (Rapidgator, Nitroflare, DDownload, FileJoker, K2S…) as Stremio streams for movies and episodes. Needs a debrid key (premium hosts unlock through it); only safe-classified, non-archive entries are offered. |
 | `files.smg` | boolean | `true` | Social Media Girls search (adult queries only). |
 | `files.smgCookie` | string (≤ 4096) | — | `forums.socialmediagirls.com` session cookie; reveals hidden links and enables the SMG forum feeds in the index. |
 | `files.smgForums` | integer[] | `[33, 155, 138]` | XenForo forum ids (up to 25). Live search uses these instead of the defaults; the index reads them in addition to the defaults. |

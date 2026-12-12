@@ -13,7 +13,7 @@ import { createDebridProviders } from "../debrid/index.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
-import { hosterLabel } from "../sources/hosters/index.js";
+import { DEBRID_ONLY_HOSTERS, type HosterId, hosterLabel } from "../sources/hosters/index.js";
 
 export interface StreamDeps {
   http: HttpClient;
@@ -84,7 +84,11 @@ function streamEntry(
     const label = hosterLabel(candidate.hoster);
     if (!(candidate.sourceLabel ?? "").includes(label)) details.push(label);
     // Premium hosts are unlocked through any configured debrid account.
-    if (["filejoker", "keep2share", "tezfiles"].includes(candidate.hoster) && configuredDebrids(config).length) {
+    if (
+      (["filejoker", "keep2share", "tezfiles"].includes(candidate.hoster) ||
+        DEBRID_ONLY_HOSTERS.has(candidate.hoster as HosterId)) &&
+      configuredDebrids(config).length
+    ) {
       details.push(`⇄ ${configuredDebrids(config).map(providerBadge).join("+")}`);
     }
   }

@@ -14,6 +14,7 @@ const SOURCE_TRUST: Record<string, number> = {
   knaben: 0.01,
   torrentscsv: 0.0,
   web: 0.02,
+  index: 0.02,
 };
 
 function tokenHit(queryToken: string, candidateTokens: Set<string>, joined: string): number {

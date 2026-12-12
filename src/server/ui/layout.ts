@@ -121,6 +121,7 @@ ${opts.noindex ? '<meta name="robots" content="noindex,nofollow"/>' : ""}
 <link rel="icon" type="image/png" href="${esc(png)}"/>
 <link rel="apple-touch-icon" href="${esc(png)}"/>
 <link rel="stylesheet" href="${esc(assetUrl(baseUrl, "site.css"))}"/>
+<link rel="search" type="application/opensearchdescription+xml" title="Quantum files" href="${esc(baseUrl)}/opensearch.xml"/>
 <meta property="og:type" content="website"/>
 <meta property="og:title" content="${esc(opts.title)}"/>
 <meta property="og:description" content="${esc(description)}"/>

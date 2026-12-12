@@ -1009,3 +1009,120 @@ test("already-harvested threads are not fetched again on the next refresh", asyn
     clearRobotsCache();
   }
 });
+
+test("index search: prefixes, typo tolerance, phrase ranking and filters", async () => {
+  const { searchFileIndex, filterFileIndex } = await import("../src/sources/files/index-store.js");
+  const now = Date.now();
+  const e = (title: string, i: number) => ({
+    url: `https://rapidgator.net/file/${String(i).padStart(12, "0")}/x.mkv`,
+    title,
+    hoster: "rapidgator" as const,
+    source: "RlsBB",
+    addedAt: now - i,
+  });
+  const entries = [
+    e("Boston.Blue.S02E07.1080p.WEB.h264-GRP.mkv", 1),
+    e("Boston.Blue.S02E08.720p.WEB.h264-GRP.mkv", 2),
+    e("Interstellar.2014.2160p.UHD.BluRay.mkv", 3),
+    e("The.Blue.Boston.Marathon.2024.1080p.mkv", 4),
+    e("Interstellar.Documentary.2015.720p.mkv", 5),
+  ];
+  assert.equal(searchFileIndex(entries, "S02").length, 2, "S02 prefix-matches S02E07/S02E08");
+  assert.equal(searchFileIndex(entries, "interstelar")[0]?.title, "Interstellar.2014.2160p.UHD.BluRay.mkv", "typo");
+  assert.equal(searchFileIndex(entries, "boston blue")[0]?.title.startsWith("Boston.Blue"), true, "phrase first");
+  assert.deepEqual(
+    searchFileIndex(entries, "boston", { quality: "720p" }).map((x) => x.title),
+    ["Boston.Blue.S02E08.720p.WEB.h264-GRP.mkv"],
+  );
+  assert.equal(searchFileIndex(entries, "interstellar", { kind: "series" }).length, 0);
+  assert.equal(filterFileIndex(entries, { kind: "series" }).length, 2);
+  assert.equal(filterFileIndex(entries, { quality: "2160p" }).length, 1);
+});
+
+test("posters, RSS, OpenSearch and source health are served safely", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { clearPosterCache } = await import("../src/server/posters.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-posters-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://rapidgator.net/file/000000000001/x.mkv",
+          title: "Boston.Blue.S02E07.1080p.WEB.h264-GRP.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB TV",
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/abcdefabcdef/y.mp4",
+          title: "Lena Paul 1080p",
+          hoster: "filejoker",
+          source: "PornBB XXX Videos",
+          addedAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  clearPosterCache();
+  const lookups: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.includes("cinemeta")) {
+      lookups.push(url);
+      return {
+        json: {
+          metas: [
+            {
+              id: "tt1",
+              type: "series",
+              name: "Boston Blue",
+              poster: "https://images.metahub.space/poster/medium/tt1/img",
+              releaseInfo: "2025-",
+            },
+          ],
+        },
+      };
+    }
+    return { text: "" };
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const page = await app.inject({ url: "/files" });
+    assert.match(page.body, /\/files\/poster\?t=Boston\+Blue&amp;k=series/, "mainstream result gets a poster");
+    const adultPage = await app.inject({ url: "/files", headers: { cookie: "qntm_mode=adult" } });
+    assert.ok(adultPage.body.includes("Lena Paul"));
+    assert.ok(!/poster\?t=Lena/.test(adultPage.body), "adult results never get a poster lookup");
+
+    const poster = await app.inject({ url: "/files/poster?t=Boston%20Blue&k=series" });
+    assert.equal(poster.statusCode, 302);
+    assert.match(String(poster.headers.location), /\/img\//);
+    const none = await app.inject({ url: "/files/poster?t=Nothing%20Here&k=movie" });
+    assert.equal(none.statusCode, 404);
+
+    const feed = await app.inject({ url: "/files/feed.xml?type=series" });
+    assert.equal(feed.statusCode, 200);
+    assert.match(String(feed.headers["content-type"]), /rss/);
+    assert.ok(feed.body.includes("Boston.Blue.S02E07"));
+    const adultFeed = await app.inject({ url: "/files/feed.xml", headers: { cookie: "qntm_mode=adult" } });
+    assert.ok(!adultFeed.body.includes("Lena Paul"), "feeds are always safe mode");
+
+    const open = await app.inject({ url: "/opensearch.xml" });
+    assert.match(open.body, /files\?q=\{searchTerms\}/);
+    assert.ok((await app.inject({ url: "/" })).body.includes('rel="search"'));
+
+    const configure = await app.inject({ url: "/configure" });
+    assert.ok(configure.body.includes("https://api.nzb.life/api"), "nzb.life quick add");
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+    clearPosterCache();
+  }
+});
