@@ -353,10 +353,12 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
         const url = cleanUrl(entry.url, "Index page URL");
         if (!url) continue;
         const count = cleanNumber(entry.pages, 1, 50);
+        const follow = cleanBool(entry.follow);
         out.push({
           name: cleanString(entry.name, 48) ?? new URL(url).hostname,
           url,
           ...(count && count > 1 ? { pages: count } : {}),
+          ...(follow !== undefined ? { follow } : {}),
         });
       }
       if (out.length) pages = out;

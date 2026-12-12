@@ -87,6 +87,8 @@ export interface FileIndexPage {
   /** `{page}` is replaced with the page number when `pages` > 1. */
   url: string;
   pages?: number;
+  /** Follow same-site thread/article links once. Default true. */
+  follow?: boolean;
 }
 
 export interface FileIndexConfig {

@@ -91,6 +91,41 @@ function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
 const MAX_ARTICLE_FETCHES = 25;
+const MAX_THREADS_PER_REFRESH = 120;
+
+interface CrawlBudget {
+  threads: number;
+  visited: Set<string>;
+}
+
+/** Same-site forum thread links worth following once. */
+function threadLinks(html: string, pageUrl: string, limit: number): string[] {
+  let origin = "";
+  try {
+    origin = new URL(pageUrl).origin;
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const match of html.matchAll(/<a\b[^>]+href=["']([^"']+)["']/gi)) {
+    const url = absoluteUrl(match[1] ?? "", pageUrl);
+    if (!url) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    if (parsed.origin !== origin) continue;
+    if (!/\/(?:threads|topic|viewtopic)\/|showthread\.php/i.test(parsed.pathname)) continue;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 
 function cleanAnchorText(value: string): string {
   return decodeHtmlEntities(value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
@@ -218,7 +253,12 @@ function withPageNumber(url: string, page: number): string {
   return `${url}${separator}page=${page}`;
 }
 
-async function crawlPage(page: FileIndexPage, ctx: IndexContext, now: number): Promise<FileIndexEntry[]> {
+async function crawlPage(
+  page: FileIndexPage,
+  ctx: IndexContext,
+  now: number,
+  budget: CrawlBudget,
+): Promise<FileIndexEntry[]> {
   const templated = page.url.includes("{page}");
   const maxPages = templated
     ? Math.max(1, Math.min(50, page.pages ?? 1))
@@ -238,6 +278,21 @@ async function crawlPage(page: FileIndexPage, ctx: IndexContext, now: number): P
       break;
     }
     entries.push(...extractPageEntries(html, url, page.name, now));
+
+    if (page.follow !== false && budget.threads > 0) {
+      for (const thread of threadLinks(html, url, 20)) {
+        if (budget.threads <= 0) break;
+        if (budget.visited.has(thread)) continue;
+        budget.visited.add(thread);
+        budget.threads -= 1;
+        try {
+          const threadHtml = await fetchHtml(thread, ctx, { headers: cookieFor(thread, ctx) });
+          entries.push(...extractPageEntries(threadHtml, thread, page.name, now));
+        } catch (error) {
+          ctx.logger.debug({ err: String(error), url: thread }, "index thread failed");
+        }
+      }
+    }
 
     if (templated) {
       url = n < maxPages ? page.url.replace(/\{page\}/g, String(n + 1)) : undefined;
@@ -285,6 +340,7 @@ export async function refreshFileIndex(
     ...smgFeedSources(config),
   ]);
   const pages = [...(config.files?.index?.pages ?? []), ...presetPages(presets)];
+  const budget: CrawlBudget = { threads: MAX_THREADS_PER_REFRESH, visited: new Set() };
 
   for (const feed of feeds) {
     scanned += 1;
@@ -300,7 +356,7 @@ export async function refreshFileIndex(
   for (const page of pages) {
     scanned += 1;
     try {
-      const entries = await crawlPage(page, ctx, now);
+      const entries = await crawlPage(page, ctx, now, budget);
       found.push(...entries);
       sources.push({ name: page.name, found: entries.length });
     } catch (error) {

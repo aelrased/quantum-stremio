@@ -11,6 +11,7 @@ export interface IndexPreset {
   kind: "rss" | "page";
   url: string;
   pages?: number;
+  follow?: boolean;
   adult?: boolean;
 }
 
@@ -22,6 +23,15 @@ export const INDEX_PRESETS: IndexPreset[] = [
     name: "Akiba-Online",
     kind: "rss",
     url: "https://www.akiba-online.com/forums/-/index.rss",
+    adult: true,
+  },
+  {
+    id: "akiba-posts",
+    name: "Akiba-Online latest posts",
+    kind: "page",
+    url: "https://www.akiba-online.com/whats-new/posts/",
+    pages: 5,
+    follow: true,
     adult: true,
   },
 ];
@@ -73,5 +83,6 @@ export function presetPages(presets: IndexPreset[]): FileIndexPage[] {
       name: preset.name,
       url: preset.url,
       ...(preset.pages ? { pages: preset.pages } : {}),
+      ...(preset.follow !== undefined ? { follow: preset.follow } : {}),
     }));
 }

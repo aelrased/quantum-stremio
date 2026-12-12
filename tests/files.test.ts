@@ -428,3 +428,40 @@ test("the searx backend recovers direct links from /go/ results", async () => {
     delete process.env.SEARX_URL;
   }
 });
+
+test("listing pages follow same-site threads and use page titles", async () => {
+  const { refreshFileIndex } = await import("../src/sources/files/indexer.js");
+  const { loadFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+
+  const http = fakeHttp((url) => {
+    if (url === "https://forum.example/latest") {
+      return {
+        text: `<html><body><a href="/threads/one.1/">Thread one</a>
+          <a href="/threads/two.2/">Thread two</a></body></html>`,
+      };
+    }
+    if (url === "https://forum.example/threads/one.1/") {
+      return {
+        text: `<html><head><title>Thread one title</title></head><body>
+          <a href="https://filejoker.net/dddddddddddd/File.720p.mkv">Download</a></body></html>`,
+      };
+    }
+    return { text: "" };
+  });
+  const path = join(tmpdir(), `quantum-index-thread-${process.pid}.json`);
+  try {
+    const config = normalizeConfig({
+      files: { index: { pages: [{ name: "Forum", url: "https://forum.example/latest" }] } },
+    });
+    const report = await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(report.total, 1);
+    const state = await loadFileIndex(path);
+    assert.equal(state.entries[0]?.title, "Thread one title");
+    assert.equal(state.entries[0]?.url, "https://filejoker.net/dddddddddddd/File.720p.mkv");
+  } finally {
+    await rm(path, { force: true });
+  }
+});
