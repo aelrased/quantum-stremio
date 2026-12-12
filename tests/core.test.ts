@@ -208,3 +208,18 @@ test("image proxy only accepts public http(s) images and round-trips", async () 
   assert.equal(imageSourceFromToken(token), "https://cdn.example.com/poster.jpg");
   assert.equal(imageSourceFromToken("garbage"), undefined);
 });
+
+test("file index sources round-trip through the config URL", () => {
+  const config = normalizeConfig({
+    files: {
+      index: {
+        refreshHours: 3,
+        pages: [{ name: "Board", url: "https://example.com/latest?page={page}", pages: 5 }],
+      },
+    },
+  });
+  const decoded = decodeConfig(encodeConfig(config));
+  assert.equal(decoded.files?.index?.refreshHours, 3);
+  assert.equal(decoded.files?.index?.pages?.[0]?.url, "https://example.com/latest?page={page}");
+  assert.equal(decoded.files?.index?.pages?.[0]?.pages, 5);
+});

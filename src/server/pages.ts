@@ -12,68 +12,159 @@ function esc(value: string): string {
 }
 
 const STYLE = `
-:root{color-scheme:dark;--bg:#0a0d16;--panel:#121726;--line:#232a3d;--text:#e8ecf6;--muted:#8b95ad;--accent:#7c5cff;--accent2:#22d3ee;}
+:root{
+  color-scheme:dark;
+  --bg:#08090c;
+  --panel:rgba(255,255,255,.045);
+  --line:rgba(255,255,255,.09);
+  --line-strong:rgba(255,255,255,.17);
+  --text:#eef1f5;
+  --muted:#98a1ad;
+  --chrome:#d8e0ea;
+  --accent:#d3dfed;
+  --ink:#0a0c10;
+  --glow:rgba(170,198,225,.18);
+}
 *{box-sizing:border-box}
-body{margin:0;background:radial-gradient(1200px 600px at 15% -10%,#1d1a3a 0%,transparent 60%),radial-gradient(900px 500px at 90% 0%,#0e2e3a 0%,transparent 55%),var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
-a{color:var(--accent2);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:980px;margin:0 auto;padding:48px 22px 90px}
-header{display:flex;align-items:center;gap:16px;margin-bottom:26px}
-.logo{width:64px;height:64px;border-radius:18px;box-shadow:0 10px 40px rgba(124,92,255,.35)}
-h1{margin:0;font-size:34px;letter-spacing:-.02em}
-h2{font-size:19px;margin:34px 0 12px}
+html{background:#05060a}
+body{
+  margin:0;min-height:100vh;color:var(--text);
+  background:
+    radial-gradient(900px 540px at 80% -10%,rgba(158,184,210,.17),transparent 62%),
+    radial-gradient(720px 440px at 4% 4%,rgba(96,112,130,.13),transparent 60%),
+    linear-gradient(180deg,#0b0d11 0%,#07080b 46%,#05060a 100%);
+  background-attachment:fixed;
+  font:15px/1.58 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.028;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-decoration-color:rgba(255,255,255,.35)}
+.wrap{max-width:1020px;margin:0 auto;padding:40px 24px 100px;position:relative;z-index:1}
+header{display:flex;align-items:center;gap:20px;margin-bottom:26px}
+.hero{padding:6px 0 2px;position:relative}
+.hero::before{
+  content:"";position:absolute;left:-60px;top:-70px;width:380px;height:260px;pointer-events:none;z-index:-1;
+  background:radial-gradient(closest-side,rgba(176,204,232,.16),transparent 72%);filter:blur(6px);
+}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.02}
+.hero .tagline{font-size:17px;max-width:660px}
+.logo{
+  width:88px;height:88px;flex:none;padding:8px;object-fit:contain;border-radius:26px;
+  background:linear-gradient(160deg,rgba(255,255,255,.11),rgba(255,255,255,.02) 60%);
+  border:1px solid var(--line-strong);
+  box-shadow:0 26px 60px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.18);
+  filter:drop-shadow(0 10px 26px rgba(0,0,0,.4));
+}
+h1{
+  margin:0;font-size:34px;letter-spacing:-.028em;font-weight:700;color:#eef1f5;
+}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  h1{
+    background:linear-gradient(180deg,#ffffff 0%,#c9d3df 58%,#93a0af 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+}
+h2{font-size:19px;margin:38px 0 12px;letter-spacing:-.01em;color:#e7ecf3}
 p{color:var(--muted);margin:8px 0}
+.glass,.card,fieldset,details.adv,.result,.panel{
+  background:linear-gradient(165deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,.022) 46%,rgba(255,255,255,.008) 100%);
+  border:1px solid var(--line);
+  border-radius:18px;
+  box-shadow:0 26px 60px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.085);
+  backdrop-filter:blur(16px) saturate(125%);
+  -webkit-backdrop-filter:blur(16px) saturate(125%);
+}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
-.card{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));border:1px solid var(--line);border-radius:16px;padding:18px}
-.card h3{margin:0 0 6px;font-size:15px}
+.card{padding:18px 18px 19px;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.card:hover{transform:translateY(-2px);border-color:var(--line-strong);box-shadow:0 34px 74px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.12)}
+.card h3{margin:0 0 6px;font-size:15px;letter-spacing:-.01em}
 .card p{margin:0;font-size:13.5px}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(124,92,255,.16);border:1px solid rgba(124,92,255,.35);color:#c9bdff;font-size:12px;margin-right:6px;margin-top:6px}
-.btn{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,var(--accent),#5b8cff);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-weight:650;font-size:14.5px;cursor:pointer;text-decoration:none}
-.btn.secondary{background:transparent;border:1px solid var(--line);color:var(--text)}
-.btn:hover{text-decoration:none;filter:brightness(1.08)}
+.pill{
+  display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;margin-right:6px;margin-top:6px;
+  color:#dfe7f1;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.025));
+  border:1px solid var(--line-strong);box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
+}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;cursor:pointer;text-decoration:none;
+  padding:12px 19px;border-radius:14px;font-weight:700;font-size:14.5px;
+  color:var(--ink);border:1px solid rgba(255,255,255,.6);
+  background:linear-gradient(180deg,#f3f6fa 0%,#c6d0dc 52%,#a2aebb 100%);
+  box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 #fff,inset 0 -2px 6px rgba(0,0,0,.16);
+  text-shadow:0 1px 0 rgba(255,255,255,.55);
+  transition:transform .15s ease,filter .15s ease;
+}
+.btn:hover{text-decoration:none;filter:brightness(1.05);transform:translateY(-1px)}
+.btn.secondary{
+  color:var(--text);text-shadow:none;border:1px solid var(--line-strong);
+  background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.02));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.11),0 10px 26px rgba(0,0,0,.32);
+  backdrop-filter:blur(12px);
+}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 form{margin-top:8px}
-fieldset{border:1px solid var(--line);border-radius:16px;padding:16px 18px 20px;margin:0 0 16px;background:rgba(255,255,255,.02)}
-legend{padding:0 8px;color:#cfd6e6;font-weight:650;font-size:14px}
+fieldset{padding:16px 18px 20px;margin:0 0 16px}
+legend{padding:0 8px;color:#dbe3ee;font-weight:650;font-size:14px}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
-input,select,textarea{width:100%;background:#0b101c;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px 12px;font:inherit;font-size:14px}
-input[type=checkbox]{width:auto;margin-right:8px;vertical-align:middle}
+input,select,textarea{
+  width:100%;background:rgba(6,8,11,.55);border:1px solid var(--line);border-radius:11px;
+  color:var(--text);padding:10px 12px;font:inherit;font-size:14px;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.45);transition:border-color .15s ease,box-shadow .15s ease;
+}
+input:focus,select:focus,textarea:focus{outline:none;border-color:rgba(198,216,236,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45),0 0 0 3px rgba(170,198,225,.12)}
+input[type=checkbox]{width:auto;margin-right:8px;vertical-align:middle;accent-color:#c6d2e0}
 textarea{min-height:78px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .hint{font-size:12px;color:var(--muted);margin-top:4px}
 .check{display:flex;align-items:center;gap:8px;margin:10px 0;color:var(--text);font-size:14px}
 #out{display:none;margin-top:14px}
 #manifest-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
-code{background:#0b101c;border:1px solid var(--line);border-radius:8px;padding:2px 6px;font-size:12.5px}
-nav{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 28px}
-details.adv{margin:0 0 16px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02);padding:10px 16px}
-details.adv>summary{cursor:pointer;color:#cfd6e6;font-weight:650;font-size:14px;padding:6px 0}
-details.adv fieldset{border:0;padding:6px 0 10px;background:none}
-.navlink{padding:7px 12px;border-radius:999px;color:var(--muted);font-size:13.5px;font-weight:550}
-.navlink:hover{background:rgba(255,255,255,.04);color:var(--text);text-decoration:none}
-.navlink.on{background:rgba(124,92,255,.14);color:#d5ccff;border:1px solid rgba(124,92,255,.3)}
-.hero{padding:8px 0 4px}
-.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.05}
-.hero .tagline{font-size:16.5px;max-width:640px}
+code{background:rgba(255,255,255,.055);border:1px solid var(--line);border-radius:8px;padding:2px 6px;font-size:12.5px}
+nav{
+  display:flex;gap:5px;flex-wrap:wrap;margin:0 0 34px;padding:7px;border-radius:16px;
+  border:1px solid var(--line);position:sticky;top:12px;z-index:30;
+  background:linear-gradient(180deg,rgba(20,23,28,.72),rgba(10,12,16,.62));
+  box-shadow:0 22px 54px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.1);
+  backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);
+}
+details.adv{padding:10px 16px;margin:0 0 16px}
+details.adv>summary{cursor:pointer;color:#dbe3ee;font-weight:650;font-size:14px;padding:6px 0}
+details.adv fieldset{border:0;padding:6px 0 10px;background:none;box-shadow:none;backdrop-filter:none}
+.navlink{padding:8px 13px;border-radius:12px;color:var(--muted);font-size:13.5px;font-weight:550;transition:background .15s ease,color .15s ease}
+.navlink:hover{background:rgba(255,255,255,.05);color:var(--text);text-decoration:none}
+.navlink.on{
+  color:#f2f6fb;border:1px solid var(--line-strong);
+  background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.035));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 6px 18px rgba(0,0,0,.35);
+}
 .searchbar{display:flex;gap:10px;margin:22px 0 8px}
-.searchbar input{flex:1;font-size:15px;padding:13px 15px;border-radius:13px;background:rgba(255,255,255,.035)}
+.searchbar input{flex:1;font-size:15px;padding:14px 16px;border-radius:14px;background:rgba(8,10,14,.5)}
 .searchbar .btn{white-space:nowrap}
-.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-top:20px}
-.result{display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid var(--line);transition:transform .15s ease,border-color .15s ease}
-.result:hover{transform:translateY(-2px);border-color:rgba(124,92,255,.45)}
-.result .thumb{aspect-ratio:16/10;background:#0b101c center/cover no-repeat;display:flex;align-items:flex-end;justify-content:space-between;padding:8px}
-.result .body{padding:12px 13px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
-.result .title{font-size:13.5px;font-weight:620;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:20px}
+.result{display:flex;flex-direction:column;overflow:hidden;padding:0;transition:transform .15s ease,border-color .15s ease}
+.result:hover{transform:translateY(-2px);border-color:var(--line-strong)}
+.result .body{padding:14px 14px 15px;display:flex;flex-direction:column;gap:9px;flex:1}
+.result .title{font-size:13.5px;font-weight:620;line-height:1.38;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .result .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
-.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--muted);border:1px solid var(--line)}
-.tag.hoster{background:rgba(34,211,238,.1);color:#a5f3fc;border-color:rgba(34,211,238,.3)}
+.tag{
+  font-size:11px;padding:3px 9px;border-radius:999px;color:#c3cbd6;
+  background:rgba(255,255,255,.055);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+}
+.tag.hoster{color:#e4edf7;background:linear-gradient(180deg,rgba(190,212,236,.16),rgba(150,175,205,.07));border-color:rgba(198,218,240,.28)}
 .result .actions{display:flex;gap:8px}
-.result .actions a{font-size:12px;padding:7px 10px;border-radius:9px;flex:1;text-align:center;background:rgba(124,92,255,.16);border:1px solid rgba(124,92,255,.3);color:#d5ccff;font-weight:600}
-.result .actions a.alt{background:transparent;border-color:var(--line);color:var(--muted)}
+.result .actions a{
+  font-size:12px;padding:8px 10px;border-radius:10px;flex:1;text-align:center;font-weight:650;color:#eef3f9;
+  background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.03));
+  border:1px solid var(--line-strong);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+}
+.result .actions a.alt{background:transparent;border-color:var(--line);color:var(--muted);box-shadow:none}
 .empty{margin:30px 0;color:var(--muted)}
-.sectionhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:30px 0 4px}
+.sectionhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:32px 0 4px}
 .sectionhead h2{margin:0}
-@media(max-width:640px){.two{grid-template-columns:1fr}h1{font-size:27px}.searchbar{flex-direction:column}}
+@media(max-width:640px){.two{grid-template-columns:1fr}h1{font-size:29px}.searchbar{flex-direction:column}.logo{width:64px;height:64px;border-radius:20px;padding:6px}.wrap{padding:28px 18px 80px}}
 `;
 
 function shell(title: string, body: string): string {
@@ -81,7 +172,7 @@ function shell(title: string, body: string): string {
 <html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${esc(title)}</title>
-<meta name="theme-color" content="#0a0d16"/>
+<meta name="theme-color" content="#07080b"/>
 <style>${STYLE}</style></head>
 <body><div class="wrap">${body}</div></body></html>`;
 }
@@ -146,7 +237,11 @@ export function landingPage(config: Config, baseUrl: string): string {
   );
 }
 
-export function configurePage(config: Config, baseUrl: string): string {
+export function configurePage(
+  config: Config,
+  baseUrl: string,
+  opts: { indexed?: number; updatedAt?: number } = {},
+): string {
   const hints: string[] = [];
   if (config.debrid.realdebrid) hints.push("Real-Debrid key is configured on the server");
   if (config.debrid.torbox) hints.push("TorBox key is configured on the server");
@@ -161,6 +256,12 @@ export function configurePage(config: Config, baseUrl: string): string {
   const feedValue = (config.files?.feeds ?? [])
     .map((feed) => `${feed.name} | ${feed.url} | ${feed.adult ? "adult" : "general"}`)
     .join("\n");
+  const indexValue = (config.files?.index?.pages ?? [])
+    .map((page) => `${page.name} | ${page.url}${page.pages && page.pages > 1 ? ` | ${page.pages}` : ""}`)
+    .join("\n");
+  const indexStatus = opts.indexed
+    ? `${opts.indexed.toLocaleString("en")} file links indexed${opts.updatedAt ? ` · updated ${relativeTime(opts.updatedAt)}` : ""}`
+    : "No file links indexed yet — add index sources below, then refresh or wait for the background crawler.";
 
   return shell(
     "Configure Quantum",
@@ -170,6 +271,7 @@ export function configurePage(config: Config, baseUrl: string): string {
       <div><h1>Configure Quantum</h1><p>Everything is stored in the addon URL. Nothing is saved on the server.</p></div>
     </header>
     <p class="hint">${esc(hintText)}</p>
+    <div class="row"><span class="pill">${esc(indexStatus)}</span></div>
     <form id="form">
       <fieldset><legend>General</legend>
         <label for="name">Addon name</label>
@@ -227,6 +329,13 @@ export function configurePage(config: Config, baseUrl: string): string {
         <input id="smgCookie" type="password" autocomplete="off" placeholder="xf_session=…" value="${esc(config.files?.smgCookie ?? "")}"/>
         <label for="rss">RSS feeds — one per line: <code>Name | URL | adult</code></label>
         <textarea id="rss" placeholder="My feed | https://example.com/rss | adult">${esc(feedValue)}</textarea>
+        <label for="indexPages">FileJoker index sources — one per line: <code>Name | URL | pages</code></label>
+        <textarea id="indexPages" placeholder="DDL board | https://example.com/latest?page={page} | 5">${esc(indexValue)}</textarea>
+        <div class="two">
+          <div><label for="indexRefresh">Refresh the index every (hours, 0 = manual)</label>
+            <input id="indexRefresh" type="number" min="0" max="168" value="${config.files?.index?.refreshHours ?? 6}"/></div>
+        </div>
+        <p class="hint">Use <code>{page}</code> in a URL to crawl numbered pages; pages with a <code>rel=next</code> link are followed automatically. Sources are crawled server-side; only add pages you are allowed to read. Refreshing immediately needs the server's <code>FILE_INDEX_TOKEN</code>.</p>
         <div class="two">
           <div><label for="filejokerKey">FileJoker API key</label><input id="filejokerKey" type="password" autocomplete="off" value=""/></div>
           <div><label for="gofileToken">GoFile token (optional)</label><input id="gofileToken" type="password" autocomplete="off" value=""/></div>
@@ -313,6 +422,15 @@ function build(){
     return {name:name||new URL(url).hostname,url,...(/adult|nsfw|18/i.test(kind||"")?{adult:true}:{})};
   }).filter(Boolean);
   if(feeds.length)files.feeds=feeds;
+  const idxPages=lines($("indexPages").value).map(line=>{
+    const [name,url,pages]=line.split("|").map(s=>(s||"").trim());
+    if(!url)return null;
+    const n=Math.round(+pages);
+    return {name:name||"Source",url,...(Number.isFinite(n)&&n>1?{pages:Math.min(50,n)}:{})};
+  }).filter(Boolean);
+  const hrs=Math.round(+$("indexRefresh").value);
+  const idxCfg={...(idxPages.length?{pages:idxPages}:{}),...((Number.isFinite(hrs)&&hrs>=0)?{refreshHours:hrs}:{})};
+  if(Object.keys(idxCfg).length)files.index=idxCfg;
   const hosters={};
   const fj=$("filejokerKey").value.trim(); if(fj)hosters.filejoker={apiKey:fj};
   const gf=$("gofileToken").value.trim(); if(gf)hosters.gofile={token:gf};

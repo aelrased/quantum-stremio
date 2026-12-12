@@ -42,6 +42,7 @@ export interface IndexReport {
 }
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
+const MAX_ARTICLE_FETCHES = 12;
 
 function cleanAnchorText(value: string): string {
   return decodeHtmlEntities(value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
@@ -115,42 +116,83 @@ async function crawlFeed(
   });
   const entries: FileIndexEntry[] = [];
   const items = parseFeed(response.body).slice(0, 500);
+  let articleFetches = 0;
   for (const item of items) {
     const text = [item.description, item.link, item.enclosure].filter(Boolean).join("\n");
-    if (!text) continue;
-    const title = item.title ?? "";
+    const addedAt = item.pubDate ? Date.parse(item.pubDate) || now : now;
+    let found = false;
     for (const link of extractHosterLinks(text)) {
-      const entry = entryFromLink(link.url, title, feed.name, item.pubDate ? Date.parse(item.pubDate) || now : now);
-      if (entry) entries.push(entry);
+      const entry = entryFromLink(link.url, item.title ?? "", feed.name, addedAt);
+      if (entry) {
+        entries.push(entry);
+        found = true;
+      }
+    }
+    // Many feeds only carry a summary: follow the article once to find the
+    // hoster links, bounded so one feed cannot turn into a site crawl.
+    if (!found && item.link && articleFetches < MAX_ARTICLE_FETCHES && /^https?:\/\//i.test(item.link)) {
+      articleFetches += 1;
+      try {
+        const html = await fetchHtml(item.link, ctx);
+        entries.push(...extractPageEntries(html, item.link, feed.name, addedAt));
+      } catch (error) {
+        ctx.logger.debug({ err: String(error), url: item.link }, "index article failed");
+      }
     }
   }
   return entries;
 }
 
-function pageUrls(page: FileIndexPage): string[] {
-  const total = Math.max(1, Math.min(50, page.pages ?? 1));
-  const urls: string[] = [];
-  for (let n = 1; n <= total; n++) {
-    if (page.url.includes("{page}")) {
-      urls.push(page.url.replace(/\{page\}/g, String(n)));
-    } else if (n === 1) {
-      urls.push(page.url);
-    } else {
-      const separator = page.url.includes("?") ? "&" : "?";
-      urls.push(`${page.url}${separator}page=${n}`);
+function nextPageFromHtml(html: string, base: string): string | undefined {
+  const patterns = [
+    /<link[^>]+rel=["']next["'][^>]+href=["']([^"']+)["']/i,
+    /<link[^>]+href=["']([^"']+)["'][^>]+rel=["']next["']/i,
+    /<a[^>]+rel=["']next["'][^>]+href=["']([^"']+)["']/i,
+    /<a[^>]+href=["']([^"']+)["'][^>]+rel=["']next["']/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match?.[1]) {
+      const url = absoluteUrl(match[1], base);
+      if (url) return url;
     }
   }
-  return urls;
+  return undefined;
+}
+
+function withPageNumber(url: string, page: number): string {
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}page=${page}`;
 }
 
 async function crawlPage(page: FileIndexPage, ctx: IndexContext, now: number): Promise<FileIndexEntry[]> {
+  const templated = page.url.includes("{page}");
+  const maxPages = templated
+    ? Math.max(1, Math.min(50, page.pages ?? 1))
+    : Math.max(1, Math.min(20, page.pages ?? 5));
   const entries: FileIndexEntry[] = [];
-  for (const url of pageUrls(page)) {
+  const visited = new Set<string>();
+  let url: string | undefined = templated ? page.url.replace(/\{page\}/g, "1") : page.url;
+
+  for (let n = 1; n <= maxPages && url; n++) {
+    if (visited.has(url)) break;
+    visited.add(url);
+    let html: string;
     try {
-      const html = await fetchHtml(url, ctx);
-      entries.push(...extractPageEntries(html, url, page.name, now));
+      html = await fetchHtml(url, ctx);
     } catch (error) {
       ctx.logger.debug({ err: String(error), url }, "index page failed");
+      break;
+    }
+    entries.push(...extractPageEntries(html, url, page.name, now));
+
+    if (templated) {
+      url = n < maxPages ? page.url.replace(/\{page\}/g, String(n + 1)) : undefined;
+    } else {
+      // Follow rel=next when the site offers it; otherwise fall back to
+      // ?page=N only when the operator configured a page count.
+      url = nextPageFromHtml(html, url) ?? (page.pages ? withPageNumber(page.url, n + 1) : undefined);
+      if (page.pages && n + 1 > maxPages) url = undefined;
     }
   }
   return entries;

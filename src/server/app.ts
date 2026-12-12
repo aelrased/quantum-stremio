@@ -183,7 +183,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/configure", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
-    reply.header("content-type", "text/html; charset=utf-8").send(configurePage(envConfig, base));
+    const state = await getIndex();
+    reply
+      .header("content-type", "text/html; charset=utf-8")
+      .send(configurePage(envConfig, base, { indexed: state.entries.length, updatedAt: state.updatedAt }));
   });
 
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {

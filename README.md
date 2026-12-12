@@ -86,7 +86,7 @@ Adult catalogues are opt-in: they are only advertised in the manifest when `adul
 
 `Quantum · File search` and `Quantum · New files` surface file-hoster links instead of torrents. They are opt-in catalogs (enable them in Configure or set `files.catalogs: true`). Sources:
 
-- **Local index** — the main path. FileJoker has no public search API, so Quantum crawls the RSS feeds and listing pages you configure, extracts FileJoker/K2S/TezFiles/GoFile/Bunkr/Turbo.cr links, and stores them in `.quantum-file-index.json` (or `FILE_INDEX_FILE`). Searches match indexed titles and filenames instantly, with no network round-trip.
+- **Local index** — the main path. FileJoker has no public search API, so Quantum crawls the RSS feeds and listing pages you configure, extracts FileJoker/K2S/TezFiles/GoFile/Bunkr/Turbo.cr links, and stores them in `.quantum-file-index.json` (or `FILE_INDEX_FILE`). Feed items that only link to an article are followed once (bounded), listing pages follow `rel=next`, and `{page}` templates crawl numbered pages. Searches match indexed titles and filenames instantly, with no network round-trip.
 - **PornDD** — keyless search and RSS, resolved straight to MP4.
 - **Social Media Girls** — RSS/forum search; add `SMG_COOKIE` to reveal hidden links.
 - **RSS feeds** — any feed you add in Configure or `RSS_FEEDS`.
@@ -97,7 +97,7 @@ Build the index once:
 npm run index:files
 ```
 
-The server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6 hours) and exposes:
+You can also add sources in <http://localhost:7010/configure> under **File search, RSS feeds & file hosts**: one `Name | URL | pages` line per listing page, plus the refresh interval. The server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6 hours) and exposes:
 
 - `GET /api/files/status` — entry count, last update and configured sources.
 - `POST /api/files/refresh` — with `x-index-token: $FILE_INDEX_TOKEN`, crawl now.

@@ -304,10 +304,64 @@ test("file search merges the local index into the API and page", async () => {
     const page = await app.inject({ url: "/files?q=lena%20paul" });
     assert.equal(page.statusCode, 200);
     assert.match(page.body, /Lena Paul 1080p/);
-    assert.ok(!page.body.includes("background-image"));
+    assert.ok(!page.body.includes('style="background-image'));
+    assert.ok(!page.body.includes('class="thumb"'));
   } finally {
     await app.close();
     await rm(path, { force: true });
     delete process.env.FILE_INDEX_FILE;
+  }
+});
+
+test("the indexer follows feed articles and rel=next pagination", async () => {
+  const { refreshFileIndex } = await import("../src/sources/files/indexer.js");
+  const { loadFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+
+  const http = fakeHttp((url) => {
+    if (url === "https://board.example/page1") {
+      return {
+        text: `<html><head><link rel="next" href="/page2"></head><body>
+          <a href="https://filejoker.net/x1/One.1080p.mkv">One</a></body></html>`,
+      };
+    }
+    if (url === "https://board.example/page2") {
+      return { text: `<html><body><a href="https://filejoker.net/x2/Two.1080p.mkv">Two</a></body></html>` };
+    }
+    if (url === "https://feed.example/rss") {
+      return {
+        text: `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>
+          <item><title>Three</title><link>https://feed.example/article</link></item></channel></rss>`,
+      };
+    }
+    if (url === "https://feed.example/article") {
+      return { text: `<html><body><a href="https://filejoker.net/x3/Three.1080p.mkv">Three</a></body></html>` };
+    }
+    return { text: "" };
+  });
+
+  const path = join(tmpdir(), `quantum-index-crawl-${process.pid}.json`);
+  try {
+    const config = normalizeConfig({
+      files: {
+        feeds: [{ name: "Feed", url: "https://feed.example/rss" }],
+        index: { pages: [{ name: "Board", url: "https://board.example/page1" }] },
+      },
+    });
+    const report = await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(report.total, 3);
+    const state = await loadFileIndex(path);
+    assert.deepEqual(
+      state.entries.map((entry) => entry.url).sort(),
+      [
+        "https://filejoker.net/x1/One.1080p.mkv",
+        "https://filejoker.net/x2/Two.1080p.mkv",
+        "https://filejoker.net/x3/Three.1080p.mkv",
+      ],
+    );
+  } finally {
+    await rm(path, { force: true });
   }
 });
