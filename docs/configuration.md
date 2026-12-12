@@ -245,6 +245,7 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `playback.proxy` | `auto` \| `always` \| `never` | `auto` | `auto`: redirect debrid CDN links, proxy web links. `always`: proxy every link. `never`: redirect everything (web sources are still proxied because they need headers). Downloads are always proxied. |
 | `playback.resolveTimeoutMs` | integer 5,000–300,000 | `75000` | Budget for materialising an uncached torrent. |
 | `playback.p2pFallback` | boolean | `false` | Accepted and stored; reserved. P2P streams are currently returned only when no debrid key is configured. |
+| `playback.prefetchNext` | boolean | `true` | When an episode starts playing, find the release Quantum would list first for the next episode and, if it is not cached, add it to your debrid account so it is ready in time. At most once per episode per account every 6 hours; needs a torrent-capable debrid service. |
 
 ## Example
 

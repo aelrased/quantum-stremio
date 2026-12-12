@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format is based on
 - Easynews (`easynews`, `EASYNEWS_USERNAME`/`EASYNEWS_PASSWORD`): Usenet search and streaming
   with no indexer or debrid. Playback goes through the stream proxy, which adds the login
   server-side; the proxy now keeps credentials across same-site redirects only.
+- Next episode, ready: when an episode starts, Quantum adds the next episode's top release to your
+  debrid account if it isn't cached yet, so it plays instantly (`playback.prefetchNext`, on by
+  default, toggle in Configure).
 
 ## [1.3.0] - 2026-12-12
 

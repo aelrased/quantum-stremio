@@ -187,6 +187,8 @@ export interface PlaybackConfig {
   resolveTimeoutMs?: number;
   /** Keep a P2P entry alongside debrid results. */
   p2pFallback?: boolean;
+  /** When an episode starts, ask the debrid service to fetch the next one. */
+  prefetchNext?: boolean;
 }
 
 export interface Config {

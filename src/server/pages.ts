@@ -430,6 +430,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}
+      ${toggle("prefetchNext", "Get the next episode ready", "When an episode starts, your debrid service starts fetching the next one so it plays instantly", true)}
       <details class="more"><summary>Advanced</summary>
         <div class="fields-3 mt">
           ${field("maxPerSource", "Candidates per source", input("maxPerSource", 'type="number" inputmode="numeric" min="1" max="200"'))}

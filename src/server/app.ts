@@ -20,6 +20,7 @@ import { handleMeta } from "../addon/meta.js";
 import { handleStream, type PlayToken } from "../addon/stream.js";
 import { handleSubtitles } from "../addon/subtitles.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
+import { prefetchNextEpisode } from "../pipeline/prefetch.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageProxyUrl, imageSourceFromToken } from "../core/images.js";
 import { findPoster, posterQueryFor } from "./posters.js";
@@ -73,6 +74,8 @@ export interface ServerOptions {
   trustProxy?: boolean | number;
   /** Per-minute request limits; `null` turns limiting off. Default: RATE_LIMIT. */
   rateLimits?: Record<RateGroup, number> | null;
+  /** Prepare the next episode when one starts playing (default on; tests turn it off). */
+  prefetch?: boolean;
   /** Refresh the local hoster index on a timer (production entry point). */
   scheduleIndexRefresh?: boolean;
 }
@@ -514,6 +517,15 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     // Tokens minted while server keys were shared must not keep using them.
     const config = shareKeys ? payload.c : removeServerCredentials(payload.c, envConfig);
     const base = requestBaseUrl(config, req);
+    if (mode === "s" && opts.prefetch !== false) {
+      // Fire and forget: get the next episode ready while this one plays.
+      void prefetchNextEpisode(config, payload.q, {
+        http,
+        logger: logger.child({ route: "prefetch" }),
+        baseUrl: base,
+        clientIp: req.ip,
+      }).catch((error) => logger.debug({ err: String(error) }, "next episode prefetch failed"));
+    }
     try {
       const resolved = await resolveCandidate(config, payload.k, payload.q, {
         http,

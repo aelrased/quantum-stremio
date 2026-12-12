@@ -231,6 +231,7 @@
     setChecked("languagesOnly", filters.languagesOnly === true);
     setChecked("requireCached", filters.requireCached === true);
     setChecked("downloads", playback.downloads !== false);
+    setChecked("prefetchNext", playback.prefetchNext !== false);
     setVal("proxy", playback.proxy || "auto");
 
     const adult = cfg.adult || {};
@@ -398,7 +399,9 @@
     const playback = { ...(cfg.playback || {}) };
     delete playback.downloads;
     delete playback.proxy;
+    delete playback.prefetchNext;
     if (checked("downloads") !== DEF.playback.downloads) playback.downloads = checked("downloads");
+    if (checked("prefetchNext") !== DEF.playback.prefetchNext) playback.prefetchNext = checked("prefetchNext");
     if (val("proxy") && val("proxy") !== DEF.playback.proxy) playback.proxy = val("proxy");
     cfg.playback = playback;
 

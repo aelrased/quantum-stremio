@@ -68,6 +68,7 @@ export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   proxy: "auto",
   resolveTimeoutMs: 75000,
   p2pFallback: false,
+  prefetchNext: true,
 };
 
 export const ADULT_SITES = [
@@ -484,11 +485,13 @@ function normalizePlayback(raw: unknown): PlaybackConfig {
   const proxy = raw.proxy === "auto" || raw.proxy === "always" || raw.proxy === "never" ? raw.proxy : undefined;
   const resolveTimeoutMs = cleanNumber(raw.resolveTimeoutMs, 5_000, 300_000);
   const p2pFallback = cleanBool(raw.p2pFallback);
+  const prefetchNext = cleanBool(raw.prefetchNext);
   return {
     ...(downloads !== undefined ? { downloads } : {}),
     ...(proxy ? { proxy } : {}),
     ...(resolveTimeoutMs !== undefined ? { resolveTimeoutMs } : {}),
     ...(p2pFallback !== undefined ? { p2pFallback } : {}),
+    ...(prefetchNext !== undefined ? { prefetchNext } : {}),
   };
 }
 

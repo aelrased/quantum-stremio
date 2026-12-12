@@ -358,3 +358,87 @@ test("masked secrets are only restored into the same place", async () => {
   // Without a base nothing is restored and no mask survives.
   assert.ok(!JSON.stringify(normalizeConfig(restoreSecrets(JSON.parse(text), undefined))).includes(SECRET_MASK));
 });
+
+test("next episode skips specials, unreleased episodes and crosses seasons", async () => {
+  const { nextEpisode } = await import("../src/pipeline/prefetch.js");
+  const now = Date.parse("2026-12-12T00:00:00Z");
+  const videos = [
+    { season: 0, episode: 1, released: "2020-01-01T00:00:00Z" },
+    { season: 1, episode: 1, released: "2020-01-01T00:00:00Z" },
+    { season: 1, episode: 2, released: "2020-01-08T00:00:00Z" },
+    { season: 2, episode: 1, released: "2021-01-01T00:00:00Z" },
+    { season: 2, episode: 2, released: "2027-01-01T00:00:00Z" },
+  ];
+  assert.deepEqual(nextEpisode(videos, 1, 1, now), { season: 1, episode: 2 });
+  assert.deepEqual(nextEpisode(videos, 1, 2, now), { season: 2, episode: 1 });
+  assert.equal(nextEpisode(videos, 2, 1, now), undefined);
+});
+
+test("next episode prefetch adds the top uncached release once, and only with a debrid key", async () => {
+  const { prefetchNextEpisode, resetPrefetchForTests } = await import("../src/pipeline/prefetch.js");
+  const { createLogger } = await import("../src/core/logger.js");
+  resetPrefetchForTests();
+  const added: string[] = [];
+  const http = {
+    json: async (url: string, opts?: { method?: string; body?: unknown }) => {
+      if (url.includes("cinemeta") && url.includes("/meta/"))
+        return {
+          meta: {
+            id: "tt1",
+            type: "series",
+            name: "Show",
+            videos: [
+              { id: "tt1:1:1", season: 1, episode: 1, released: "2020-01-01T00:00:00Z" },
+              { id: "tt1:1:2", season: 1, episode: 2, released: "2020-01-08T00:00:00Z" },
+            ],
+          },
+        };
+      if (url.includes("apibay.org"))
+        return [
+          {
+            id: "1",
+            name: "Show.S01E02.1080p.WEB.h264-GRP",
+            info_hash: "e".repeat(40),
+            seeders: "90",
+            size: "900000000",
+            category: "205",
+          },
+        ];
+      if (url.includes("premiumize.me/api/cache/check")) return { status: "success", response: [false] };
+      if (url.includes("premiumize.me/api/transfer/directdl"))
+        return added.length
+          ? { status: "success", content: [{ path: "Show.S01E02.mkv", size: 9e8, link: "https://cdn/e2" }] }
+          : { status: "error", message: "not cached" };
+      if (url.includes("premiumize.me/api/transfer/create")) {
+        added.push(String((opts?.body as URLSearchParams | undefined)?.get("src") ?? ""));
+        return { status: "success", id: "T9" };
+      }
+      if (url.includes("premiumize.me/api/transfer/list"))
+        return { status: "success", transfers: [{ id: "T9", status: "finished" }] };
+      return {};
+    },
+    text: async () => ({ status: 200, headers: new Headers(), body: "", url: "" }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("{}"),
+  } as never;
+  const logger = createLogger({ module: "test" });
+  const query = { type: "series" as const, title: "Show", season: 1, episode: 1, imdbId: "tt1" };
+  const torrentOnly = {
+    torrent: { knaben: false, yts: false, eztv: false, torrentscsv: false, nyaa: false, archive: false },
+  };
+  const withDebrid = normalizeConfig({ debrid: { premiumize: "PM" }, files: { streams: false }, ...torrentOnly });
+
+  assert.equal(
+    await prefetchNextEpisode(normalizeConfig(torrentOnly), query, { http, logger, baseUrl: "http://x" }),
+    "skipped",
+  );
+  const off = normalizeConfig({ debrid: { premiumize: "PM" }, playback: { prefetchNext: false } });
+  assert.equal(await prefetchNextEpisode(off, query, { http, logger, baseUrl: "http://x" }), "skipped");
+
+  const outcome = await prefetchNextEpisode(withDebrid, query, { http, logger, baseUrl: "http://x" });
+  assert.equal(outcome, "started");
+  assert.equal(added.length, 1);
+  assert.match(added[0] ?? "", /e{40}/);
+  // Once per episode per account.
+  assert.equal(await prefetchNextEpisode(withDebrid, query, { http, logger, baseUrl: "http://x" }), "skipped");
+});
