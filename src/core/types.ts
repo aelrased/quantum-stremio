@@ -78,9 +78,11 @@ export interface FileHosterConfig {
 
 export interface FileIndexPage {
   name: string;
-  /** `{page}` is replaced with the page number when `pages` > 1. */
+  /** `{page}` is replaced with 1, 2, 3…; `{offset}` with 0, step, 2·step… when `pages` > 1. */
   url: string;
   pages?: number;
+  /** Items per listing page for `{offset}` URLs. Default 50. */
+  step?: number;
   /** Follow same-site thread/article links once. Default true. */
   follow?: boolean;
 }

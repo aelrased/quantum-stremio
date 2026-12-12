@@ -44,6 +44,80 @@ export const DEFAULT_DORKS = [
   '"filejoker.net" 1080p',
 ];
 
+/** Deeper adult discovery: FileJoker, K2S and TezFiles posts by studio, format and niche. */
+export const ADULT_DORKS = [
+  ...[
+    "Brazzers",
+    "RealityKings",
+    "NaughtyAmerica",
+    "BangBros",
+    "Blacked",
+    "Tushy",
+    "Vixen",
+    "EvilAngel",
+    "TeamSkeet",
+    "Mofos",
+    "Nubiles",
+    "DigitalPlayground",
+    "MetArt",
+    "Hegre",
+    "SexArt",
+    "WowGirls",
+    "PureTaboo",
+    "AdultTime",
+    "LetsDoeIt",
+    "Private",
+  ].map((studio) => `"filejoker" ${studio}`),
+  '"filejoker" SiteRip',
+  '"filejoker" VR 8K',
+  '"filejoker" uncensored',
+  '"filejoker" FC2',
+  '"k2s.cc" 1080p',
+  '"k2s.cc" SiteRip',
+  '"keep2share" 2160p',
+  '"tezfiles" 1080p',
+];
+
+/** Mainstream film and TV posts on debrid-supported premium hosts. */
+export const MAINSTREAM_DORKS = [
+  '"rapidgator" 2160p WEB-DL',
+  '"rapidgator" 1080p BluRay',
+  '"rapidgator" S01E01 1080p',
+  '"rapidgator" complete season 1080p',
+  '"nitroflare" 2160p',
+  '"nitroflare" 1080p WEB-DL',
+  '"ddownload" 1080p',
+  '"1fichier" 2160p remux',
+  '"rapidgator" anime 1080p',
+  '"rapidgator" documentary 1080p',
+];
+
+/** Everything "auto" rotates through. */
+export const DORK_POOL = [...DEFAULT_DORKS, ...ADULT_DORKS, ...MAINSTREAM_DORKS];
+
+export interface ScheduledDork {
+  query: string;
+  /** Result page (0-based) to read, so repeated runs reach past the first results. */
+  page: number;
+}
+
+/**
+ * Pick this run's dorks. Stateless rotation: `slot` (e.g. hours since epoch / refresh hours)
+ * walks through every (dork, result page) pair in turn, `perRun` at a time, so a small API quota
+ * covers the whole pool and its deeper result pages instead of repeating the same queries.
+ */
+export function scheduleDorks(pool: string[], perRun: number, slot: number, pages = 3): ScheduledDork[] {
+  const queries = [...new Set(pool.map((q) => q.trim()).filter(Boolean))];
+  if (!queries.length) return [];
+  const combos = queries.length * Math.max(1, pages);
+  const count = Math.min(Math.max(1, perRun), combos);
+  const start = (((slot * count) % combos) + combos) % combos;
+  return Array.from({ length: count }, (_, k) => {
+    const i = (start + k) % combos;
+    return { query: queries[i % queries.length] as string, page: Math.floor(i / queries.length) };
+  });
+}
+
 export function resolveDorkProvider(config: Config): DorkProvider {
   const configured = config.files?.index?.search;
   if (configured) return configured;
@@ -111,10 +185,10 @@ function searxHit(result: { url?: string; title?: string; content?: string }): D
   return undefined;
 }
 
-async function searchSearx(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+async function searchSearx(query: string, ctx: DorkContext, limit: number, page = 0): Promise<DorkHit[]> {
   const base = process.env.SEARX_URL?.replace(/\/+$/, "");
   if (!base) throw new Error("SEARX_URL is required for the searx backend");
-  const params = new URLSearchParams({ q: query, format: "json", safesearch: "0" });
+  const params = new URLSearchParams({ q: query, format: "json", safesearch: "0", pageno: String(page + 1) });
   const engines = process.env.SEARX_ENGINES?.trim();
   if (engines) params.set("engines", engines);
   const data = await ctx.http.json<{
@@ -131,10 +205,12 @@ async function searchSearx(query: string, ctx: DorkContext, limit: number): Prom
   return hits;
 }
 
-async function searchBraveApi(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+async function searchBraveApi(query: string, ctx: DorkContext, limit: number, page = 0): Promise<DorkHit[]> {
   const key = process.env.BRAVE_SEARCH_KEY;
   if (!key) throw new Error("BRAVE_SEARCH_KEY is required for the brave_api backend");
   const params = new URLSearchParams({ q: query, count: String(Math.min(20, Math.max(1, limit))) });
+  // Brave pages by result page (0–9) of `count` results.
+  if (page > 0) params.set("offset", String(Math.min(9, page)));
   const data = await ctx.http.json<{
     web?: { results?: Array<{ url?: string; title?: string }> };
   }>(`https://api.search.brave.com/res/v1/web/search?${params.toString()}`, {
@@ -168,10 +244,16 @@ async function searchBrave(query: string, ctx: DorkContext, limit: number): Prom
     .map((url) => ({ url }));
 }
 
-export async function runDork(query: string, provider: DorkProvider, ctx: DorkContext, limit = 10): Promise<DorkHit[]> {
+export async function runDork(
+  query: string,
+  provider: DorkProvider,
+  ctx: DorkContext,
+  limit = 10,
+  page = 0,
+): Promise<DorkHit[]> {
   const max = Math.max(1, Math.min(50, limit));
   if (provider === "google") return searchGoogle(query, ctx, max);
-  if (provider === "searx") return searchSearx(query, ctx, max);
-  if (provider === "brave_api") return searchBraveApi(query, ctx, max);
+  if (provider === "searx") return searchSearx(query, ctx, max, page);
+  if (provider === "brave_api") return searchBraveApi(query, ctx, max, page);
   return searchBrave(query, ctx, max);
 }

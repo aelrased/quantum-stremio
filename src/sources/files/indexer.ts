@@ -4,7 +4,7 @@ import { decodeHtmlEntities, truncate } from "../../core/util.js";
 import { extractHosterLinks, HOSTER_LABELS, hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
 import { indexerMayFetch } from "./robots.js";
-import { DEFAULT_DORKS, resolveDorkProvider, runDork } from "./discovery.js";
+import { DORK_POOL, resolveDorkProvider, runDork, type ScheduledDork, scheduleDorks } from "./discovery.js";
 import { presetFeeds, presetPages, smgFeedSources, type IndexPreset } from "./presets.js";
 import {
   fileIndexFilename,
@@ -87,6 +87,25 @@ function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
 const MAX_ARTICLE_FETCHES = 25;
+
+/**
+ * Articles and threads already harvested by this process. Their first page rarely changes, so
+ * later refreshes skip them and spend their budget on new posts instead of re-fetching the same
+ * pages every few hours. Bounded; a restart simply starts over.
+ */
+const followed = new Set<string>();
+const MAX_FOLLOWED = 50_000;
+function rememberFollowed(url: string): void {
+  if (followed.size >= MAX_FOLLOWED) {
+    const oldest = followed.values().next().value;
+    if (oldest !== undefined) followed.delete(oldest);
+  }
+  followed.add(url);
+}
+/** Test hook. */
+export function clearFollowedMemory(): void {
+  followed.clear();
+}
 const MAX_THREADS_PER_REFRESH = 180;
 
 interface CrawlBudget {
@@ -114,7 +133,8 @@ function threadLinks(html: string, pageUrl: string, limit: number): string[] {
       continue;
     }
     if (parsed.origin !== origin) continue;
-    if (!/\/(?:threads|topic|viewtopic)\/|showthread\.php/i.test(parsed.pathname)) continue;
+    // XenForo /threads/, phpBB viewtopic / SEO "-t123.html", vBulletin showthread.php.
+    if (!/\/(?:threads|topic|viewtopic)\/|showthread\.php|-t\d+\.html$/i.test(parsed.pathname)) continue;
     if (seen.has(url)) continue;
     seen.add(url);
     out.push(url);
@@ -227,13 +247,33 @@ function releaseFilename(url: string): string {
   return /\.[a-z0-9]{2,4}$/i.test(name) && name.length >= 8 ? name : "";
 }
 
+/** "Scene Title - pornBB" / "Scene Title | Akiba-Online" → "Scene Title" when the suffix names the site. */
+export function stripSiteSuffix(title: string, pageUrl: string): string {
+  let host = "";
+  try {
+    host = new URL(pageUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return title;
+  }
+  const stem = (host.split(".").slice(-2, -1)[0] ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!stem) return title;
+  // Last " - X" / " | X" segment; X may itself contain hyphens ("Akiba-Online").
+  const match = title.match(/^(.*\S)\s+[-|–—:·]\s+((?:(?!\s[-|–—:·]\s).){2,40})$/);
+  if (!match) return title;
+  const suffix = (match[2] ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return suffix && (suffix.includes(stem) || stem.includes(suffix)) ? (match[1] ?? title) : title;
+}
+
 export function extractPageEntries(html: string, pageUrl: string, source: string, now = Date.now()): FileIndexEntry[] {
   const out: FileIndexEntry[] = [];
   const seen = new Set<string>();
   const ogTitle =
     html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1] ??
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:title["']/i)?.[1];
-  const pageTitle = cleanAnchorText(ogTitle ?? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+  const pageTitle = stripSiteSuffix(
+    cleanAnchorText(ogTitle ?? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ""),
+    pageUrl,
+  );
   const push = (url: string, title: string) => {
     const entry = entryFromLink(url, title || pageTitle, source, now);
     if (!entry || seen.has(entry.url)) return;
@@ -317,11 +357,18 @@ async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): P
     }
     // Many feeds only carry a summary: follow the article once to find the
     // hoster links, bounded so one feed cannot turn into a site crawl.
-    if (!found && item.link && articleFetches < MAX_ARTICLE_FETCHES && /^https?:\/\//i.test(item.link)) {
+    if (
+      !found &&
+      item.link &&
+      !followed.has(item.link) &&
+      articleFetches < MAX_ARTICLE_FETCHES &&
+      /^https?:\/\//i.test(item.link)
+    ) {
       articleFetches += 1;
       try {
         const html = await politeHtml(item.link, ctx);
         entries.push(...extractPageEntries(html, item.link, feed.name, addedAt));
+        rememberFollowed(item.link);
       } catch (error) {
         ctx.logger.debug({ err: String(error), url: item.link }, "index article failed");
       }
@@ -358,11 +405,16 @@ async function crawlPage(
   now: number,
   budget: CrawlBudget,
 ): Promise<FileIndexEntry[]> {
-  const templated = page.url.includes("{page}");
+  // `{page}` → 1, 2, 3…; `{offset}` → 0, step, 2·step… (phpBB-style "f3-50.html" listings).
+  const template = page.url.replace(/%7B(page|offset)%7D/gi, "{$1}");
+  const templated = /\{(?:page|offset)\}/.test(template);
+  const step = Math.max(1, Math.min(500, page.step ?? 50));
+  const pageUrl = (n: number) =>
+    template.replace(/\{page\}/g, String(n)).replace(/\{offset\}/g, String((n - 1) * step));
   const maxPages = templated ? Math.max(1, Math.min(50, page.pages ?? 1)) : Math.max(1, Math.min(20, page.pages ?? 5));
   const entries: FileIndexEntry[] = [];
   const visited = new Set<string>();
-  let url: string | undefined = templated ? page.url.replace(/\{page\}/g, "1") : page.url;
+  let url: string | undefined = templated ? pageUrl(1) : page.url;
 
   for (let n = 1; n <= maxPages && url; n++) {
     if (visited.has(url)) break;
@@ -379,12 +431,13 @@ async function crawlPage(
     if (page.follow !== false && budget.threads > 0) {
       for (const thread of threadLinks(html, url, 20)) {
         if (budget.threads <= 0) break;
-        if (budget.visited.has(thread)) continue;
+        if (budget.visited.has(thread) || followed.has(thread)) continue;
         budget.visited.add(thread);
         budget.threads -= 1;
         try {
           const threadHtml = await politeHtml(thread, ctx);
           entries.push(...extractPageEntries(threadHtml, thread, page.name, now));
+          rememberFollowed(thread);
         } catch (error) {
           ctx.logger.debug({ err: String(error), url: thread }, "index thread failed");
         }
@@ -392,7 +445,7 @@ async function crawlPage(
     }
 
     if (templated) {
-      url = n < maxPages ? page.url.replace(/\{page\}/g, String(n + 1)) : undefined;
+      url = n < maxPages ? pageUrl(n + 1) : undefined;
     } else {
       // Follow rel=next when the site offers it; otherwise fall back to
       // ?page=N only when the operator configured a page count.
@@ -451,10 +504,21 @@ export async function refreshFileIndex(
     }
   }
 
+  // Share the thread budget fairly: each source that follows threads gets an equal slice, and
+  // whatever a source leaves unused rolls over to the ones after it.
+  let following = pages.filter((p) => p.follow !== false).length;
   for (const page of pages) {
     scanned += 1;
     try {
-      const entries = await crawlPage(page, ctx, now, budget);
+      let slice = budget;
+      if (page.follow !== false && following > 0) {
+        const share = Math.max(20, Math.floor(budget.threads / following));
+        slice = { threads: Math.min(share, budget.threads), visited: budget.visited };
+        following -= 1;
+      }
+      const before = slice.threads;
+      const entries = await crawlPage(page, ctx, now, slice);
+      if (slice !== budget) budget.threads -= before - slice.threads;
       found.push(...entries);
       sources.push({ name: page.name, found: entries.length });
     } catch (error) {
@@ -462,18 +526,27 @@ export async function refreshFileIndex(
     }
   }
 
-  let dorks = opts.dorks ?? config.files?.index?.dorks ?? [];
-  if (dorks.length && dorks.every((dork) => /^(?:auto|default|defaults)$/i.test(dork))) {
-    dorks = [...DEFAULT_DORKS];
-  }
+  const configured = opts.dorks ?? config.files?.index?.dorks ?? [];
+  const auto = configured.length > 0 && configured.every((dork) => /^(?:auto|default|defaults)$/i.test(dork));
+  const pool = auto ? DORK_POOL : configured;
+  // FILE_INDEX_DORKS_PER_RUN rotates through the pool (and its deeper result pages) a few dorks
+  // per refresh, so a small API quota reaches every query. "auto" rotates 4 per run by default;
+  // an explicit list without the variable runs every dork each time, as before.
+  const perRunRaw = Math.round(Number(process.env.FILE_INDEX_DORKS_PER_RUN ?? ""));
+  const perRun = Number.isFinite(perRunRaw) && perRunRaw > 0 ? perRunRaw : auto ? 4 : 0;
+  const refreshHours = config.files?.index?.refreshHours || 6;
+  const slot = Math.floor(now / (refreshHours * 3_600_000));
+  const scheduled: ScheduledDork[] =
+    perRun > 0 ? scheduleDorks(pool, perRun, slot) : pool.map((query) => ({ query, page: 0 }));
+  const dorks = scheduled;
   if (dorks.length) {
     const provider = resolveDorkProvider(config);
     const perDork = config.files?.index?.maxResultsPerDork ?? 10;
     let pageBudget = MAX_DORK_PAGE_FETCHES;
-    for (const dork of dorks) {
+    for (const { query: dork, page: dorkPage } of dorks) {
       scanned += 1;
       try {
-        const hits = await runDork(dork, provider, ctx, perDork);
+        const hits = await runDork(dork, provider, ctx, perDork, dorkPage);
         let hitsFound = 0;
         for (const hit of hits) {
           if (hosterIdForUrl(hit.url)) {

@@ -128,8 +128,9 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `FILE_INDEX_SEARCH` | auto | Dork backend: `google`, `searx` or `brave_api` (`brave`, keyless scraping, is disabled because search.brave.com's robots.txt disallows it). |
 | `FILE_INDEX_DORK_RESULTS` | `10` | Results read per dork (1–50). |
 | `FILE_INDEX_THREAD_BUDGET` | `180` | Forum threads followed per refresh (max `2000`). |
-| `FILE_INDEX_PRESETS` | — | Built-in sources, comma-separated: `scnlog`, `rlsbb`, `rlsbb-movies`, `rlsbb-tv`, `rlsbb-movies-archive`, `rlsbb-tv-archive`, `scnlog-movies`, `scnlog-tv`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. See [file-index.md](file-index.md#presets). |
+| `FILE_INDEX_PRESETS` | — | Built-in sources, comma-separated: `scnlog`, `rlsbb`, `rlsbb-movies`, `rlsbb-tv`, `rlsbb-movies-archive`, `rlsbb-tv-archive`, `scnlog-movies`, `scnlog-tv`, `scnlog-foreign`, `scnlog-xxx`, `jav-load`, `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-jav`, `pornbb-vr`, `akiba`, `akiba-posts`, `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd`, `akiba-idol-clips`, or `all`. See [file-index.md](file-index.md#presets). |
 | `FILE_INDEX_PAGE_DEPTH` | — | One-off backfill: raise the page count of paged presets (max `50`). |
+| `FILE_INDEX_DORKS_PER_RUN` | `4` for `auto` | Dorks (query, result page) run per refresh, rotating through the pool. |
 | `FILE_INDEX_TOKEN` | — | Enables `POST /api/files/refresh` when the `x-index-token` header matches. |
 | `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | — | Google Custom Search credentials (`google` backend). |
 | `SEARX_URL` | — | SearxNG base URL with JSON output enabled (`searx` backend). |

@@ -9,6 +9,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Deeper adult sources (all adult-only, hidden in safe search): SCNLOG XXX, JAV-Load and PornBB's
+  studio, HD, movie, model, JAV and VR sections, rich in FileJoker and K2S links. Amateur, celebrity
+  and webcam sections are deliberately excluded. More mainstream: SCNLOG foreign-language feeds and
+  paged SCNLOG feeds.
+- Dork rotation: `FILE_INDEX_DORKS=auto` walks a ~50-dork pool (FileJoker/K2S by studio and niche,
+  mainstream premium-host film and TV) and their deeper result pages, `FILE_INDEX_DORKS_PER_RUN` at a
+  time, instead of repeating the same queries every refresh.
+- Listing templates support `{offset}` with `step` (phpBB-style pagination); phpBB `-t123.html`
+  threads are followed; paged WordPress feeds for presets.
+
 - More sources: RlsBB and SCNLOG movie/TV presets (feeds plus RlsBB listing archives) and the
   debrid-only premium hosts Rapidgator, Nitroflare, DDownload, 1fichier, Katfile, Turbobit and
   MediaFire, which open through the visitor's own debrid account. Safe search now has real film
@@ -36,6 +46,13 @@ All notable changes to this project are documented here. The format is based on
   only in 18+ mode.
 
 ### Fixed
+
+- Thread budget was spent first-come, first-served, so sources listed after Akiba's archive never had
+  threads followed; it is now split evenly. Already-harvested articles and threads are skipped on
+  later refreshes instead of being re-fetched every run.
+- `{page}` templates in operator-configured listing paths were percent-encoded by URL parsing and
+  never paginated.
+- Page titles drop a trailing site-name suffix ("… - pornBB").
 
 - Enabling 18+ mode failed on qntm.sh: the proxy's `Referrer-Policy: no-referrer` makes Chrome send
   `Origin: null` on same-origin form posts, which the cross-site check refused. The check now relies

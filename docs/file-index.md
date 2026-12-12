@@ -61,7 +61,11 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `rlsbb` | RSS | `https://rlsbb.in/feed/` |
 | `rlsbb-movies` / `rlsbb-tv` | RSS | RlsBB movie / TV category feeds (Rapidgator, Nitroflare) |
 | `rlsbb-movies-archive` / `rlsbb-tv-archive` | page, 10 pages, no follow | RlsBB category listing pages (`/page/{page}/`) |
-| `scnlog-movies` / `scnlog-tv` | RSS, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
+| `scnlog-movies` / `scnlog-tv` | RSS, 3 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
+| `scnlog-foreign` | RSS, 2 feed pages, articles followed | SCNLOG foreign-language film and TV |
+| `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
+| `jav-load` | RSS, 10 feed pages | JAV-Load (adult; Rapidgator, Nitroflare) |
+| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-jav`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model, JAV and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
 | `akiba` | RSS | Akiba-Online forums feed (adult) |
 | `akiba-posts` | page, 5 pages, follow | Akiba-Online latest posts (adult) |
 | `akiba-jav` | RSS | Akiba JAV downloads subforum (adult) |
@@ -70,7 +74,10 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `akiba-idol-dvd` | RSS | Akiba idol DVD/BluRay downloads (adult) |
 | `akiba-idol-clips` | RSS | Akiba idol video clips (adult) |
 
-These sites change addresses often; check them before relying on a preset. For a one-off deep
+Paged RSS presets read WordPress feed pages (`?paged=2…`); listing presets use `{page}` (1, 2, 3…)
+or `{offset}` (0, `step`, 2·`step`…, for phpBB-style `f3-50.html` listings) — operators can use
+both templates in `FILE_INDEX_PAGES` too. These sites change addresses often; check them before
+relying on a preset. For a one-off deep
 backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm run index:files --
 --presets` (max 50).
 
@@ -104,6 +111,17 @@ hoster links, at most 40 page fetches per refresh.
 (12 queries such as `site:filejoker.net 1080p` and `"filejoker" 2160p`). Up to 40 dorks of at most
 200 characters each. `FILE_INDEX_DORK_RESULTS` (1–50, default 10) caps results per dork.
 
+
+### Rotation
+
+`FILE_INDEX_DORKS=auto` rotates through a built-in pool of about 50 dorks — FileJoker by format,
+FileJoker/K2S/TezFiles by studio and niche, and mainstream Rapidgator/Nitroflare/DDownload/1fichier
+film and TV queries — together with their first three result pages. Each refresh runs
+`FILE_INDEX_DORKS_PER_RUN` of those (query, page) pairs (4 for `auto`), chosen from the clock, so the
+whole pool is covered every few days without any stored state and within a small API quota
+(4 per 2-hour refresh ≈ 1,450 Brave API queries a month). An explicit list without
+`FILE_INDEX_DORKS_PER_RUN` runs every dork on every refresh, as before.
+
 ## Politeness limits
 
 | Limit | Value |
@@ -113,7 +131,8 @@ hoster links, at most 40 page fetches per refresh.
 | Feed items read | 500 per feed. |
 | Articles followed from a feed | 25 per feed per refresh. |
 | Listing pages | 1–50 (templated) or up to 20 (`rel=next`). |
-| Threads followed | 20 per listing page, `FILE_INDEX_THREAD_BUDGET` per refresh (180 default, 2000 max). |
+| Threads followed | 20 per listing page, `FILE_INDEX_THREAD_BUDGET` per refresh (180 default, 2000 max), split evenly between the sources that follow threads (unused shares roll over). Thread links: XenForo `/threads/`, phpBB `viewtopic` and `-t123.html`, vBulletin `showthread.php`. |
+| Repeat fetches | Articles and threads already harvested are remembered (up to 50,000 per process) and skipped on later refreshes, so each run spends its budget on new posts. |
 | Dork result pages fetched | 40 per refresh. |
 | robots.txt | Checked before every feed, listing, thread and result-page fetch (RFC 9309: our `quantumstremio` group, else `*`; longest rule wins; `*`/`$` wildcards). Missing robots.txt allows; an unreachable one (network error, 5xx) skips that fetch. Cached 6 h per origin. |
 | File hosts | Never fetched by the indexer, whatever robots.txt says. |

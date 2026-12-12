@@ -870,3 +870,142 @@ test("abbreviated filenames are expanded from the post title, keeping each versi
     "Bot.Love.2026.1080p.WEBRip.x264-CBFM.mkv",
   ]);
 });
+
+test("dork rotation walks every query and deeper result pages a few at a time", async () => {
+  const { scheduleDorks, DORK_POOL } = await import("../src/sources/files/discovery.js");
+  const pool = ["a", "b", "c", "d", "e"];
+  const seen = new Set<string>();
+  for (let slot = 0; slot < 4; slot++) {
+    const run = scheduleDorks(pool, 4, slot, 3);
+    assert.equal(run.length, 4);
+    for (const d of run) seen.add(`${d.query}@${d.page}`);
+  }
+  assert.equal(seen.size, 15, "4 runs of 4 cover all 15 (query, page) pairs");
+  assert.deepEqual(scheduleDorks(pool, 4, 7, 3), scheduleDorks(pool, 4, 7, 3), "deterministic per slot");
+  assert.ok(DORK_POOL.length >= 40, "the auto pool has adult and mainstream dorks");
+  assert.ok(DORK_POOL.some((d) => d.includes("rapidgator")) && DORK_POOL.some((d) => d.includes("k2s.cc")));
+});
+
+test("paged sources: offset listings, phpBB threads, paged feeds and a fair thread budget", async () => {
+  const { refreshFileIndex } = await import("../src/sources/files/indexer.js");
+  const { presetFeeds, presetPages, INDEX_PRESETS } = await import("../src/sources/files/presets.js");
+  const { loadFileIndex } = await import("../src/sources/files/index-store.js");
+  const { clearRobotsCache } = await import("../src/sources/files/robots.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+
+  const jav = INDEX_PRESETS.find((p) => p.id === "jav-load");
+  assert.ok(jav?.adult);
+  const feeds = presetFeeds([jav as NonNullable<typeof jav>]);
+  assert.equal(feeds.length, 10);
+  assert.equal(feeds[1]?.url, "https://jav-load.com/feed/?paged=2");
+  const pornbb = presetPages(INDEX_PRESETS.filter((p) => p.id === "pornbb-hd"));
+  assert.equal(pornbb[0]?.url, "https://www.pornbb.org/xxx-high-definition-videos-f42-{offset}.html");
+  assert.equal(pornbb[0]?.step, 50);
+
+  const fetched: string[] = [];
+  const http: HttpClient = {
+    json: async <T>() => ({}) as T,
+    text: async (url: string) => {
+      fetched.push(url);
+      let body = "";
+      if (url.endsWith("/robots.txt")) body = "User-agent: *\nDisallow:\n";
+      else if (/forum-f3-\d+\.html$/.test(url))
+        body = Array.from(
+          { length: 30 },
+          (_, i) => `<a href="/topic-${url.match(/f3-(\d+)/)?.[1]}-${i}-t${i + 1}.html">t</a>`,
+        ).join("");
+      else if (/\/(?:a|b)-list\/\d+$/.test(url))
+        body = Array.from({ length: 30 }, (_, i) => `<a href="/threads/x.${url.at(-1)}${i}/">t</a>`).join("");
+      else if (/-t\d+\.html$|\/threads\//.test(url))
+        body = `<title>Studio Scene ${url.length}</title><a href="https://filejoker.net/${url.replace(/\W/g, "").slice(-12).padStart(12, "a")}/scene.mp4">Download</a>`;
+      return { status: 200, headers: new Headers(), body, url };
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response(""),
+  };
+  const path = join(tmpdir(), `quantum-paged-${process.pid}.json`);
+  const prevBudget = process.env.FILE_INDEX_THREAD_BUDGET;
+  process.env.FILE_INDEX_THREAD_BUDGET = "60";
+  clearRobotsCache();
+  try {
+    const config = normalizeConfig({
+      files: {
+        index: {
+          pages: [
+            { name: "A", url: "https://a.example/a-list/{page}", pages: 2 },
+            { name: "Forum", url: "https://forum.example/forum-f3-{offset}.html", pages: 2, step: 50 },
+          ],
+        },
+      },
+    });
+    // The URL template survives config normalisation (braces would otherwise be percent-encoded).
+    assert.equal(config.files?.index?.pages?.[1]?.url, "https://forum.example/forum-f3-{offset}.html");
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.ok(fetched.includes("https://forum.example/forum-f3-0.html"));
+    assert.ok(fetched.includes("https://forum.example/forum-f3-50.html"));
+    const threadsA = fetched.filter((u) => u.includes("/threads/")).length;
+    const threadsForum = fetched.filter((u) => /-t\d+\.html$/.test(u)).length;
+    assert.ok(threadsForum > 0, "phpBB -t123.html threads are followed");
+    assert.ok(threadsA <= 30 && threadsForum >= 20, `budget is shared fairly (A=${threadsA}, forum=${threadsForum})`);
+    const state = await loadFileIndex(path);
+    assert.ok(state.entries.some((e) => e.title.startsWith("Studio Scene")));
+  } finally {
+    if (prevBudget === undefined) delete process.env.FILE_INDEX_THREAD_BUDGET;
+    else process.env.FILE_INDEX_THREAD_BUDGET = prevBudget;
+    await rm(path, { force: true });
+    clearRobotsCache();
+  }
+});
+
+test("site-name suffixes are stripped from page titles", async () => {
+  const { stripSiteSuffix } = await import("../src/sources/files/indexer.js");
+  assert.equal(
+    stripSiteSuffix("Daisy Stone - Professional Extractor 12/12/26 - pornBB", "https://www.pornbb.org/x-t1.html"),
+    "Daisy Stone - Professional Extractor 12/12/26",
+  );
+  assert.equal(stripSiteSuffix("Scene | Akiba-Online", "https://www.akiba-online.com/threads/x.1/"), "Scene");
+  assert.equal(stripSiteSuffix("Movie - Director's Cut", "https://blog.example/post"), "Movie - Director's Cut");
+});
+
+test("already-harvested threads are not fetched again on the next refresh", async () => {
+  const { refreshFileIndex, clearFollowedMemory } = await import("../src/sources/files/indexer.js");
+  const { clearRobotsCache } = await import("../src/sources/files/robots.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const fetched: string[] = [];
+  const http: HttpClient = {
+    json: async <T>() => ({}) as T,
+    text: async (url: string) => {
+      fetched.push(url);
+      const body = url.endsWith("/robots.txt")
+        ? ""
+        : url.includes("/threads/")
+          ? `<title>Thread</title><a href="https://filejoker.net/memo${url.length}abcdef/x.mp4">Download</a>`
+          : `<a href="/threads/one.1/">1</a><a href="/threads/two.2/">2</a>`;
+      return { status: url.endsWith("/robots.txt") ? 404 : 200, headers: new Headers(), body, url };
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response(""),
+  };
+  const path = join(tmpdir(), `quantum-memory-${process.pid}.json`);
+  clearFollowedMemory();
+  clearRobotsCache();
+  try {
+    const config = normalizeConfig({
+      files: { index: { pages: [{ name: "F", url: "https://memo.example/forum/" }] } },
+    });
+    await refreshFileIndex(config, { http, logger }, path);
+    const first = fetched.filter((u) => u.includes("/threads/")).length;
+    fetched.length = 0;
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(first, 2);
+    assert.equal(fetched.filter((u) => u.includes("/threads/")).length, 0, "second run skips known threads");
+  } finally {
+    await rm(path, { force: true });
+    clearFollowedMemory();
+    clearRobotsCache();
+  }
+});

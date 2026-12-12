@@ -353,10 +353,13 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
         if (!url) continue;
         const count = cleanNumber(entry.pages, 1, 50);
         const follow = cleanBool(entry.follow);
+        const step = cleanNumber(entry.step, 1, 500);
         out.push({
           name: cleanString(entry.name, 48) ?? new URL(url).hostname,
-          url,
+          // URL parsing percent-encodes braces in paths; keep the {page}/{offset} templates usable.
+          url: url.replace(/%7B(page|offset)%7D/gi, "{$1}"),
           ...(count && count > 1 ? { pages: count } : {}),
+          ...(step ? { step } : {}),
           ...(follow !== undefined ? { follow } : {}),
         });
       }
