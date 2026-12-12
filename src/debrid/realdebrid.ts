@@ -173,6 +173,21 @@ async function unrestrict(ctx: DebridContext, link: string): Promise<RdUnrestric
   );
 }
 
+/** Unrestrict any hoster link (FileJoker, K2S, TezFiles…) with Real-Debrid. */
+export async function unrestrictWebLink(
+  ctx: DebridContext,
+  link: string,
+): Promise<ResolvedLink | undefined> {
+  const data = await unrestrict(ctx, link);
+  if (!data.download) return undefined;
+  return {
+    url: data.download,
+    ...(data.filename ? { filename: data.filename } : {}),
+    ...(data.filesize ? { size: data.filesize } : {}),
+    provider: "realdebrid",
+  };
+}
+
 export const realDebridProvider: DebridProvider = {
   id: "realdebrid",
   label: "Real-Debrid",

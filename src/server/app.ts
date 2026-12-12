@@ -10,15 +10,18 @@ import {
 } from "../core/config.js";
 import { createHttp, type HttpClient } from "../core/http.js";
 import { createLogger } from "../core/logger.js";
-import type { Config, Logger, MediaType } from "../core/types.js";
+import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
 import { buildManifest } from "../addon/manifest.js";
 import { handleCatalog, type CatalogExtra } from "../addon/catalog.js";
 import { handleMeta } from "../addon/meta.js";
 import { handleStream, type PlayToken } from "../addon/stream.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
-import { open } from "../core/tokens.js";
+import { open, seal } from "../core/tokens.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
-import { configurePage, landingPage } from "./pages.js";
+import { configurePage, landingPage, filesPage, type FileResultView } from "./pages.js";
+import { pornddRecent, searchFiles } from "../sources/files/index.js";
+import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
+import { formatBytes } from "../core/util.js";
 
 export interface ServerOptions {
   http?: HttpClient;
@@ -108,6 +111,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       adult: {
         tpdb: Boolean(envConfig.adult?.tpdb),
         stashdb: Boolean(envConfig.adult?.stashdb?.key),
+      },
+      files: {
+        porndd: envConfig.files?.porndd !== false,
+        smg: envConfig.files?.smg !== false,
+        feeds: envConfig.files?.feeds?.length ?? 0,
+        hosters: Object.keys(envConfig.files?.hosters ?? {}),
       },
     });
   });
@@ -272,6 +281,106 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     })();
     const base = payload?.c ? requestBaseUrl(payload.c, req) : requestBaseUrl(envConfig, req);
     await handleProxy(req, reply, { http, logger, baseUrl: base });
+  });
+
+
+  const filesPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
+    const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
+    const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
+    let candidates: Candidate[] = [];
+    try {
+      candidates = q
+        ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, 60)
+        : await pornddRecent({ config: envConfig, ...ctx }, 24);
+    } catch (error) {
+      logger.warn({ err: String(error) }, "file search failed");
+    }
+    const filtered = hosterFilter
+      ? candidates.filter((candidate) => (candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "")) === hosterFilter)
+      : candidates;
+    const results: FileResultView[] = filtered
+      .filter((candidate) => Boolean(candidate.webUrl))
+      .map((candidate) => {
+        const webUrl = candidate.webUrl as string;
+        const hoster = candidate.hoster ?? hosterIdForUrl(webUrl) ?? "generic";
+        return {
+          title: candidate.title,
+          hoster,
+          hosterLabel: hosterLabel(hoster),
+          source: candidate.sourceLabel,
+          ...(candidate.poster ? { poster: candidate.poster } : {}),
+          ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
+          ...(candidate.description ? { description: candidate.description } : {}),
+          ...(candidate.direct ? {} : { pageUrl: webUrl }),
+          playUrl: `${base}/l/${seal({ u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
+        } satisfies FileResultView;
+      });
+    reply.header("content-type", "text/html; charset=utf-8").send(filesPage(base, q, results, { hoster: hosterFilter }));
+  };
+  app.get("/files", filesPageHandler);
+  app.get("/leaks", filesPageHandler);
+
+  const filesApiHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
+    const limitRaw = Number((req.query as { limit?: string }).limit ?? 30);
+    const limit = Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.round(limitRaw))) : 30;
+    const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
+    const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
+    try {
+      const found = q
+        ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, limit)
+        : await pornddRecent({ config: envConfig, ...ctx }, limit);
+      const candidates = hosterFilter
+        ? found.filter((candidate) => (candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "")) === hosterFilter)
+        : found;
+      sendJson(reply, {
+        query: q || null,
+        hoster: hosterFilter || null,
+        count: candidates.length,
+        results: candidates.map((candidate) => ({
+          title: candidate.title,
+          hoster: candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? null,
+          source: candidate.sourceLabel,
+          url: candidate.webUrl ?? null,
+          play: candidate.webUrl ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}` : null,
+          direct: candidate.direct === true,
+          ...(candidate.poster ? { poster: candidate.poster } : {}),
+          ...(candidate.size ? { size: candidate.size } : {}),
+        })),
+      });
+    } catch (error) {
+      reply.code(500);
+      sendJson(reply, { error: String(error) });
+    }
+  };
+  app.get("/api/files", filesApiHandler);
+  app.get("/api/leaks", filesApiHandler);
+
+  app.get("/l/:token", async (req, reply) => {
+    let payload: { u?: string; h?: string };
+    try {
+      payload = open<{ u?: string; h?: string }>((req.params as { token?: string }).token ?? "");
+    } catch {
+      return reply.code(400).send("Invalid link");
+    }
+    const target = payload.u;
+    if (!target || !/^https?:\/\//i.test(target)) return reply.code(400).send("Invalid target");
+    if (payload.h) {
+      try {
+        const resolved = await resolveHoster(target, {
+          http,
+          config: envConfig,
+          logger: logger.child({ route: "hoster" }),
+        });
+        if (resolved?.url) return reply.redirect(resolved.url);
+      } catch (error) {
+        logger.debug({ err: String(error), hoster: payload.h }, "hoster redirect failed");
+      }
+    }
+    return reply.redirect(target);
   });
 
   return app;

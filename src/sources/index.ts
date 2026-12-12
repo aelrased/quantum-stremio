@@ -1,22 +1,38 @@
 import type { Config } from "../core/types.js";
 import { apibaySource } from "./torrent/apibay.js";
+import { archiveSource } from "./torrent/archive.js";
 import { eztvSource } from "./torrent/eztv.js";
 import { knabenSource } from "./torrent/knaben.js";
+import { nyaaSource } from "./torrent/nyaa.js";
 import { torrentsCsvSource } from "./torrent/torrentscsv.js";
+import { createTorznabSource } from "./torrent/torznab.js";
 import { ytsSource } from "./torrent/yts.js";
 import { createNewznabSource, createProwlarrSource } from "./nzb/newznab.js";
 import { createStashdbProvider } from "./adult/stashdb.js";
 import { createTpdbProvider } from "./adult/tpdb.js";
 import { createWebAdultProvider } from "./adult/web.js";
+import { fileSources } from "./files/index.js";
 import type { AdultProvider, Source } from "./types.js";
 
-/** All torrent/NZB sources enabled for this config. */
+/** All torrent/NZB/web sources enabled for this config. */
 export function buildSources(config: Config): Source[] {
-  const sources: Source[] = [apibaySource, knabenSource, ytsSource, eztvSource, torrentsCsvSource];
+  const sources: Source[] = [
+    apibaySource,
+    knabenSource,
+    ytsSource,
+    eztvSource,
+    torrentsCsvSource,
+    nyaaSource,
+    archiveSource,
+  ];
+  for (const indexer of config.torznab ?? []) {
+    sources.push(createTorznabSource(indexer));
+  }
   for (const indexer of config.newznab ?? []) {
     sources.push(createNewznabSource(indexer));
   }
   if (config.prowlarr) sources.push(createProwlarrSource(config.prowlarr));
+  sources.push(...fileSources(config));
   return sources;
 }
 

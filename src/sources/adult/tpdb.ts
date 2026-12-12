@@ -125,21 +125,37 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
       const cacheId = cacheKey(["tpdb", query.toLowerCase(), limit]);
       return searchCache.getOrSet(cacheId, TPDB_TTL, async () => {
         const param = isReleaseLike(query) ? "parse" : "q";
-        const url = new URL(`${API}/scenes`);
-        url.searchParams.set(param, query);
-        url.searchParams.set("per_page", String(Math.min(25, Math.max(10, limit))));
-        url.searchParams.set("orderBy", "most_relevant");
-        try {
-          const response = await ctx.http.json<TpdbListResponse>(url.toString(), {
-            timeoutMs: 10_000,
-            signal: ctx.signal,
-            headers: authHeaders(apiKey),
-          });
-          return (response.data ?? []).map((item) => mapScene(item, "scenes"));
-        } catch (error) {
-          ctx.logger.debug({ err: String(error), source: "tpdb" }, "TPDB search failed");
-          return [];
+        const kinds: TpdbKind[] = ["scenes", "movies", "jav"];
+        const settled = await Promise.allSettled(
+          kinds.map(async (kind) => {
+            const url = new URL(`${API}/${kind}`);
+            url.searchParams.set(param, query);
+            url.searchParams.set("per_page", String(Math.min(20, Math.max(8, Math.ceil(limit / 2)))));
+            url.searchParams.set("orderBy", "most_relevant");
+            try {
+              const response = await ctx.http.json<TpdbListResponse>(url.toString(), {
+                timeoutMs: 10_000,
+                signal: ctx.signal,
+                headers: authHeaders(apiKey),
+              });
+              return (response.data ?? []).map((item) => mapScene(item, kind));
+            } catch (error) {
+              ctx.logger.debug({ err: String(error), source: "tpdb", kind }, "TPDB search failed");
+              return [];
+            }
+          }),
+        );
+        const scenes: AdultScene[] = [];
+        const seen = new Set<string>();
+        for (const result of settled) {
+          if (result.status !== "fulfilled") continue;
+          for (const scene of result.value) {
+            if (seen.has(scene.id)) continue;
+            seen.add(scene.id);
+            scenes.push(scene);
+          }
         }
+        return scenes.slice(0, limit);
       });
     },
     async find(metaId, ctx): Promise<AdultScene | undefined> {
@@ -168,29 +184,31 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
     async recent(ctx, limit, genre): Promise<AdultScene[]> {
       const apiKey = ctx.config.adult?.tpdb ?? key;
       if (!apiKey) return [];
-      const url = new URL(`${API}/scenes`);
+      const normalized = genre?.toLowerCase();
+      const kind: TpdbKind = normalized === "jav" ? "jav" : "scenes";
+      const url = new URL(`${API}/${kind}`);
       url.searchParams.set("per_page", String(Math.min(25, Math.max(10, limit))));
-      if (genre) {
+      if (genre && normalized !== "jav") {
         url.searchParams.set("q", genre);
         url.searchParams.set("orderBy", "most_relevant");
       } else {
         url.searchParams.set("orderBy", "recently_released");
       }
-      return searchCache.getOrSet(cacheKey(["tpdb-recent", genre, limit]), TPDB_TTL, async () => {
+      return searchCache.getOrSet(cacheKey(["tpdb-recent", kind, genre, limit]), TPDB_TTL, async () => {
         try {
           const response = await ctx.http.json<TpdbListResponse>(url.toString(), {
             timeoutMs: 10_000,
             signal: ctx.signal,
             headers: authHeaders(apiKey),
           });
-          let scenes = (response.data ?? []).map((item) => mapScene(item, "scenes"));
-          if (genre) {
+          const scenes = (response.data ?? []).map((item) => mapScene(item, kind));
+          if (genre && kind !== "jav") {
             const g = genre.toLowerCase();
-            scenes = scenes.filter((s) => s.tags.some((tag) => tag.toLowerCase().includes(g)) || looksAdult(s.title));
+            return scenes.filter((s) => s.tags.some((tag) => tag.toLowerCase().includes(g)) || looksAdult(s.title));
           }
           return scenes;
         } catch (error) {
-          ctx.logger.debug({ err: String(error), source: "tpdb" }, "TPDB recent failed");
+          ctx.logger.debug({ err: String(error), source: "tpdb", kind }, "TPDB recent failed");
           return [];
         }
       });

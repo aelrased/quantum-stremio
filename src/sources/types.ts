@@ -12,7 +12,7 @@ export interface SourceContext {
 export interface Source {
   id: string;
   label: string;
-  protocol: Extract<Protocol, "torrent" | "nzb">;
+  protocol: Extract<Protocol, "torrent" | "nzb" | "web">;
   adultOnly?: boolean;
   supports(query: SearchQuery): boolean;
   search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]>;

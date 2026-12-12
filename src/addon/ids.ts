@@ -41,6 +41,15 @@ export interface PackedRelease {
   y?: number;
   p?: string;
   g?: string;
+  /** Web URL, for direct/web releases. */
+  u?: string;
+  /** Web release marker. */
+  w?: 1;
+  /** URL is already a playable file. */
+  v?: 1;
+  x?: string;
+  /** File-hoster id. */
+  hs?: string;
 }
 
 export function packReleaseMeta(candidate: Candidate): string {
@@ -55,6 +64,10 @@ export function packReleaseMeta(candidate: Candidate): string {
     ...(candidate.year ? { y: candidate.year } : {}),
     ...(candidate.poster ? { p: candidate.poster } : {}),
     ...(candidate.parsed.group ? { g: candidate.parsed.group } : {}),
+    ...(candidate.webUrl ? { u: candidate.webUrl, w: 1 } : {}),
+    ...(candidate.direct ? { v: 1 } : {}),
+    ...(candidate.webExtractor ? { x: candidate.webExtractor } : {}),
+    ...(candidate.hoster ? { hs: candidate.hoster } : {}),
   };
   return `quantum:r:${packId(payload)}`;
 }
@@ -64,15 +77,20 @@ export function unpackReleaseMeta(id: string): Candidate | undefined {
   const payload = unpackId<PackedRelease>(id.slice("quantum:r:".length));
   if (!payload?.t) return undefined;
   const parsed = parseReleaseName(payload.t);
+  const web = payload.w === 1 && payload.u;
   return {
-    key: payload.h ? `t:${payload.h}` : `t:packed:${payload.t}`,
+    key: payload.h ? `t:${payload.h}` : web ? `web:${payload.u}` : `t:packed:${payload.t}`,
     title: payload.t,
     parsed: { ...parsed, ...(payload.a ? { adult: true } : {}) },
-    protocol: "torrent",
+    protocol: web ? "web" : "torrent",
     sourceId: "packed",
     sourceLabel: payload.l ?? "Quantum",
     ...(payload.h ? { infoHash: payload.h } : {}),
     ...(payload.m ? { magnet: payload.m } : {}),
+    ...(web ? { webUrl: payload.u } : {}),
+    ...(payload.v ? { direct: true } : {}),
+    ...(payload.x ? { webExtractor: payload.x } : {}),
+    ...(payload.hs ? { hoster: payload.hs } : {}),
     ...(payload.sz ? { size: payload.sz } : {}),
     ...(payload.sd !== undefined ? { seeders: payload.sd } : {}),
     ...(payload.a ? { adult: true } : {}),

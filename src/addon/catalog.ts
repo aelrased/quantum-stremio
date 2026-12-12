@@ -1,9 +1,13 @@
 import { truncate } from "../core/util.js";
-import type { AddonMeta, Config, Logger, MediaType } from "../core/types.js";
+import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
-import { topCinemeta, searchCinemeta } from "../meta/cinemeta.js";
-import type { AdultScene } from "../sources/types.js";
+import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
+import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
+import { animeEnabled } from "../core/config.js";
+import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
+import { pornddRecent, searchFiles } from "../sources/files/index.js";
+import { archiveSource } from "../sources/torrent/archive.js";
 import { runSearch } from "../pipeline/search.js";
 import { packReleaseMeta } from "./ids.js";
 
@@ -65,6 +69,42 @@ async function adultMetadata(
   });
 }
 
+function candidateToMeta(candidate: Candidate): AddonMeta {
+  return {
+    id: packReleaseMeta(candidate),
+    type: "movie",
+    name: candidate.title,
+    ...(candidate.poster ? { poster: candidate.poster } : {}),
+    ...(candidate.description ? { description: truncate(candidate.description, 700) } : {}),
+    ...(candidate.year ? { year: String(candidate.year) } : {}),
+    ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
+    genres: [candidate.sourceLabel],
+  };
+}
+
+async function archiveMetas(
+  config: Config,
+  search: string,
+  deps: CatalogDeps,
+  limit: number,
+): Promise<AddonMeta[]> {
+  if (!search) return [];
+  const ctx: SourceContext = {
+    config,
+    http: deps.http,
+    logger: deps.logger,
+    baseUrl: deps.baseUrl,
+    ...(deps.signal ? { signal: deps.signal } : {}),
+  };
+  try {
+    const candidates = await archiveSource.search({ type: "movie", title: search }, ctx, limit);
+    return candidates.map(candidateToMeta);
+  } catch (error) {
+    deps.logger.debug({ err: String(error) }, "archive catalog failed");
+    return [];
+  }
+}
+
 export async function handleCatalog(
   config: Config,
   type: MediaType,
@@ -79,6 +119,54 @@ export async function handleCatalog(
     const metas = search
       ? await searchCinemeta(deps.http, type, search, deps.signal)
       : await topCinemeta(deps.http, type, deps.signal);
+    if (search && type === "movie") {
+      metas.push(...(await archiveMetas(config, search, deps, 6)));
+    }
+    return { metas: metas.slice(skip, skip + 60) };
+  }
+
+  if (id === "quantum-movies-discover" || id === "quantum-series-discover") {
+    const metas = await discoverCinemeta(
+      deps.http,
+      id.startsWith("quantum-movies") ? "movie" : "series",
+      "top",
+      { ...(extra.genre ? { genre: extra.genre } : {}), ...(skip ? { skip } : {}) },
+      deps.signal,
+    );
+    return { metas: metas.slice(0, 60) };
+  }
+
+  if (id === "quantum-movies-rating" || id === "quantum-series-rating") {
+    const metas = await discoverCinemeta(
+      deps.http,
+      id.startsWith("quantum-movies") ? "movie" : "series",
+      "imdbRating",
+      { ...(extra.genre ? { genre: extra.genre } : {}), ...(skip ? { skip } : {}) },
+      deps.signal,
+    );
+    return { metas: metas.slice(0, 60) };
+  }
+
+  if (id.startsWith("quantum-anime")) {
+    if (!animeEnabled(config)) return { metas: [] };
+    if (id === "quantum-anime-trending") {
+      return { metas: (await trendingAnime(deps.http, 40, deps.signal)).slice(skip, skip + 60) };
+    }
+    if (id === "quantum-anime-season") {
+      return { metas: (await seasonAnime(deps.http, 40, deps.signal)).slice(skip, skip + 60) };
+    }
+    if (id === "quantum-anime-movies") {
+      const metas = await animeMovies(deps.http, search || undefined, 40, deps.signal);
+      return { metas: metas.slice(skip, skip + 60) };
+    }
+    const metas = search
+      ? await searchAnime(deps.http, search, 40, deps.signal)
+      : await trendingAnime(deps.http, 40, deps.signal);
+    return { metas: metas.slice(skip, skip + 60) };
+  }
+
+  if (id === "quantum-archive") {
+    const metas = await archiveMetas(config, search, deps, 24);
     return { metas: metas.slice(skip, skip + 60) };
   }
 
@@ -165,6 +253,37 @@ export async function handleCatalog(
     }
 
     return { metas: metas.slice(skip, skip + 60) };
+  }
+
+  if (id === "quantum-files" || id === "quantum-files-recent" || id === "quantum-leaks" || id === "quantum-leaks-recent") {
+    const ctx = {
+      http: deps.http,
+      logger: deps.logger,
+      baseUrl: deps.baseUrl,
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    };
+    const genre = extra.genre?.trim();
+    let candidates: Candidate[];
+    try {
+      candidates =
+        (id === "quantum-files-recent" || id === "quantum-leaks-recent") && !search
+          ? await pornddRecent({ config, ...ctx }, 30)
+          : await searchFiles(
+              config,
+              {
+                type: "movie",
+                title: search || genre || "onlyfans",
+                adult: true,
+                ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
+              },
+              ctx,
+              40,
+            );
+    } catch (error) {
+      deps.logger.debug({ err: String(error) }, "file catalog failed");
+      candidates = [];
+    }
+    return { metas: candidates.map(candidateToMeta).slice(skip, skip + 60) };
   }
 
   return { metas: [] };

@@ -3,15 +3,81 @@ import { VERSION } from "../version.js";
 
 export const ADDON_ID = "community.quantum";
 
+const MOVIE_GENRES = [
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "History",
+  "Horror",
+  "Music",
+  "Mystery",
+  "Romance",
+  "Sci-Fi",
+  "Sport",
+  "Thriller",
+  "War",
+  "Western",
+];
+
+const SERIES_GENRES = [
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "History",
+  "Horror",
+  "Mystery",
+  "Romance",
+  "Sci-Fi",
+  "Sport",
+  "Thriller",
+  "War",
+  "Western",
+];
+
+const ANIME_GENRES = [
+  "Action",
+  "Adventure",
+  "Comedy",
+  "Drama",
+  "Ecchi",
+  "Fantasy",
+  "Horror",
+  "Mahou Shoujo",
+  "Mecha",
+  "Music",
+  "Mystery",
+  "Psychological",
+  "Romance",
+  "Sci-Fi",
+  "Slice of Life",
+  "Sports",
+  "Supernatural",
+  "Thriller",
+];
+
 const ADULT_GENRES = [
   "Trending",
   "Amateur",
   "Anal",
   "Asian",
   "BBW",
+  "BDSM",
   "Big Tits",
   "Blonde",
   "Brunette",
+  "Cosplay",
   "Creampie",
   "Ebony",
   "Fetish",
@@ -27,6 +93,19 @@ const ADULT_GENRES = [
   "Threesome",
 ];
 
+const FILE_GENRES = [
+  "FileJoker",
+  "OnlyFans",
+  "Megathreads",
+  "Fetish",
+  "JAV",
+  "K2S",
+  "TezFiles",
+  "GoFile",
+  "Bunkr",
+  "Turbo.cr",
+];
+
 export function buildManifest(baseUrl: string, name?: string): Manifest {
   const logo = `${baseUrl}/assets/icon.svg`;
   return {
@@ -34,8 +113,8 @@ export function buildManifest(baseUrl: string, name?: string): Manifest {
     version: VERSION,
     name: name?.trim() || "Quantum",
     description:
-      "Quantum — fast, smart search across torrents, Usenet and adult sites, with multi-debrid playback. " +
-      "Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud supported.",
+      "Quantum — one orbit for everything: torrents, Usenet, anime, public-domain film and adult, " +
+      "resolved through every debrid account you own. Smart search, cached-first streams, subtitles.",
     logo,
     background: `${baseUrl}/assets/background.svg`,
     types: ["movie", "series"],
@@ -47,25 +126,92 @@ export function buildManifest(baseUrl: string, name?: string): Manifest {
       {
         name: "meta",
         types: ["movie", "series"],
-        idPrefixes: ["tt", "quantum:"],
+        idPrefixes: ["tt", "anilist:", "quantum:"],
       },
       {
         name: "stream",
         types: ["movie", "series"],
-        idPrefixes: ["tt", "quantum:"],
+        idPrefixes: ["tt", "anilist:", "quantum:"],
+      },
+      {
+        name: "subtitles",
+        types: ["movie", "series"],
+        idPrefixes: ["tt"],
       },
     ],
     catalogs: [
       {
         type: "movie",
         id: "quantum-movies",
-        name: "Quantum · Movies",
+        name: "Quantum · Search movies",
         extra: [{ name: "search", isRequired: true }, { name: "skip" }],
       },
       {
         type: "series",
         id: "quantum-series",
+        name: "Quantum · Search series",
+        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+      },
+      {
+        type: "movie",
+        id: "quantum-movies-discover",
+        name: "Quantum · Movies",
+        extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
+        genres: MOVIE_GENRES,
+      },
+      {
+        type: "series",
+        id: "quantum-series-discover",
         name: "Quantum · Series",
+        extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
+        genres: SERIES_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-movies-rating",
+        name: "Quantum · Top rated",
+        extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
+        genres: MOVIE_GENRES,
+      },
+      {
+        type: "series",
+        id: "quantum-series-rating",
+        name: "Quantum · Top rated series",
+        extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
+        genres: SERIES_GENRES,
+      },
+      {
+        type: "series",
+        id: "quantum-anime",
+        name: "Quantum · Anime",
+        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+        genres: ANIME_GENRES,
+      },
+      {
+        type: "series",
+        id: "quantum-anime-trending",
+        name: "Quantum · Anime trending",
+        extra: [{ name: "skip" }],
+        genres: ANIME_GENRES,
+      },
+      {
+        type: "series",
+        id: "quantum-anime-season",
+        name: "Quantum · This season",
+        extra: [{ name: "skip" }],
+        genres: ANIME_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-anime-movies",
+        name: "Quantum · Anime films",
+        extra: [{ name: "search" }, { name: "skip" }],
+        genres: ANIME_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-archive",
+        name: "Quantum · Public domain",
         extra: [{ name: "search", isRequired: true }, { name: "skip" }],
       },
       {
@@ -82,12 +228,30 @@ export function buildManifest(baseUrl: string, name?: string): Manifest {
       {
         type: "movie",
         id: "quantum-adult-recent",
-        name: "Quantum · Recent Adult",
-        extra: [{ name: "skip" }],
+        name: "Quantum · Adult new",
+        extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
         genres: ADULT_GENRES,
       },
+      {
+        type: "movie",
+        id: "quantum-files",
+        name: "Quantum · File search (FileJoker)",
+        extra: [
+          { name: "search", isRequired: true },
+          { name: "genre", options: FILE_GENRES },
+          { name: "skip" },
+        ],
+        genres: FILE_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-files-recent",
+        name: "Quantum · New files",
+        extra: [{ name: "genre", options: FILE_GENRES }, { name: "skip" }],
+        genres: FILE_GENRES,
+      },
     ],
-    idPrefixes: ["tt", "quantum:"],
+    idPrefixes: ["tt", "anilist:", "quantum:"],
     behaviorHints: {
       configurable: { url: `${baseUrl}/configure` },
       adult: true,

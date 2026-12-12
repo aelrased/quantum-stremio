@@ -181,6 +181,36 @@ function pickFile(files: OcFile[], query: SearchQuery): { file: OcFile; index: n
   return pool[picked.index];
 }
 
+/** Unrestrict a hoster link by adding it to Offcloud and polling for the file. */
+export async function extractWebLink(
+  ctx: DebridContext,
+  link: string,
+  timeoutMs = 75_000,
+): Promise<ResolvedLink | undefined> {
+  const added = await addCloud(ctx, link);
+  if (!added.requestId) return undefined;
+  const status = await pollStatus(ctx, added.requestId, Date.now() + Math.max(15_000, timeoutMs));
+  let files: OcFile[] = filesFromExplore(status.files ?? []);
+  if (!files.length && status.url) {
+    files = [{ name: status.fileName ?? basename(link.split("?")[0] ?? link), url: status.url }];
+  }
+  if (!files.length && status.links?.length) {
+    files = status.links.map((url) => ({ name: basename(url.split("?")[0] ?? url), url }));
+  }
+  if (!files.length) files = await explore(ctx, added.requestId);
+  const chosen =
+    files.find((file) => file.name && isVideoFile(file.name)) ??
+    files.find((file) => (file.url ? isVideoFile(file.url.split("?")[0] ?? file.url) : false)) ??
+    files[0];
+  if (!chosen?.url) return undefined;
+  return {
+    url: chosen.url,
+    ...(chosen.name ? { filename: chosen.name } : {}),
+    ...(chosen.size ? { size: chosen.size } : {}),
+    provider: "offcloud",
+  };
+}
+
 export const offcloudProvider: DebridProvider = {
   id: "offcloud",
   label: "Offcloud",

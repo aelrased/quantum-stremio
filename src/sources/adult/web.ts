@@ -41,6 +41,36 @@ const SITES: Record<string, { label: string; search: (q: string) => string; key:
     key: "spankbang",
     search: (q) => `https://spankbang.com/s/${encodeURIComponent(q)}/`,
   },
+  xnxx: {
+    label: "XNXX",
+    key: "xnxx",
+    search: (q) => `https://www.xnxx.com/search/${encodeURIComponent(q)}`,
+  },
+  hqporner: {
+    label: "HQPorner",
+    key: "hqporner",
+    search: (q) => `https://hqporner.com/?q=${encodeURIComponent(q)}`,
+  },
+  motherless: {
+    label: "Motherless",
+    key: "motherless",
+    search: (q) => `https://motherless.com/search?q=${encodeURIComponent(q)}`,
+  },
+  redtube: {
+    label: "RedTube",
+    key: "redtube",
+    search: (q) => `https://www.redtube.com/?search=${encodeURIComponent(q)}`,
+  },
+  youporn: {
+    label: "YouPorn",
+    key: "youporn",
+    search: (q) => `https://www.youporn.com/search/?query=${encodeURIComponent(q)}`,
+  },
+  txxx: {
+    label: "TXXX",
+    key: "txxx",
+    search: (q) => `https://txxx.com/search/?q=${encodeURIComponent(q)}`,
+  },
 };
 
 const USER_AGENT =

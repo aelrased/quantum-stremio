@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { HttpClient, HttpOptions } from "../src/core/http.js";
+import { createLogger } from "../src/core/logger.js";
+import { normalizeConfig } from "../src/core/config.js";
+import { packReleaseMeta, unpackReleaseMeta } from "../src/addon/ids.js";
+import { hosterIdForUrl, extractHosterLinks, resolveHoster } from "../src/sources/hosters/index.js";
+import { unrestrictWithDebrid } from "../src/debrid/index.js";
+import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
+import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
+import type { SourceContext } from "../src/sources/types.js";
+
+const logger = createLogger({ module: "test" });
+
+function fakeHttp(handler: (url: string) => { json?: unknown; text?: string }): HttpClient {
+  const text = async (url: string) => ({
+    status: 200,
+    headers: new Headers(),
+    body: handler(url).text ?? JSON.stringify(handler(url).json ?? {}),
+    url,
+  });
+  return {
+    json: async <T>(url: string, _opts?: HttpOptions): Promise<T> => {
+      const result = handler(url);
+      if (result.json === undefined) throw new Error(`unexpected json: ${url}`);
+      return result.json as T;
+    },
+    text,
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => new Response(handler(url).text ?? "{}", { status: 200 }),
+  };
+}
+
+const ctx = (http: HttpClient): SourceContext => ({
+  config: normalizeConfig({}),
+  http,
+  logger,
+  baseUrl: "https://qntm.sh",
+});
+
+test("recognises the supported file hosters", () => {
+  assert.equal(hosterIdForUrl("https://filejoker.net/abc123xyz/video.mp4"), "filejoker");
+  assert.equal(hosterIdForUrl("https://k2s.cc/file/abc123"), "keep2share");
+  assert.equal(hosterIdForUrl("https://tezfiles.com/file/abc123"), "tezfiles");
+  assert.equal(hosterIdForUrl("https://gofile.io/d/AbC123"), "gofile");
+  assert.equal(hosterIdForUrl("https://bunkr.si/v/abc"), "bunkr");
+  assert.equal(hosterIdForUrl("https://turbo.cr/abc123"), "turbo");
+  assert.equal(hosterIdForUrl("https://porndd.com/video/1/abc/"), "porndd");
+  assert.equal(hosterIdForUrl("https://example.com/video"), undefined);
+});
+
+test("extracts and dedupes hoster links from forum text", () => {
+  const text = `
+    <div>Download: <a href="https://filejoker.net/abc123xyz/Scene.1080p.mp4">FileJoker</a></div>
+    <div>Mirror <a href="https://k2s.cc/file/xyz789">K2S</a> and https://gofile.io/d/AbC123</div>
+    <div>Same: https://gofile.io/d/AbC123</div>
+    <a href="https://bunkr.si/v/abc">Bunkr</a>
+  `;
+  const links = extractHosterLinks(text);
+  assert.deepEqual(
+    links.map((link) => link.hoster),
+    ["filejoker", "keep2share", "gofile", "bunkr"],
+  );
+  assert.equal(links[0]?.url, "https://filejoker.net/abc123xyz/Scene.1080p.mp4");
+});
+
+test("parses RSS items into direct and hoster candidates", () => {
+  const xml = `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>
+    <item>
+      <title>Lena Paul - Scene Name</title>
+      <link>https://example.com/post/1</link>
+      <pubDate>Fri, 11 Dec 2026 23:02:03 +0200</pubDate>
+      <description><![CDATA[<p>1080p <a href="https://filejoker.net/abcdef12345/Lena.Paul.1080p.mp4">FileJoker</a></p>]]></description>
+      <enclosure url="https://cdn.example.com/Lena.Paul.1080p.mp4" type="video/mp4"/>
+    </item>
+  </channel></rss>`;
+  const items = parseFeed(xml);
+  assert.equal(items.length, 1);
+  const feed = { name: "Test feed", url: "https://example.com/rss", adult: true };
+  const candidates = itemCandidates(items[0]!, feed, { type: "movie", title: "Lena Paul", adult: true });
+  assert.equal(candidates.length, 2);
+  assert.equal(candidates[0]?.direct, true);
+  assert.equal(candidates[0]?.webUrl, "https://cdn.example.com/Lena.Paul.1080p.mp4");
+  assert.equal(candidates[1]?.hoster, "filejoker");
+  assert.equal(candidates[1]?.adult, true);
+});
+
+test("packed leak releases keep the hoster", () => {
+  const candidate = {
+    key: "web:https://gofile.io/d/AbC123",
+    title: "Test Scene",
+    parsed: { title: "Test Scene", cleanTitle: "Test Scene", adult: true },
+    protocol: "web" as const,
+    sourceId: "smg",
+    sourceLabel: "GoFile · SMG",
+    webUrl: "https://gofile.io/d/AbC123",
+    webExtractor: "gofile",
+    hoster: "gofile",
+    adult: true,
+  };
+  const unpacked = unpackReleaseMeta(packReleaseMeta(candidate));
+  assert.equal(unpacked?.hoster, "gofile");
+  assert.equal(unpacked?.webUrl, "https://gofile.io/d/AbC123");
+  assert.equal(unpacked?.protocol, "web");
+});
+
+test("porndd search parses KVS result cards", async () => {
+  const html = `<div class="list-videos"><div class="item">
+    <a href="https://porndd.com/video/2194/little-clover-naughty-test/" title="Little Clover - Naughty Test">
+      <div class="img"><img data-original="https://porndd.com/contents/1.jpg"/></div>
+    </a></div></div>`;
+  const items = parseSearchPage(html);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.title, "Little Clover - Naughty Test");
+  assert.equal(items[0]?.poster, "https://porndd.com/contents/1.jpg");
+
+  const http = fakeHttp(() => ({ text: html }));
+  const candidates = await pornddSource.search(
+    { type: "movie", title: "Little Clover", adult: true },
+    ctx(http),
+    10,
+  );
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0]?.hoster, "porndd");
+});
+
+test("gofile resolves the largest file in a folder", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("api.gofile.io/servers")) {
+      return { json: { status: "ok", data: { servers: [{ name: "store1" }] } } };
+    }
+    if (url.includes("store1.gofile.io/contents/AbC123")) {
+      return {
+        json: {
+          data: {
+            children: {
+              one: { type: "file", link: "https://store1.gofile.io/small.mp4", name: "small.mp4", size: 10 },
+              two: { type: "file", link: "https://store1.gofile.io/big.mp4", name: "big.mp4", size: 9000 },
+            },
+          },
+        },
+      };
+    }
+    return {};
+  });
+  const resolved = await resolveHoster("https://gofile.io/d/AbC123", {
+    http,
+    config: normalizeConfig({}),
+    logger,
+  });
+  assert.equal(resolved?.url, "https://store1.gofile.io/big.mp4");
+  assert.equal(resolved?.filename, "big.mp4");
+});
+
+test("config normalizes file search and hoster credentials", () => {
+  const config = normalizeConfig({
+    files: {
+      porndd: false,
+      smgCookie: "xf_session=abc",
+      smgForums: [155, 20],
+      feeds: [{ name: "Feed", url: "https://example.com/rss", adult: true }],
+      hosters: {
+        filejoker: { apiKey: "fj-key" },
+        keep2share: { user: "me", password: "secret" },
+        gofile: { token: "gf" },
+      },
+    },
+  });
+  assert.equal(config.files?.porndd, false);
+  assert.equal(config.files?.smgCookie, "xf_session=abc");
+  assert.deepEqual(config.files?.smgForums, [155, 20]);
+  assert.equal(config.files?.feeds?.[0]?.adult, true);
+  assert.equal(config.files?.hosters?.filejoker?.apiKey, "fj-key");
+  assert.equal(config.files?.hosters?.keep2share?.password, "secret");
+});
+
+test("debrid unrestricts premium file-host links", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("/unrestrict/link")) {
+      return {
+        json: {
+          download: "https://cdn.real-debrid.example/Lena.Paul.1080p.mp4",
+          filename: "Lena.Paul.1080p.mp4",
+          filesize: 1234,
+        },
+      };
+    }
+    return {};
+  });
+  const config = normalizeConfig({ debrid: { realdebrid: "rd-key" } });
+  const resolved = await unrestrictWithDebrid(
+    "https://filejoker.net/abcdefgh/Lena.Paul.1080p.mp4",
+    config,
+    { http, logger, baseUrl: "https://qntm.sh" },
+  );
+  assert.equal(resolved?.url, "https://cdn.real-debrid.example/Lena.Paul.1080p.mp4");
+  assert.equal(resolved?.filename, "Lena.Paul.1080p.mp4");
+  assert.equal(resolved?.size, 1234);
+  assert.equal(resolved?.provider, "realdebrid");
+});
+
+test("resolveHoster falls back to debrid for FileJoker", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("/unrestrict/link")) {
+      return { json: { download: "https://cdn.real-debrid.example/Scene.mp4", filename: "Scene.mp4" } };
+    }
+    return { text: "<html><title>FileJoker</title></html>" };
+  });
+  const config = normalizeConfig({ debrid: { realdebrid: "rd-key" } });
+  const resolved = await resolveHoster("https://filejoker.net/abcdefgh/Scene.mp4", {
+    http,
+    config,
+    logger,
+  });
+  assert.equal(resolved?.url, "https://cdn.real-debrid.example/Scene.mp4");
+  assert.equal(resolved?.filename, "Scene.mp4");
+});

@@ -3,6 +3,7 @@ import type { HttpClient } from "../core/http.js";
 import type { Candidate, Config, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
 import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
+import { resolveHoster } from "../sources/hosters/index.js";
 
 export interface ResolveContext {
   http: HttpClient;
@@ -21,6 +22,31 @@ export async function resolveCandidate(
   if (candidate.protocol === "web") {
     const pageUrl = candidate.webUrl;
     if (!pageUrl) throw new Error("Web candidate has no URL");
+    if (candidate.direct) {
+      return {
+        url: pageUrl,
+        headers: webHeaders(pageUrl),
+        ...(candidate.title ? { filename: candidate.title } : {}),
+      };
+    }
+    const hoster = candidate.hoster;
+    if (hoster) {
+      const resolved = await resolveHoster(pageUrl, {
+        http: ctx.http,
+        config,
+        logger: ctx.logger,
+        baseUrl: ctx.baseUrl,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      if (resolved) {
+        return {
+          url: resolved.url,
+          ...(resolved.hls ? { hls: true } : {}),
+          headers: webHeaders(resolved.url),
+          filename: resolved.filename ?? candidate.title,
+        };
+      }
+    }
     const resolved = await resolveWebUrl(pageUrl);
     return {
       url: resolved.url,

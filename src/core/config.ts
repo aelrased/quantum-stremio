@@ -4,11 +4,15 @@ import {
   type Config,
   type DebridId,
   type DebridKeys,
+  type FileHosterConfig,
   type FiltersConfig,
+  type FilesConfig,
   type NewznabIndexerConfig,
   type PlaybackConfig,
   type ProwlarrConfig,
+  type RssFeedConfig,
   type TorrentSourcesConfig,
+  type TorznabIndexerConfig,
   type WebAdultConfig,
 } from "./types.js";
 
@@ -35,6 +39,8 @@ export const DEFAULT_TORRENT_SOURCES: Required<TorrentSourcesConfig> = {
   torrentscsv: true,
   yts: true,
   eztv: true,
+  nyaa: true,
+  archive: true,
 };
 
 export const DEFAULT_FILTERS: Required<FiltersConfig> = {
@@ -53,9 +59,22 @@ export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   downloads: true,
   proxy: "auto",
   resolveTimeoutMs: 75000,
+  p2pFallback: false,
 };
 
-const ADULT_SITES = ["pornhub", "xvideos", "xhamster", "eporner", "spankbang"];
+export const ADULT_SITES = [
+  "pornhub",
+  "xvideos",
+  "xhamster",
+  "eporner",
+  "spankbang",
+  "xnxx",
+  "hqporner",
+  "motherless",
+  "redtube",
+  "youporn",
+  "txxx",
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -172,6 +191,42 @@ function normalizeNewznab(raw: unknown): NewznabIndexerConfig[] | undefined {
   return out.length ? out : undefined;
 }
 
+function normalizeTorznab(raw: unknown): TorznabIndexerConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TorznabIndexerConfig[] = [];
+  for (const entry of raw.slice(0, 25)) {
+    if (!isRecord(entry)) continue;
+    const name = cleanString(entry.name, 64);
+    const url = cleanUrl(entry.url, "Torznab URL");
+    const key = cleanKey(entry.key);
+    if (!url || !key) continue;
+    const categories = Array.isArray(entry.categories)
+      ? entry.categories
+          .map((c) => cleanNumber(c, 1, 999_999))
+          .filter((c): c is number => c !== undefined)
+          .slice(0, 20)
+      : undefined;
+    out.push({
+      name: name || new URL(url).hostname,
+      url,
+      key,
+      ...(categories?.length ? { categories } : {}),
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+function normalizeAnime(raw: unknown): Config["anime"] {
+  if (!isRecord(raw)) return undefined;
+  const enabled = cleanBool(raw.enabled);
+  const showInMain = cleanBool(raw.showInMain);
+  if (enabled === undefined && showInMain === undefined) return undefined;
+  return {
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(showInMain !== undefined ? { showInMain } : {}),
+  };
+}
+
 function normalizeProwlarr(raw: unknown): ProwlarrConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const url = cleanUrl(raw.url, "Prowlarr URL");
@@ -221,6 +276,90 @@ function normalizeAdult(raw: unknown): AdultConfig | undefined {
   };
 }
 
+function normalizeFiles(raw: unknown): FilesConfig | undefined {
+  if (!isRecord(raw)) return undefined;
+  const enabled = cleanBool(raw.enabled);
+  const porndd = cleanBool(raw.porndd);
+  const smg = cleanBool(raw.smg);
+  const smgCookie = cleanString(raw.smgCookie, 4096);
+  const smgForums = Array.isArray(raw.smgForums)
+    ? raw.smgForums
+        .map((id) => cleanNumber(id, 1, 999_999))
+        .filter((id): id is number => id !== undefined)
+        .slice(0, 25)
+    : undefined;
+  const maxLinks = cleanNumber(raw.maxLinks, 1, 20);
+
+  let feeds: RssFeedConfig[] | undefined;
+  if (Array.isArray(raw.feeds)) {
+    const out: RssFeedConfig[] = [];
+    for (const entry of raw.feeds.slice(0, 25)) {
+      if (!isRecord(entry)) continue;
+      const url = cleanUrl(entry.url, "RSS feed URL");
+      if (!url) continue;
+      const adult = cleanBool(entry.adult);
+      const type = entry.type === "series" || entry.type === "movie" ? entry.type : undefined;
+      out.push({
+        name: cleanString(entry.name, 48) ?? new URL(url).hostname,
+        url,
+        ...(adult !== undefined ? { adult } : {}),
+        ...(type ? { type } : {}),
+      });
+    }
+    if (out.length) feeds = out;
+  }
+
+  let hosters: FileHosterConfig | undefined;
+  if (isRecord(raw.hosters)) {
+    const h = raw.hosters;
+    const filejokerApi = isRecord(h.filejoker) ? cleanKey(h.filejoker.apiKey) : undefined;
+    const k2s = isRecord(h.keep2share)
+      ? {
+          ...(cleanString(h.keep2share.user, 200) ? { user: cleanString(h.keep2share.user, 200) } : {}),
+          ...(cleanString(h.keep2share.password, 200) ? { password: cleanString(h.keep2share.password, 200) } : {}),
+        }
+      : undefined;
+    const tez = isRecord(h.tezfiles)
+      ? {
+          ...(cleanString(h.tezfiles.user, 200) ? { user: cleanString(h.tezfiles.user, 200) } : {}),
+          ...(cleanString(h.tezfiles.password, 200) ? { password: cleanString(h.tezfiles.password, 200) } : {}),
+        }
+      : undefined;
+    const gofileToken = isRecord(h.gofile) ? cleanKey(h.gofile.token) : undefined;
+    if (filejokerApi || k2s || tez || gofileToken) {
+      hosters = {
+        ...(filejokerApi ? { filejoker: { apiKey: filejokerApi } } : {}),
+        ...(k2s && Object.keys(k2s).length ? { keep2share: k2s } : {}),
+        ...(tez && Object.keys(tez).length ? { tezfiles: tez } : {}),
+        ...(gofileToken ? { gofile: { token: gofileToken } } : {}),
+      };
+    }
+  }
+
+  if (
+    enabled === undefined &&
+    porndd === undefined &&
+    smg === undefined &&
+    !smgCookie &&
+    !smgForums?.length &&
+    !feeds &&
+    !hosters &&
+    maxLinks === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(porndd !== undefined ? { porndd } : {}),
+    ...(smg !== undefined ? { smg } : {}),
+    ...(smgCookie ? { smgCookie } : {}),
+    ...(smgForums?.length ? { smgForums } : {}),
+    ...(feeds ? { feeds } : {}),
+    ...(hosters ? { hosters } : {}),
+    ...(maxLinks !== undefined ? { maxLinks } : {}),
+  };
+}
+
 function normalizeFilters(raw: unknown): FiltersConfig {
   if (!isRecord(raw)) return {};
   const out: FiltersConfig = {};
@@ -250,10 +389,12 @@ function normalizePlayback(raw: unknown): PlaybackConfig {
   const downloads = cleanBool(raw.downloads);
   const proxy = raw.proxy === "auto" || raw.proxy === "always" || raw.proxy === "never" ? raw.proxy : undefined;
   const resolveTimeoutMs = cleanNumber(raw.resolveTimeoutMs, 5_000, 300_000);
+  const p2pFallback = cleanBool(raw.p2pFallback);
   return {
     ...(downloads !== undefined ? { downloads } : {}),
     ...(proxy ? { proxy } : {}),
     ...(resolveTimeoutMs !== undefined ? { resolveTimeoutMs } : {}),
+    ...(p2pFallback !== undefined ? { p2pFallback } : {}),
   };
 }
 
@@ -280,10 +421,18 @@ export function normalizeConfig(raw: unknown): Config {
   if (publicUrl) config.publicUrl = publicUrl;
   const newznab = normalizeNewznab(input.newznab);
   if (newznab) config.newznab = newznab;
+  const torznab = normalizeTorznab(input.torznab);
+  if (torznab) config.torznab = torznab;
   const prowlarr = normalizeProwlarr(input.prowlarr);
   if (prowlarr) config.prowlarr = prowlarr;
+  const anime = normalizeAnime(input.anime);
+  if (anime) config.anime = anime;
   const adult = normalizeAdult(input.adult);
   if (adult) config.adult = adult;
+  const files = normalizeFiles(input.files);
+  if (files) config.files = files;
+  const subtitles = cleanBool(input.subtitles);
+  if (subtitles !== undefined) config.subtitles = subtitles;
   return config;
 }
 
@@ -337,10 +486,17 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (Object.keys(config.debrid).length) out.debrid = Object.keys(config.debrid);
   if (config.newznab?.length) out.newznab = config.newznab.map((n) => n.name);
+  if (config.torznab?.length) out.torznab = config.torznab.map((n) => n.name);
   if (config.prowlarr) out.prowlarr = true;
+  if (config.anime?.enabled === false) out.anime = false;
   if (config.adult?.tpdb) out.tpdb = true;
   if (config.adult?.stashdb) out.stashdb = true;
   if (config.adult?.web) out.webAdult = true;
+  if (config.files?.porndd === false) out.porndd = false;
+  if (config.files?.smg === false) out.smg = false;
+  if (config.files?.feeds?.length) out.feeds = config.files.feeds.map((feed) => feed.name);
+  if (config.files?.hosters) out.hosters = Object.keys(config.files.hosters);
+  if (config.subtitles === false) out.subtitles = false;
   return out;
 }
 
@@ -356,7 +512,17 @@ export interface ServerEnv {
   PROWLARR_URL?: string;
   PROWLARR_KEY?: string;
   NZB_INDEXERS?: string;
+  TORZNAB_INDEXERS?: string;
   PUBLIC_URL?: string;
+  /** JSON array of { name, url, adult, type } RSS feeds. */
+  RSS_FEEDS?: string;
+  FILEJOKER_API_KEY?: string;
+  K2S_USER?: string;
+  K2S_PASS?: string;
+  TEZFILES_USER?: string;
+  TEZFILES_PASS?: string;
+  GOFILE_TOKEN?: string;
+  SMG_COOKIE?: string;
 }
 
 /** Keys and indexers the operator configured once, server-side. */
@@ -384,6 +550,14 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
       // Ignore malformed optional env JSON; surfacing it happens at startup.
     }
   }
+  if (env.TORZNAB_INDEXERS) {
+    try {
+      const parsed = JSON.parse(env.TORZNAB_INDEXERS);
+      if (Array.isArray(parsed)) raw.torznab = parsed;
+    } catch {
+      // Ignore malformed optional env JSON; surfacing it happens at startup.
+    }
+  }
   const adult: Record<string, unknown> = {};
   if (env.TPDB_KEY) adult.tpdb = env.TPDB_KEY;
   if (env.STASHDB_KEY || env.STASHDB_URL) {
@@ -393,6 +567,23 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
     };
   }
   if (Object.keys(adult).length) raw.adult = adult;
+  const files: Record<string, unknown> = {};
+  if (env.SMG_COOKIE) files.smgCookie = env.SMG_COOKIE;
+  if (env.RSS_FEEDS) {
+    try {
+      const parsed = JSON.parse(env.RSS_FEEDS);
+      if (Array.isArray(parsed)) files.feeds = parsed;
+    } catch {
+      // Ignore malformed optional env JSON; surfacing it happens at startup.
+    }
+  }
+  const hosters: Record<string, unknown> = {};
+  if (env.FILEJOKER_API_KEY) hosters.filejoker = { apiKey: env.FILEJOKER_API_KEY };
+  if (env.K2S_USER && env.K2S_PASS) hosters.keep2share = { user: env.K2S_USER, password: env.K2S_PASS };
+  if (env.TEZFILES_USER && env.TEZFILES_PASS) hosters.tezfiles = { user: env.TEZFILES_USER, password: env.TEZFILES_PASS };
+  if (env.GOFILE_TOKEN) hosters.gofile = { token: env.GOFILE_TOKEN };
+  if (Object.keys(hosters).length) files.hosters = hosters;
+  if (Object.keys(files).length) raw.files = files;
   try {
     return normalizeConfig(raw);
   } catch {
@@ -420,7 +611,18 @@ export function effectiveConfig(config: Config, envConfig: Config): Config {
     configured,
   );
   if (!merged.newznab?.length && envConfig.newznab?.length) merged.newznab = envConfig.newznab;
+  if (!merged.torznab?.length && envConfig.torznab?.length) merged.torznab = envConfig.torznab;
   if (!merged.prowlarr && envConfig.prowlarr) merged.prowlarr = envConfig.prowlarr;
+  if (!merged.anime && envConfig.anime) merged.anime = envConfig.anime;
+  if (!merged.files && envConfig.files) merged.files = envConfig.files;
+  else if (envConfig.files && config.files) {
+    merged.files = {
+      ...envConfig.files,
+      ...config.files,
+      hosters: { ...envConfig.files.hosters, ...config.files.hosters },
+      feeds: config.files.feeds?.length ? config.files.feeds : envConfig.files.feeds,
+    };
+  }
   if (!merged.publicUrl && envConfig.publicUrl) merged.publicUrl = envConfig.publicUrl;
   if (envConfig.adult) {
     merged.adult = {
@@ -453,4 +655,8 @@ export function configuredDebrids(config: Config): DebridId[] {
 export function adultSites(config: Config): string[] {
   const sites = config.adult?.web?.sites;
   return sites?.length ? sites : ADULT_SITES;
+}
+
+export function animeEnabled(config: Config): boolean {
+  return config.anime?.enabled !== false;
 }

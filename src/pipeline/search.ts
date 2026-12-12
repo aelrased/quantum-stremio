@@ -54,7 +54,9 @@ export async function collectCandidates(
     baseUrl: ctx.baseUrl,
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   };
-  const sources = buildSources(config).filter((source) => source.supports(query));
+  const sources = buildSources(config).filter(
+    (source) => source.supports(query) && (!source.adultOnly || query.adult === true),
+  );
   const settled = await Promise.allSettled(
     sources.map((source) => source.search(query, sourceCtx, filters.maxPerSource)),
   );

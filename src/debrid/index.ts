@@ -8,12 +8,13 @@ import type {
   SearchQuery,
 } from "../core/types.js";
 import { uniqueBy } from "../core/util.js";
-import { allDebridProvider } from "./alldebrid.js";
-import { debridLinkProvider } from "./debridlink.js";
-import { offcloudProvider } from "./offcloud.js";
-import { realDebridProvider } from "./realdebrid.js";
-import { torboxProvider } from "./torbox.js";
+import { allDebridProvider, unlockWebLink } from "./alldebrid.js";
+import { debridLinkProvider, addWebLink } from "./debridlink.js";
+import { offcloudProvider, extractWebLink } from "./offcloud.js";
+import { realDebridProvider, unrestrictWebLink } from "./realdebrid.js";
+import { torboxProvider, webDownloadLink } from "./torbox.js";
 import { supportsCandidate, type DebridContext, type DebridProvider } from "./types.js";
+import type { HttpClient } from "../core/http.js";
 
 const PROVIDERS: Record<DebridId, DebridProvider> = {
   realdebrid: realDebridProvider,
@@ -126,6 +127,54 @@ export async function resolveWithFallback(
     }
   }
   throw lastError instanceof Error ? lastError : new Error("All debrid providers failed");
+}
+
+export interface WebUnrestrictContext {
+  http: HttpClient;
+  logger: Logger;
+  baseUrl: string;
+  clientIp?: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Unrestrict a file-hoster link (FileJoker, K2S, TezFiles…) using the first
+ * configured debrid service that supports it. This is what lets debrid-only
+ * users stream premium file hosts without a hoster account.
+ */
+export async function unrestrictWithDebrid(
+  link: string,
+  config: Config,
+  ctx: WebUnrestrictContext,
+): Promise<ResolvedLink | undefined> {
+  for (const id of configuredDebrids(config)) {
+    const key = config.debrid[id];
+    if (!key) continue;
+    const debridCtx: DebridContext = { ...ctx, key };
+    try {
+      const resolved =
+        id === "realdebrid"
+          ? await unrestrictWebLink(debridCtx, link)
+          : id === "alldebrid"
+            ? await unlockWebLink(debridCtx, link)
+            : id === "debridlink"
+              ? await addWebLink(debridCtx, link)
+              : id === "offcloud"
+                ? await extractWebLink(debridCtx, link)
+                : await webDownloadLink(debridCtx, link);
+      if (resolved?.url) return resolved;
+    } catch (error) {
+      ctx.logger.debug(
+        {
+          provider: id,
+          link: link.slice(0, 120),
+          err: error instanceof Error ? error.message : String(error),
+        },
+        "debrid hoster unrestrict failed",
+      );
+    }
+  }
+  return undefined;
 }
 
 export type { DebridProvider, DebridContext };

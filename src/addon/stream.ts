@@ -5,6 +5,7 @@ import { seal } from "../core/tokens.js";
 import { parseReleaseName } from "../core/title.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
+import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { providerBadge } from "../debrid/types.js";
@@ -70,14 +71,14 @@ function streamEntry(
   deps: StreamDeps,
   mode: "s" | "d",
 ): AddonStream {
-  const playback = resolvePlayback(config);
   const token = seal({ c: config, k: candidate, q: query, m: mode } satisfies PlayToken);
   const url = `${deps.baseUrl}/${mode === "s" ? "p" : "d"}/${token}`;
   const quality = candidate.parsed.quality ?? candidate.parsed.source ?? "";
   const details: string[] = [];
   if (quality) details.push(quality);
+  if (candidate.parsed.codec) details.push(candidate.parsed.codec);
   if (candidate.size) details.push(formatBytes(candidate.size));
-  if (candidate.seeders !== undefined) details.push(`${candidate.seeders} seeders`);
+  if (candidate.seeders !== undefined && candidate.protocol !== "web") details.push(`${candidate.seeders} seeders`);
   if (candidate.cachedBy?.length) {
     details.push(`💾 ${candidate.cachedBy.map(providerBadge).join("+")}`);
   }
@@ -88,8 +89,10 @@ function streamEntry(
     title: details.join(" · "),
     url,
     behaviorHints: {
-      bingeGroup: `quantum-${candidate.protocol}`,
-      ...(playback.downloads ? { notWebReady: candidate.protocol === "web" ? false : undefined } : {}),
+      bingeGroup: `quantum-${candidate.protocol}-${candidate.parsed.quality ?? "auto"}`,
+      filename: candidate.title,
+      ...(candidate.size ? { videoSize: candidate.size } : {}),
+      ...(candidate.protocol === "web" ? { notWebReady: false } : {}),
     },
   };
 }
@@ -158,11 +161,25 @@ export async function handleStream(
       ...(scene.extractor ? { webExtractor: scene.extractor } : {}),
       metadataId: id,
     };
+  } else if (id.startsWith("anilist:")) {
+    const parsed = parseAnilistId(id);
+    const meta = parsed ? await fetchAnimeMeta(deps.http, parsed.id, deps.signal) : undefined;
+    if (!parsed || !meta) return { streams: [] };
+    query = {
+      type: meta.type,
+      title: meta.name,
+      anime: true,
+      animeId: parsed.id,
+      ...(meta.year ? { year: Number(meta.year) } : {}),
+      ...(parsed.season !== undefined ? { season: parsed.season } : {}),
+      ...(parsed.episode !== undefined ? { episode: parsed.episode } : {}),
+      ...(parsed.episode !== undefined ? { extraTerms: [`${parsed.episode}`] } : {}),
+    };
   } else if (id.startsWith("quantum:r:")) {
     fixed = unpackReleaseMeta(id);
     if (!fixed) return { streams: [] };
     query = {
-      type: "movie",
+      type: fixed.protocol === "web" && !fixed.adult ? "movie" : "movie",
       title: fixed.parsed.cleanTitle || fixed.title,
       ...(fixed.parsed.adult || fixed.adult ? { adult: true } : {}),
       ...(fixed.parsed.year ? { year: fixed.parsed.year } : {}),
@@ -182,6 +199,14 @@ export async function handleStream(
   }
 
   if (!query) return { streams: [] };
+
+  // A file-hoster link packs everything needed: don't re-run the whole search.
+  if (fixed?.protocol === "web" && (fixed.direct || fixed.hoster)) {
+    const playback = resolvePlayback(config);
+    const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];
+    if (playback.downloads) direct.push(streamEntry(config, query, fixed, deps, "d"));
+    return { streams: direct };
+  }
 
   const candidates = await runSearch(config, query, {
     http: deps.http,

@@ -125,6 +125,21 @@ async function unlock(ctx: DebridContext, link: string): Promise<{ link?: string
   return poster<{ link?: string; filename?: string; filesize?: number }>(ctx, "/link/unlock", { link }, 30_000);
 }
 
+/** Unrestrict any hoster link (FileJoker, K2S, TezFiles…) with AllDebrid. */
+export async function unlockWebLink(
+  ctx: DebridContext,
+  link: string,
+): Promise<ResolvedLink | undefined> {
+  const data = await unlock(ctx, link);
+  if (!data.link) return undefined;
+  return {
+    url: data.link,
+    ...(data.filename ? { filename: data.filename } : {}),
+    ...(data.filesize ? { size: data.filesize } : {}),
+    provider: "alldebrid",
+  };
+}
+
 export const allDebridProvider: DebridProvider = {
   id: "alldebrid",
   label: "AllDebrid",

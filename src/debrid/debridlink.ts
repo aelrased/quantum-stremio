@@ -1,6 +1,6 @@
 import { createCache, cacheKey } from "../core/cache.js";
 import { pace } from "../core/pacer.js";
-import { extractHashFromMagnet, pickVideoFile, sleep } from "../core/util.js";
+import { extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
 import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
 
@@ -95,6 +95,56 @@ async function addTorrent(ctx: DebridContext, magnet: string): Promise<string | 
     timeoutMs: 30_000,
   });
   return value?.id;
+}
+
+/** Unrestrict a hoster link through Debrid-Link's seedbox. */
+export async function addWebLink(
+  ctx: DebridContext,
+  link: string,
+  timeoutMs = 70_000,
+): Promise<ResolvedLink | undefined> {
+  const deadline = Date.now() + Math.max(15_000, timeoutMs);
+  const added = await request<DlTorrent>(ctx, "/seedbox/add", {
+    method: "POST",
+    json: { url: link },
+    timeoutMs: 30_000,
+  });
+  const fromAdded = (added?.files ?? []).find((file) => file.downloadUrl);
+  if (fromAdded?.downloadUrl) {
+    return {
+      url: fromAdded.downloadUrl,
+      ...(fromAdded.name ? { filename: fromAdded.name } : {}),
+      ...(fromAdded.size ? { size: fromAdded.size } : {}),
+      provider: "debridlink",
+    };
+  }
+  const id = added?.id;
+  if (!id) return undefined;
+  while (Date.now() < deadline) {
+    if (ctx.signal?.aborted) throw new Error("Debrid-Link web resolve aborted");
+    const value = await request<DlTorrent | DlTorrent[]>(
+      ctx,
+      `/seedbox/list?ids=${encodeURIComponent(String(id))}`,
+      { timeoutMs: 18_000 },
+    );
+    const torrent = Array.isArray(value) ? value[0] : value;
+    if (torrent) {
+      const files = (torrent.files ?? []).filter((file) => file.downloadUrl);
+      const chosen =
+        files.find((file) => file.name && isVideoFile(file.name)) ?? files[0];
+      if (chosen?.downloadUrl) {
+        return {
+          url: chosen.downloadUrl,
+          ...(chosen.name ? { filename: chosen.name } : {}),
+          ...(chosen.size ? { size: chosen.size } : {}),
+          provider: "debridlink",
+        };
+      }
+      if (isReady(torrent) && !files.length) return undefined;
+    }
+    await sleep(900, ctx.signal);
+  }
+  return undefined;
 }
 
 export const debridLinkProvider: DebridProvider = {

@@ -1,11 +1,14 @@
 # Quantum
 
-**The everything Stremio addon.** Quantum searches torrents, Usenet and adult sites in parallel, checks which results are already cached on your debrid accounts, and plays them through a stable, encrypted link.
+**The everything Stremio addon.** Quantum searches torrents, Usenet, anime, public-domain film and adult file hosts in parallel, checks which results are already cached on your debrid accounts, and plays them through a stable, encrypted link.
 
-- **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV
-- **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …) and Prowlarr
+- **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV, Nyaa
+- **Anime:** AniList metadata, episode lists, seasonal and trending catalogs
+- **Public domain:** Internet Archive feature films, streamed directly
+- **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …), generic Torznab and Prowlarr
 - **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud
-- **Adult:** ThePornDB, StashDB, and direct search on PornHub, XVideos, xHamster, Eporner, SpankBang via `yt-dlp`
+- **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr and more — searched across PornDD, Social Media Girls and your own RSS feeds
+- **Adult:** ThePornDB (scenes, movies, JAV), StashDB, and direct search on eleven sites via `yt-dlp`
 - **Playback:** cached results first, on-demand resolution for the rest, encrypted play tokens that survive restarts, and a built-in proxy for HLS/web sources
 
 ## Quick start
@@ -16,6 +19,8 @@ npm run dev          # http://localhost:7010
 ```
 
 Open <http://localhost:7010/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7010/manifest.json> works with no configuration and falls back to P2P torrents.
+
+There is also a browser file search at <http://localhost:7010/files> (JSON: `/api/files?q=…&h=filejoker`).
 
 Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-dlp`) to enable direct adult-site search.
 
@@ -43,7 +48,14 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `DL_KEY` | Debrid-Link API key |
 | `OC_KEY` | Offcloud API key |
 | `NZB_INDEXERS` | JSON array of `{ "name", "url", "key", "categories"? }` |
+| `TORZNAB_INDEXERS` | JSON array for Jackett/Torznab endpoints (same shape) |
 | `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server |
+| `RSS_FEEDS` | JSON array of `{ "name", "url", "adult"? }` file feeds |
+| `SMG_COOKIE` | `forums.socialmediagirls.com` session cookie (hidden file links) |
+| `FILEJOKER_API_KEY` | FileJoker API key (`api.filejoker.net`) |
+| `K2S_USER` / `K2S_PASS` | Keep2Share premium login |
+| `TEZFILES_USER` / `TEZFILES_PASS` | TezFiles premium login |
+| `GOFILE_TOKEN` | Optional GoFile account token |
 | `TPDB_KEY` | ThePornDB API key |
 | `STASHDB_KEY` / `STASHDB_URL` | StashDB API key and GraphQL endpoint |
 | `SECRET` | Token encryption secret (optional; otherwise `.quantum-secret` is generated) |
@@ -63,7 +75,23 @@ See [`.env.example`](.env.example).
 
 ### Adult
 
-The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are present, and falls back to adult torrents plus direct site search. `Quantum · Recent Adult` lists recent scenes. Web scenes are resolved with `yt-dlp` on playback and proxied with the right `Referer`.
+The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are present, and falls back to adult torrents plus direct site search. `Quantum · Adult new` lists recent scenes. Web scenes are resolved with `yt-dlp` on playback and proxied with the right `Referer`.
+
+### File hosts & file search
+
+`Quantum · File search (FileJoker)` and `Quantum · New files` surface file-hoster links instead of torrents. Sources:
+
+- **PornDD** — keyless search and RSS, resolved straight to MP4.
+- **Social Media Girls** — RSS/forum search; add `SMG_COOKIE` to reveal hidden links.
+- **RSS feeds** — any feed you add in Configure or `RSS_FEEDS`.
+
+Links are recognised for **FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr**, streamable hosts (StreamTape, DoodStream, MixDrop, VOE) and direct MP4/M3U8. FileJoker results are ranked first. Keyless hosts resolve automatically. FileJoker, Keep2Share and TezFiles are unlocked by any configured debrid service (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud); a premium hoster API key/login also works.
+
+The browser tool is at `/files` (or `/leaks`), with a host filter and a JSON API at `/api/files`.
+
+### Anime & public domain
+
+AniList supplies metadata, episode lists and the trending/season/film catalogs; Nyaa supplies torrents. The `Quantum · Public domain` catalog uses Internet Archive's feature-film collection and streams the best MP4/MKV directly.
 
 ## Endpoints
 
@@ -77,6 +105,9 @@ The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are presen
 | `/p/:token` | Play (resolve + redirect/proxy) |
 | `/d/:token` | Download |
 | `/x/:token` | Proxy (HLS-aware) |
+| `/l/:token` | Resolve a file-hoster link and redirect |
+| `/files?q=…&h=filejoker` | Browser file search |
+| `/api/files?q=…` | JSON file search |
 | `/configure` | Web configuration |
 | `/health` | Readiness/config summary |
 

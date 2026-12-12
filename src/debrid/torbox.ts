@@ -291,6 +291,84 @@ async function resolveUsenet(
   return resolved;
 }
 
+async function requestWebDownload(ctx: DebridContext, id: string, fileId: string): Promise<string> {
+  const url = new URL(`${BASE}/webdl/requestdl`);
+  url.searchParams.set("token", ctx.key);
+  url.searchParams.set("web_id", id);
+  url.searchParams.set("file_id", fileId);
+  url.searchParams.set("redirect", "false");
+  url.searchParams.set("append_name", "true");
+  if (ctx.clientIp) url.searchParams.set("user_ip", ctx.clientIp);
+  await pace(`tb:${ctx.key}`, 140);
+  const envelope = await ctx.http.json<TorboxEnvelope<string | { url?: string }>>(url.toString(), {
+    headers: headers(ctx.key),
+    timeoutMs: 25_000,
+    signal: ctx.signal,
+  });
+  if (envelope.success === false) {
+    throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "web download link failed"}`);
+  }
+  const data = envelope.data;
+  if (typeof data === "string") return data;
+  if (data?.url) return data.url;
+  throw new Error("TorBox returned no web download URL");
+}
+
+/** Unrestrict a hoster link (FileJoker, K2S, TezFiles…) through TorBox web downloads. */
+export async function webDownloadLink(
+  ctx: DebridContext,
+  link: string,
+  timeoutMs = 75_000,
+): Promise<ResolvedLink | undefined> {
+  const form = new FormData();
+  form.append("link", link);
+  await pace(`tb:${ctx.key}`, 160);
+  const created = await ctx.http.json<
+    TorboxEnvelope<{ webdownload_id?: number; web_id?: number; id?: number }>
+  >(`${BASE}/webdl/createwebdownload`, {
+    method: "POST",
+    headers: headers(ctx.key),
+    body: form,
+    timeoutMs: 40_000,
+    signal: ctx.signal,
+  });
+  if (created.success === false) {
+    throw new Error(`TorBox web download: ${created.detail ?? created.error ?? "create failed"}`);
+  }
+  const rawId = created.data?.webdownload_id ?? created.data?.web_id ?? created.data?.id;
+  if (rawId === undefined) throw new Error("TorBox did not return a web download id");
+  const id = String(rawId);
+  const deadline = Date.now() + Math.max(20_000, timeoutMs);
+  let last = "";
+  while (Date.now() < deadline) {
+    if (ctx.signal?.aborted) throw new Error("TorBox web resolve aborted");
+    const data = await request<TorboxItem | TorboxItem[]>(
+      ctx,
+      `/webdl/mylist?id=${encodeURIComponent(id)}&bypass_cache=true`,
+      { timeoutMs: 16_000 },
+    );
+    const item = Array.isArray(data) ? data[0] : data;
+    if (item) {
+      last = item.download_state ?? "";
+      if (isReady(item)) {
+        const picked = pickVideoFile(filesFrom(item), { title: "" });
+        const file = picked?.file ?? filesFrom(item)[0];
+        if (!file?.id) throw new Error("TorBox web download contains no files");
+        const url = await requestWebDownload(ctx, id, String(file.id));
+        return {
+          url,
+          ...(file.name ? { filename: file.name } : {}),
+          ...(file.size ? { size: file.size } : {}),
+          provider: "torbox",
+        };
+      }
+      if (/error|failed|missing/i.test(last)) throw new Error(`TorBox web download failed: ${last}`);
+    }
+    await sleep(900, ctx.signal);
+  }
+  throw new Error(`TorBox web download timed out (last state: ${last || "unknown"})`);
+}
+
 export const torboxProvider: DebridProvider = {
   id: "torbox",
   label: "TorBox",

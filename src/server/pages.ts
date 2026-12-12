@@ -44,7 +44,32 @@ textarea{min-height:78px;resize:vertical;font-family:ui-monospace,SFMono-Regular
 #out{display:none;margin-top:14px}
 #manifest-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 code{background:#0b101c;border:1px solid var(--line);border-radius:8px;padding:2px 6px;font-size:12.5px}
-@media(max-width:640px){.two{grid-template-columns:1fr}h1{font-size:27px}}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 28px}
+.navlink{padding:7px 12px;border-radius:999px;color:var(--muted);font-size:13.5px;font-weight:550}
+.navlink:hover{background:rgba(255,255,255,.04);color:var(--text);text-decoration:none}
+.navlink.on{background:rgba(124,92,255,.14);color:#d5ccff;border:1px solid rgba(124,92,255,.3)}
+.hero{padding:8px 0 4px}
+.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.05}
+.hero .tagline{font-size:16.5px;max-width:640px}
+.searchbar{display:flex;gap:10px;margin:22px 0 8px}
+.searchbar input{flex:1;font-size:15px;padding:13px 15px;border-radius:13px;background:rgba(255,255,255,.035)}
+.searchbar .btn{white-space:nowrap}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-top:20px}
+.result{display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid var(--line);transition:transform .15s ease,border-color .15s ease}
+.result:hover{transform:translateY(-2px);border-color:rgba(124,92,255,.45)}
+.result .thumb{aspect-ratio:16/10;background:#0b101c center/cover no-repeat;display:flex;align-items:flex-end;justify-content:space-between;padding:8px}
+.result .body{padding:12px 13px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
+.result .title{font-size:13.5px;font-weight:620;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.result .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--muted);border:1px solid var(--line)}
+.tag.hoster{background:rgba(34,211,238,.1);color:#a5f3fc;border-color:rgba(34,211,238,.3)}
+.result .actions{display:flex;gap:8px}
+.result .actions a{font-size:12px;padding:7px 10px;border-radius:9px;flex:1;text-align:center;background:rgba(124,92,255,.16);border:1px solid rgba(124,92,255,.3);color:#d5ccff;font-weight:600}
+.result .actions a.alt{background:transparent;border-color:var(--line);color:var(--muted)}
+.empty{margin:30px 0;color:var(--muted)}
+.sectionhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:30px 0 4px}
+.sectionhead h2{margin:0}
+@media(max-width:640px){.two{grid-template-columns:1fr}h1{font-size:27px}.searchbar{flex-direction:column}}
 `;
 
 function shell(title: string, body: string): string {
@@ -52,8 +77,19 @@ function shell(title: string, body: string): string {
 <html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${esc(title)}</title>
+<meta name="theme-color" content="#0a0d16"/>
 <style>${STYLE}</style></head>
 <body><div class="wrap">${body}</div></body></html>`;
+}
+
+function nav(baseUrl: string, active: "home" | "configure" | "files"): string {
+  const item = (href: string, label: string, key: string) =>
+    `<a class="navlink${active === key ? " on" : ""}" href="${esc(href)}">${esc(label)}</a>`;
+  return `<nav>${item(baseUrl, "Overview", "home")}${item(`${baseUrl}/configure`, "Configure", "configure")}${item(
+    `${baseUrl}/files`,
+    "Files",
+    "files",
+  )}<a class="navlink" href="${esc(baseUrl)}/manifest.json" target="_blank" rel="noreferrer">Manifest</a></nav>`;
 }
 
 export function landingPage(config: Config, baseUrl: string): string {
@@ -68,31 +104,33 @@ export function landingPage(config: Config, baseUrl: string): string {
   const badges = providers.map((p) => `<span class="pill">${esc(providerNames[p] ?? p)}</span>`).join("");
   const manifest = `${baseUrl}/manifest.json`;
   const configure = `${baseUrl}/configure`;
+  const filesUrl = `${baseUrl}/files`;
   return shell(
     "Quantum · Stremio addon",
-    `<header>
+    `${nav(baseUrl, "home")}
+    <header class="hero">
       <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
-      <div><h1>Quantum</h1><p>Fast, smart search across torrents, Usenet and adult sites — with multi-debrid playback.</p></div>
+      <div><h1>Quantum</h1><p class="tagline">One orbit for everything: torrents, Usenet, anime, public-domain cinema and adult file hosts — resolved through every debrid account you own.</p></div>
     </header>
     <div class="row">
       <a class="btn" href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">Install in Stremio</a>
       <a class="btn secondary" href="${esc(configure)}">Configure</a>
-      <a class="btn secondary" href="${esc(manifest)}" target="_blank" rel="noreferrer">manifest.json</a>
+      <a class="btn secondary" href="${esc(filesUrl)}">File search</a>
     </div>
     <div>${badges || '<span class="pill">No server keys configured — use Configure</span>'}</div>
     <h2>What it does</h2>
     <div class="grid">
-      <div class="card"><h3>Search everything</h3><p>TPB, Knaben, YTS, EZTV, Torrents-CSV, any Newznab indexer (nzb.life, NZBgeek…) and Prowlarr — fanned out in parallel and ranked by relevance.</p></div>
-      <div class="card"><h3>Play instantly</h3><p>Cache checks first (TorBox, AllDebrid, Debrid-Link, Offcloud, Real-Debrid) so cached results rise to the top. Uncached torrents are added on demand.</p></div>
-      <div class="card"><h3>Usenet</h3><p>NZB results resolve through TorBox or Offcloud, including direct download links.</p></div>
-      <div class="card"><h3>Adult + fetish</h3><p>ThePornDB and StashDB metadata, plus direct site search (PornHub, XVideos, xHamster, Eporner, SpankBang) via yt-dlp when installed.</p></div>
-      <div class="card"><h3>Fast by design</h3><p>Stream lists only do batched cache checks. Heavy debrid materialisation happens on the play URL, and bans/errors fall through to the next provider.</p></div>
-      <div class="card"><h3>Private</h3><p>Your configuration is encoded into the addon URL; play tokens are encrypted (AES-256-GCM) and survive restarts.</p></div>
+      <div class="card"><h3>Everything, in parallel</h3><p>TPB, Knaben, YTS, EZTV, Torrents-CSV, Nyaa, Internet Archive, any Newznab or Torznab indexer and Prowlarr — fanned out at once and ranked by relevance.</p></div>
+      <div class="card"><h3>Anime done properly</h3><p>AniList metadata, episode lists and seasonal catalogs, paired with Nyaa torrents so new episodes appear as they air.</p></div>
+      <div class="card"><h3>File hosts</h3><p>Search PornDD, Social Media Girls and RSS feeds, then play FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links — unlocked by your debrid account.</p></div>
+      <div class="card"><h3>Adult + fetish</h3><p>ThePornDB and StashDB metadata, performer and JAV catalogs, plus direct search across eleven porn sites via yt-dlp.</p></div>
+      <div class="card"><h3>Play instantly</h3><p>Batched cache checks across TorBox, AllDebrid, Debrid-Link, Offcloud and Real-Debrid. Uncached torrents are materialised only on play.</p></div>
+      <div class="card"><h3>Private by design</h3><p>Configuration lives in the addon URL, play tokens are AES-256-GCM sealed, and the server stores nothing about what you watch.</p></div>
     </div>
     <h2>Use it</h2>
     <p>Install the default manifest: <a href="${esc(manifest)}">${esc(manifest)}</a></p>
-    <p>Or open <a href="${esc(configure)}">Configure</a> to add your own debrid keys, indexers and filters, then install the generated link.</p>
-    <p class="hint">Tip: set <code>PUBLIC_URL</code> when running behind a reverse proxy so generated links point at the right host.</p>`,
+    <p>Open <a href="${esc(configure)}">Configure</a> for your own debrid keys, indexers and filters, or try the <a href="${esc(filesUrl)}">FileJoker &amp; file-host search</a>.</p>
+    <p class="hint">Tip: set <code>PUBLIC_URL</code> behind a reverse proxy so generated links point at the right host.</p>`,
   );
 }
 
@@ -108,10 +146,14 @@ export function configurePage(config: Config, baseUrl: string): string {
   const nzbValue = (config.newznab ?? [])
     .map((i) => `${i.name} | ${i.url} | ${keyHint(i.key) ?? ""} | ${(i.categories ?? []).join(",")}`)
     .join("\n");
+  const feedValue = (config.files?.feeds ?? [])
+    .map((feed) => `${feed.name} | ${feed.url} | ${feed.adult ? "adult" : "general"}`)
+    .join("\n");
 
   return shell(
     "Configure Quantum",
-    `<header>
+    `${nav(baseUrl, "configure")}
+    <header>
       <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
       <div><h1>Configure Quantum</h1><p>Everything is stored in the addon URL. Nothing is saved on the server.</p></div>
     </header>
@@ -154,6 +196,24 @@ export function configurePage(config: Config, baseUrl: string): string {
           Direct site search via yt-dlp (PornHub, XVideos, xHamster, Eporner, SpankBang)</label>
         <label class="check"><input type="checkbox" id="showInMain" ${config.adult?.showInMain ? "checked" : ""}/>
           Also include adult sources in ordinary movie searches</label>
+      </fieldset>
+
+      <fieldset><legend>File search, RSS feeds &amp; file hosts</legend>
+        <p class="hint">Search every file hosted on your linked forums and feeds, with FileJoker first. FileJoker/K2S/TezFiles unlock through Real-Debrid, TorBox, AllDebrid, Debrid-Link or Offcloud — premium hoster logins are optional.</p>
+        <label for="smgCookie">Social Media Girls session cookie (needed for hidden links)</label>
+        <input id="smgCookie" type="password" autocomplete="off" placeholder="xf_session=…" value="${esc(config.files?.smgCookie ?? "")}"/>
+        <label for="rss">RSS feeds — one per line: <code>Name | URL | adult</code></label>
+        <textarea id="rss" placeholder="My feed | https://example.com/rss | adult">${esc(feedValue)}</textarea>
+        <div class="two">
+          <div><label for="filejokerKey">FileJoker API key</label><input id="filejokerKey" type="password" autocomplete="off" value=""/></div>
+          <div><label for="gofileToken">GoFile token (optional)</label><input id="gofileToken" type="password" autocomplete="off" value=""/></div>
+          <div><label for="k2sUser">K2S / Keep2Share user</label><input id="k2sUser" autocomplete="off" value="${esc(config.files?.hosters?.keep2share?.user ?? "")}"/></div>
+          <div><label for="k2sPass">K2S password</label><input id="k2sPass" type="password" autocomplete="off" value=""/></div>
+          <div><label for="tezUser">TezFiles user</label><input id="tezUser" autocomplete="off" value="${esc(config.files?.hosters?.tezfiles?.user ?? "")}"/></div>
+          <div><label for="tezPass">TezFiles password</label><input id="tezPass" type="password" autocomplete="off" value=""/></div>
+        </div>
+        <label class="check"><input type="checkbox" id="pornddEnabled" ${config.files?.porndd === false ? "" : "checked"}/> PornDD search and newest files</label>
+        <label class="check"><input type="checkbox" id="smgEnabled" ${config.files?.smg === false ? "" : "checked"}/> Social Media Girls forum search (FileJoker, K2S, TezFiles)</label>
       </fieldset>
 
       <fieldset><legend>Results &amp; playback</legend>
@@ -217,6 +277,23 @@ function build(){
   if(!$("webAdult").checked)adult.web={enabled:false};
   if($("showInMain").checked)adult.showInMain=true;
   if(Object.keys(adult).length)cfg.adult=adult;
+  const files={};
+  const smg=$("smgCookie").value.trim(); if(smg)files.smgCookie=smg;
+  if(!$("pornddEnabled").checked)files.porndd=false;
+  if(!$("smgEnabled").checked)files.smg=false;
+  const feeds=lines($("rss").value).map(line=>{
+    const [name,url,kind]=line.split("|").map(s=>(s||"").trim());
+    if(!url)return null;
+    return {name:name||new URL(url).hostname,url,...(/adult|nsfw|18/i.test(kind||"")?{adult:true}:{})};
+  }).filter(Boolean);
+  if(feeds.length)files.feeds=feeds;
+  const hosters={};
+  const fj=$("filejokerKey").value.trim(); if(fj)hosters.filejoker={apiKey:fj};
+  const gf=$("gofileToken").value.trim(); if(gf)hosters.gofile={token:gf};
+  const ku=$("k2sUser").value.trim(), kp=$("k2sPass").value.trim(); if(ku&&kp)hosters.keep2share={user:ku,password:kp};
+  const tu=$("tezUser").value.trim(), tp=$("tezPass").value.trim(); if(tu&&tp)hosters.tezfiles={user:tu,password:tp};
+  if(Object.keys(hosters).length)files.hosters=hosters;
+  if(Object.keys(files).length)cfg.files=files;
   const f={maxResults:+$("maxResults").value,minSeeders:+$("minSeeders").value,minSizeMB:+$("minSizeMB").value,maxSizeGB:+$("maxSizeGB").value,excludeCam:$("excludeCam").checked,requireCached:$("requireCached").checked};
   const q=$("qualities").value.split(",").map(s=>s.trim()).filter(Boolean); if(q.length)f.qualities=q;
   Object.keys(f).forEach(k=>{if(f[k]===undefined||Number.isNaN(f[k]))delete f[k];});
@@ -241,5 +318,78 @@ $("copy").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText(url);$("copy").textContent="Copied!";setTimeout(()=>$("copy").textContent="Copy manifest URL",1600);}catch{}
 });
 </script>`,
+  );
+}
+
+export interface FileResultView {
+  title: string;
+  hoster: string;
+  hosterLabel: string;
+  source: string;
+  pageUrl?: string;
+  playUrl?: string;
+  poster?: string;
+  description?: string;
+  size?: string;
+}
+
+/** Minimal file-host search: the web counterpart of the quantum-files catalog. */
+export function filesPage(
+  baseUrl: string,
+  query: string,
+  results: FileResultView[],
+  opts: { note?: string; hoster?: string } = {},
+): string {
+  const hosts: Array<{ id: string; label: string }> = [
+    { id: "", label: "All hosts" },
+    { id: "filejoker", label: "FileJoker" },
+    { id: "keep2share", label: "K2S" },
+    { id: "tezfiles", label: "TezFiles" },
+    { id: "gofile", label: "GoFile" },
+    { id: "bunkr", label: "Bunkr" },
+    { id: "turbo", label: "Turbo.cr" },
+    { id: "porndd", label: "PornDD" },
+  ];
+  const chipHref = (id: string) =>
+    `${baseUrl}/files?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(id ? { h: id } : {}) }).toString()}`;
+  const chips = hosts
+    .map(
+      (host) =>
+        `<a class="navlink${(opts.hoster ?? "") === host.id ? " on" : ""}" href="${esc(chipHref(host.id))}">${esc(host.label)}</a>`,
+    )
+    .join("");
+  const cards = results
+    .map((result) => {
+      const thumb = result.poster
+        ? `<div class="thumb" style="background-image:linear-gradient(180deg,rgba(6,8,14,.1),rgba(6,8,14,.55)),url('${esc(result.poster)}')">`
+        : `<div class="thumb">`;
+      return `${thumb}<span class="tag hoster">${esc(result.hosterLabel)}</span></div>
+        <div class="body">
+          <div class="title">${esc(result.title)}</div>
+          <div class="meta"><span class="tag">${esc(result.source)}</span>${result.size ? `<span class="tag">${esc(result.size)}</span>` : ""}</div>
+          <div class="actions">
+            ${result.playUrl ? `<a href="${esc(result.playUrl)}">Open file</a>` : ""}
+            ${result.pageUrl ? `<a class="alt" href="${esc(result.pageUrl)}" target="_blank" rel="noreferrer">Page</a>` : ""}
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  return shell(
+    query ? `${query} · Quantum files` : "Quantum · File search",
+    `${nav(baseUrl, "files")}
+    <header class="hero">
+      <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
+      <div><h1>File search</h1><p class="tagline">Search FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr files across PornDD, Social Media Girls and your RSS feeds — FileJoker results come first, unlocked by your debrid account.</p></div>
+    </header>
+    <form class="searchbar" method="get" action="${esc(baseUrl)}/files">
+      <input name="q" value="${esc(query)}" placeholder="Performer, studio or scene — e.g. Lena Paul" autofocus/>
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <nav>${chips}</nav>
+    <p class="hint">${esc(opts.note ?? "Tip: add a Social Media Girls cookie in Configure to unlock hidden forum links. FileJoker and K2S play directly with a premium login or any configured debrid account.")}</p>
+    ${results.length ? `<div class="results">${cards}</div>` : query ? `<p class="empty">No file links found for “${esc(query)}”. Try a performer name, or add feeds in Configure.</p>` : `<p class="empty">Search for a performer or scene to find file-host links.</p>`}
+    <div class="sectionhead"><h2>Use it in Stremio</h2><a href="${esc(baseUrl)}/configure">Add keys</a></div>
+    <p class="hint">The same search is available as the <code>Quantum · File search (FileJoker)</code> catalog. Install: <a href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">stremio://manifest</a></p>`,
   );
 }

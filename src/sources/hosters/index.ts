@@ -1,0 +1,300 @@
+import type { HttpClient } from "../../core/http.js";
+import type { Config, Logger } from "../../core/types.js";
+import { createCache, cacheKey } from "../../core/cache.js";
+import { configuredDebrids } from "../../core/config.js";
+import { createLogger } from "../../core/logger.js";
+import { unrestrictWithDebrid } from "../../debrid/index.js";
+import { basename as basenameOf } from "../../core/util.js";
+import { bestMediaUrl, fetchHtml, pageTitle, type ScrapeContext } from "./scrape.js";
+
+export type HosterId =
+  | "filejoker"
+  | "keep2share"
+  | "tezfiles"
+  | "gofile"
+  | "bunkr"
+  | "turbo"
+  | "porndd"
+  | "streamtape"
+  | "doodstream"
+  | "mixdrop"
+  | "voe"
+  | "generic";
+
+export interface HosterResolveContext {
+  http: HttpClient;
+  config: Config;
+  logger?: Logger;
+  signal?: AbortSignal;
+  baseUrl?: string;
+}
+
+export interface HosterResolved {
+  url: string;
+  hls?: boolean;
+  filename?: string;
+  headers?: Record<string, string>;
+}
+
+export const HOSTER_LABELS: Record<HosterId, string> = {
+  filejoker: "FileJoker",
+  keep2share: "K2S",
+  tezfiles: "TezFiles",
+  gofile: "GoFile",
+  bunkr: "Bunkr",
+  turbo: "Turbo.cr",
+  porndd: "PornDD",
+  streamtape: "StreamTape",
+  doodstream: "DoodStream",
+  mixdrop: "MixDrop",
+  voe: "VOE",
+  generic: "Hoster",
+};
+
+const HOSTER_DOMAINS: Array<{ id: HosterId; match: RegExp }> = [
+  { id: "filejoker", match: /(^|\.)filejoker\.(?:net|com)$/i },
+  { id: "keep2share", match: /(^|\.)(?:k2s\.cc|keep2share\.cc|k2share\.cc)$/i },
+  { id: "tezfiles", match: /(^|\.)tezfiles\.com$/i },
+  { id: "gofile", match: /(^|\.)gofile\.io$/i },
+  { id: "bunkr", match: /(^|\.)bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)$/i },
+  { id: "turbo", match: /(^|\.)turbo\.(?:cr|sh)$/i },
+  { id: "porndd", match: /(^|\.)porndd\.com$/i },
+  { id: "streamtape", match: /(^|\.)(?:streamtape|strtape)\.(?:com|net|to|xyz|cloud)$/i },
+  { id: "doodstream", match: /(^|\.)(?:dood|doodstream|ds2play|dood\.)\.?[a-z]+$/i },
+  { id: "mixdrop", match: /(^|\.)(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)$/i },
+  { id: "voe", match: /(^|\.)voe\.(?:sx|re|bz|st)$/i },
+];
+
+export function hosterIdForUrl(url: string): HosterId | undefined {
+  try {
+    const host = new URL(url).hostname;
+    return HOSTER_DOMAINS.find((entry) => entry.match.test(host))?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isHosterUrl(url: string): boolean {
+  return hosterIdForUrl(url) !== undefined;
+}
+
+export function hosterLabel(id: string | undefined): string {
+  return HOSTER_LABELS[(id ?? "generic") as HosterId] ?? "Hoster";
+}
+
+const resolveCache = createCache<HosterResolved | undefined>({ max: 800, ttlMs: 20 * 60_000 });
+
+function fileIdFrom(url: URL, pattern: RegExp): string | undefined {
+  const match = url.pathname.match(pattern);
+  return match?.[1];
+}
+
+async function gofileResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
+  const code = fileIdFrom(url, /\/(?:d|f)\/([A-Za-z0-9_-]{4,})/);
+  if (!code) return undefined;
+  const token = ctx.config.files?.hosters?.gofile?.token;
+  const servers = await ctx.http.json<{ data?: { servers?: Array<{ name?: string }> } }>(
+    "https://api.gofile.io/servers",
+    { timeoutMs: 10_000, signal: ctx.signal },
+  );
+  const server = servers.data?.servers?.find((entry) => entry.name)?.name;
+  if (!server) return undefined;
+  const query = token ? `?wt=${encodeURIComponent(token)}` : "?wt=4fd6sg89d7s6";
+  const contents = await ctx.http.json<{
+    data?: {
+      children?: Record<string, { link?: string; name?: string; type?: string; size?: number }>;
+      childrenIds?: string[];
+    };
+  }>(`https://${server}.gofile.io/contents/${encodeURIComponent(code)}${query}`, {
+    timeoutMs: 15_000,
+    signal: ctx.signal,
+  });
+  const children = contents.data?.children ?? {};
+  const files = Object.values(children)
+    .filter((child) => child.type !== "folder" && child.link)
+    .sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+  const best = files[0];
+  if (!best?.link) return undefined;
+  return { url: best.link, ...(best.name ? { filename: best.name } : {}) };
+}
+
+async function keep2shareResolve(
+  url: URL,
+  ctx: HosterResolveContext,
+  apiBase: string,
+  credentials: { user?: string; password?: string } | undefined,
+  label: string,
+): Promise<HosterResolved | undefined> {
+  if (!credentials?.user || !credentials.password) return undefined;
+  const fileId = fileIdFrom(url, /\/file\/([A-Za-z0-9]+)/) ?? fileIdFrom(url, /\/([A-Za-z0-9]{8,})(?:\/|$)/);
+  if (!fileId) return undefined;
+  const login = await ctx.http.json<{ status?: string; auth_token?: string }>(apiBase, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ method: "login", params: { username: credentials.user, password: credentials.password } }),
+    timeoutMs: 15_000,
+    signal: ctx.signal,
+  });
+  if (!login.auth_token) return undefined;
+  const link = await ctx.http.json<{ status?: string; link?: string }>(apiBase, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ method: "getLink", params: { file_id: fileId }, auth_token: login.auth_token }),
+    timeoutMs: 15_000,
+    signal: ctx.signal,
+  });
+  if (!link.link) return undefined;
+  ctx.logger?.debug({ hoster: label }, "resolved premium link");
+  return { url: link.link };
+}
+
+async function filejokerResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
+  const apiKey = ctx.config.files?.hosters?.filejoker?.apiKey;
+  if (!apiKey) return undefined;
+  const fileId =
+    fileIdFrom(url, /\/([A-Za-z0-9]{10,})(?:\/|$)/) ?? url.pathname.split("/").filter(Boolean)[0];
+  if (!fileId) return undefined;
+  const response = await ctx.http.json<Record<string, unknown>>(
+    `https://api.filejoker.net/getFileDownloadLink?file_id=${encodeURIComponent(fileId)}&api_key=${encodeURIComponent(apiKey)}`,
+    { timeoutMs: 15_000, signal: ctx.signal, throwOnError: false },
+  );
+  const link = [response.link, response.download_link, response.download_url, response.url].find(
+    (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
+  );
+  return link ? { url: link } : undefined;
+}
+
+async function scrapeResolve(
+  url: string,
+  ctx: HosterResolveContext,
+  scraper?: (html: string) => { url: string; hls: boolean } | undefined,
+): Promise<HosterResolved | undefined> {
+  const html = await fetchHtml(url, ctx as ScrapeContext);
+  const media = scraper?.(html) ?? bestMediaUrl(html);
+  if (!media) return undefined;
+  const title = pageTitle(html);
+  return {
+    url: media.url,
+    ...(media.hls ? { hls: true } : {}),
+    ...(title ? { filename: title } : {}),
+  };
+}
+
+const hosterLogger = createLogger({ module: "hosters" });
+
+async function viaDebrid(
+  pageUrl: string,
+  ctx: HosterResolveContext,
+): Promise<HosterResolved | undefined> {
+  if (!configuredDebrids(ctx.config).length) return undefined;
+  const resolved = await unrestrictWithDebrid(pageUrl, ctx.config, {
+    http: ctx.http,
+    logger: ctx.logger ?? hosterLogger,
+    baseUrl: ctx.baseUrl ?? "https://qntm.sh",
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+  });
+  if (!resolved?.url) return undefined;
+  return {
+    url: resolved.url,
+    ...(resolved.filename ? { filename: resolved.filename } : {}),
+  };
+}
+
+/** Resolve a file-hoster page into a directly playable URL. */
+export async function resolveHoster(
+  pageUrl: string,
+  ctx: HosterResolveContext,
+): Promise<HosterResolved | undefined> {
+  const hoster = hosterIdForUrl(pageUrl);
+  if (!hoster) return undefined;
+  const cacheId = cacheKey(["hoster", hoster, pageUrl, configuredDebrids(ctx.config).join(",")]);
+  return resolveCache.getOrSet(cacheId, 20 * 60_000, async () => {
+    let url: URL;
+    try {
+      url = new URL(pageUrl);
+    } catch {
+      return undefined;
+    }
+    try {
+      switch (hoster) {
+        case "gofile":
+          return await gofileResolve(url, ctx);
+        case "bunkr":
+          return await scrapeResolve(pageUrl, ctx, (html) => {
+            const match = html.match(/https?:\/\/[^"'\\\s]+\/v\/[^"'\\\s]+\.mp4[^"'\\\s]*/i);
+            if (match?.[0]) return { url: match[0], hls: false };
+            return bestMediaUrl(html);
+          });
+        case "turbo":
+        case "porndd":
+        case "streamtape":
+        case "doodstream":
+        case "mixdrop":
+        case "voe":
+        case "generic":
+          return await scrapeResolve(pageUrl, ctx);
+        case "filejoker":
+          return (
+            (await filejokerResolve(url, ctx)) ??
+            (await viaDebrid(pageUrl, ctx)) ??
+            (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
+          );
+        case "keep2share":
+          return (
+            (await keep2shareResolve(url, ctx, "https://keep2share.cc/api/v2", ctx.config.files?.hosters?.keep2share, "k2s")) ??
+            (await viaDebrid(pageUrl, ctx)) ??
+            (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
+          );
+        case "tezfiles":
+          return (
+            (await keep2shareResolve(url, ctx, "https://tezfiles.com/api/v2", ctx.config.files?.hosters?.tezfiles, "tezfiles")) ??
+            (await viaDebrid(pageUrl, ctx)) ??
+            (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
+          );
+        default:
+          return undefined;
+      }
+    } catch (error) {
+      ctx.logger?.debug({ err: String(error), hoster }, "hoster resolve failed");
+      return undefined;
+    }
+  });
+}
+
+const LINK_RE =
+  /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st))(?:\/[^"'\s<>\\]*)?/gi;
+
+export interface HosterLink {
+  url: string;
+  hoster: HosterId;
+}
+
+/** Extract every file-hoster link from text/HTML, de-duplicated and clean. */
+export function extractHosterLinks(text: string): HosterLink[] {
+  const out: HosterLink[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(LINK_RE)) {
+    let value = match[0]
+      .replace(/&amp;/g, "&")
+      .replace(/\\\//g, "/")
+      .replace(/[),.;]+$/, "");
+    if (value.startsWith("//")) value = `https:${value}`;
+    if (!/^https?:\/\//i.test(value)) continue;
+    const clean = value.split(/["'<>\s]/)[0];
+    if (!clean || seen.has(clean)) continue;
+    const hoster = hosterIdForUrl(clean);
+    if (!hoster) continue;
+    seen.add(clean);
+    out.push({ url: clean, hoster });
+  }
+  return out;
+}
+
+export function hosterFilename(url: string, fallback: string): string {
+  try {
+    const name = basenameOf(new URL(url).pathname);
+    return name || fallback;
+  } catch {
+    return fallback;
+  }
+}

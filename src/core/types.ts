@@ -29,6 +29,14 @@ export interface NewznabIndexerConfig {
   categories?: number[];
 }
 
+export interface TorznabIndexerConfig {
+  name: string;
+  url: string;
+  key: string;
+  /** Torznab category ids. Empty = all. */
+  categories?: number[];
+}
+
 export interface ProwlarrConfig {
   url: string;
   key: string;
@@ -38,7 +46,10 @@ export interface ProwlarrConfig {
 
 export interface WebAdultConfig {
   enabled?: boolean;
-  /** Supported: pornhub, xvideos, xhamster, eporner, spankbang. */
+  /**
+   * Supported: pornhub, xvideos, xhamster, eporner, spankbang, xnxx,
+   * hqporner, motherless, redtube, youporn, txxx.
+   */
   sites?: string[];
   maxPerSite?: number;
 }
@@ -54,12 +65,54 @@ export interface AdultConfig {
   showInMain?: boolean;
 }
 
+export interface RssFeedConfig {
+  name: string;
+  url: string;
+  /** Feed items are adult content. */
+  adult?: boolean;
+  type?: MediaType;
+}
+
+export interface FileHosterConfig {
+  filejoker?: { apiKey?: string };
+  keep2share?: { user?: string; password?: string };
+  tezfiles?: { user?: string; password?: string };
+  gofile?: { token?: string };
+}
+
+export interface FilesConfig {
+  /** File-sharing forums, RSS feeds and file-hoster link resolution. */
+  enabled?: boolean;
+  porndd?: boolean;
+  smg?: boolean;
+  /** forums.socialmediagirls.com session cookie (for hidden links). */
+  smgCookie?: string;
+  /** Extra XenForo forum ids to read via RSS, e.g. [155, 20]. */
+  smgForums?: number[];
+  /** Arbitrary RSS feeds, adult or not. */
+  feeds?: RssFeedConfig[];
+  hosters?: FileHosterConfig;
+  /** Maximum file links returned per thread/item. */
+  maxLinks?: number;
+}
+
 export interface TorrentSourcesConfig {
   apibay?: boolean;
   knaben?: boolean;
   yts?: boolean;
   eztv?: boolean;
   torrentscsv?: boolean;
+  /** Anime torrents from nyaa.si. */
+  nyaa?: boolean;
+  /** Legal public-domain film from archive.org (direct web streams). */
+  archive?: boolean;
+}
+
+export interface AnimeConfig {
+  /** Anime catalogs and AniList metadata. */
+  enabled?: boolean;
+  /** Also search anime sources for ordinary series searches. */
+  showInMain?: boolean;
 }
 
 export interface FiltersConfig {
@@ -91,6 +144,8 @@ export interface PlaybackConfig {
   proxy?: "auto" | "always" | "never";
   /** Total budget for materialising an uncached torrent, in milliseconds. */
   resolveTimeoutMs?: number;
+  /** Keep a P2P entry alongside debrid results. */
+  p2pFallback?: boolean;
 }
 
 export interface Config {
@@ -103,10 +158,15 @@ export interface Config {
   debridOrder?: DebridId[];
   torrent: TorrentSourcesConfig;
   newznab?: NewznabIndexerConfig[];
+  torznab?: TorznabIndexerConfig[];
   prowlarr?: ProwlarrConfig;
+  anime?: AnimeConfig;
   adult?: AdultConfig;
+  files?: FilesConfig;
   filters?: FiltersConfig;
   playback?: PlaybackConfig;
+  /** Fetch subtitles from the OpenSubtitles v3 Stremio service. */
+  subtitles?: boolean;
 }
 
 export interface SearchQuery {
@@ -118,6 +178,9 @@ export interface SearchQuery {
   imdbId?: string;
   tvdbId?: string;
   adult?: boolean;
+  /** AniList-backed anime lookup. */
+  anime?: boolean;
+  animeId?: number;
   performers?: string[];
   site?: string;
   /** Extra search terms that should not dominate title matching. */
@@ -157,6 +220,10 @@ export interface Candidate {
   nzbHeaders?: Record<string, string>;
   webUrl?: string;
   webExtractor?: string;
+  /** File-hoster id when webUrl points at a hoster page or file. */
+  hoster?: string;
+  /** The web URL is already a playable media file (no extractor needed). */
+  direct?: boolean;
   size?: number;
   seeders?: number;
   peers?: number;
@@ -171,6 +238,7 @@ export interface Candidate {
   performers?: string[];
   site?: string;
   tags?: string[];
+  durationMinutes?: number;
   metadataId?: string;
   /** Debrid providers that reported this candidate as cached. */
   cachedBy?: DebridId[];
@@ -230,6 +298,19 @@ export interface AddonMeta {
   genres?: string[];
   website?: string;
   imdbRating?: string;
+  cast?: string[];
+  director?: string[];
+  awards?: string;
+  trailerStreams?: Array<{ title?: string; ytId?: string; url?: string }>;
+  videos?: Array<{
+    id: string;
+    season?: number;
+    episode?: number;
+    name?: string;
+    released?: string;
+    thumbnail?: string;
+    overview?: string;
+  }>;
   behaviorHints?: Record<string, unknown>;
 }
 
@@ -266,6 +347,8 @@ export interface Manifest {
       options?: string[];
     }>;
     genres?: string[];
+    /** Render as a horizontal row on the Stremio board. */
+    extraSupported?: string[];
   }>;
   idPrefixes?: string[];
   behaviorHints?: Record<string, unknown>;

@@ -145,6 +145,18 @@ test("ranking dedupes by hash and prefers cached / relevant results", () => {
 
 test("adult site defaults and filters apply", () => {
   const config = normalizeConfig({});
-  assert.deepEqual(adultSites(config), ["pornhub", "xvideos", "xhamster", "eporner", "spankbang"]);
+  assert.deepEqual(adultSites(config), [
+    "pornhub",
+    "xvideos",
+    "xhamster",
+    "eporner",
+    "spankbang",
+    "xnxx",
+    "hqporner",
+    "motherless",
+    "redtube",
+    "youporn",
+    "txxx",
+  ]);
   assert.equal(configuredDebrids(config).length, 0);
 });
