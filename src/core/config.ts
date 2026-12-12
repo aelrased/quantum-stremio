@@ -12,6 +12,8 @@ import {
   type NewznabIndexerConfig,
   type PlaybackConfig,
   type EasynewsConfig,
+  type ListCatalogConfig,
+  type ListKeys,
   type ProwlarrConfig,
   type RssFeedConfig,
   type TorrentSourcesConfig,
@@ -19,6 +21,7 @@ import {
   type WebAdultConfig,
 } from "./types.js";
 import { isLanguageCode } from "./languages.js";
+import { parseListRef } from "../meta/lists.js";
 import { isSealedSegment, openSealedConfig } from "./sealed-config.js";
 
 export const CONFIG_VERSION = 1;
@@ -239,6 +242,28 @@ function normalizeAnime(raw: unknown): Config["anime"] {
     ...(enabled !== undefined ? { enabled } : {}),
     ...(showInMain !== undefined ? { showInMain } : {}),
   };
+}
+
+function normalizeLists(raw: unknown): ListCatalogConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ListCatalogConfig[] = [];
+  for (const item of raw.slice(0, 12)) {
+    if (!isRecord(item)) continue;
+    const source = item.source === "trakt" || item.source === "mdblist" ? item.source : undefined;
+    const ref = source ? parseListRef(source, cleanString(item.id, 300) ?? "") : undefined;
+    if (!source || !ref) continue;
+    const name = cleanString(item.name, 60);
+    if (!out.some((existing) => existing.source === source && existing.id === ref))
+      out.push({ source, id: ref, ...(name ? { name } : {}) });
+  }
+  return out.length ? out : undefined;
+}
+
+function normalizeListKeys(raw: unknown): ListKeys | undefined {
+  if (!isRecord(raw)) return undefined;
+  const trakt = cleanKey(raw.trakt);
+  const mdblist = cleanKey(raw.mdblist);
+  return trakt || mdblist ? { ...(trakt ? { trakt } : {}), ...(mdblist ? { mdblist } : {}) } : undefined;
 }
 
 function normalizeEasynews(raw: unknown): EasynewsConfig | undefined {
@@ -524,6 +549,10 @@ export function normalizeConfig(raw: unknown): Config {
   if (prowlarr) config.prowlarr = prowlarr;
   const easynews = normalizeEasynews(input.easynews);
   if (easynews) config.easynews = easynews;
+  const lists = normalizeLists(input.lists);
+  if (lists) config.lists = lists;
+  const listKeys = normalizeListKeys(input.listKeys);
+  if (listKeys) config.listKeys = listKeys;
   const anime = normalizeAnime(input.anime);
   if (anime) config.anime = anime;
   const adult = normalizeAdult(input.adult);
@@ -623,6 +652,8 @@ export interface ServerEnv {
   PROWLARR_KEY?: string;
   EASYNEWS_USERNAME?: string;
   EASYNEWS_PASSWORD?: string;
+  TRAKT_CLIENT_ID?: string;
+  MDBLIST_KEY?: string;
   NZB_INDEXERS?: string;
   TORZNAB_INDEXERS?: string;
   PUBLIC_URL?: string;
@@ -672,6 +703,9 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   if (env.PUBLIC_URL) raw.publicUrl = env.PUBLIC_URL;
   if (env.PROWLARR_URL && env.PROWLARR_KEY) {
     raw.prowlarr = { url: env.PROWLARR_URL, key: env.PROWLARR_KEY };
+  }
+  if (env.TRAKT_CLIENT_ID || env.MDBLIST_KEY) {
+    raw.listKeys = { trakt: env.TRAKT_CLIENT_ID, mdblist: env.MDBLIST_KEY };
   }
   if (env.EASYNEWS_USERNAME && env.EASYNEWS_PASSWORD) {
     raw.easynews = { username: env.EASYNEWS_USERNAME, password: env.EASYNEWS_PASSWORD };
@@ -769,6 +803,7 @@ export function withoutCredentials(config: Config): Config {
   delete out.torznab;
   delete out.prowlarr;
   delete out.easynews;
+  delete out.listKeys;
   if (config.adult) {
     const adult = { ...config.adult };
     delete adult.tpdb;
@@ -797,6 +832,8 @@ export function removeServerCredentials(config: Config, server: Config): Config 
       ...(server.torznab ?? []).map((i) => i.key),
       server.prowlarr?.key,
       server.easynews?.password,
+      server.listKeys?.trakt,
+      server.listKeys?.mdblist,
       server.adult?.tpdb,
       server.adult?.stashdb?.key,
       server.files?.smgCookie,
@@ -816,6 +853,13 @@ export function removeServerCredentials(config: Config, server: Config): Config 
   if (config.torznab) out.torznab = config.torznab.filter((i) => !serverKeys.has(i.key));
   if (config.prowlarr && serverKeys.has(config.prowlarr.key)) delete out.prowlarr;
   if (config.easynews && serverKeys.has(config.easynews.password)) delete out.easynews;
+  if (config.listKeys) {
+    const keys = { ...config.listKeys };
+    if (keys.trakt && serverKeys.has(keys.trakt)) delete keys.trakt;
+    if (keys.mdblist && serverKeys.has(keys.mdblist)) delete keys.mdblist;
+    if (Object.keys(keys).length) out.listKeys = keys;
+    else delete out.listKeys;
+  }
   if (config.adult) {
     const adult = { ...config.adult };
     if (adult.tpdb && serverKeys.has(adult.tpdb)) delete adult.tpdb;
@@ -863,6 +907,7 @@ export function effectiveConfig(config: Config, envConfig: Config): Config {
   if (!merged.torznab?.length && envConfig.torznab?.length) merged.torznab = envConfig.torznab;
   if (!merged.prowlarr && envConfig.prowlarr) merged.prowlarr = envConfig.prowlarr;
   if (!merged.easynews && envConfig.easynews) merged.easynews = envConfig.easynews;
+  if (envConfig.listKeys) merged.listKeys = { ...envConfig.listKeys, ...(merged.listKeys ?? {}) };
   if (!merged.anime && envConfig.anime) merged.anime = envConfig.anime;
   if (!merged.files && envConfig.files) merged.files = envConfig.files;
   else if (envConfig.files && config.files) {

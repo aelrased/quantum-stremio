@@ -110,6 +110,28 @@
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 
+  // Mirrors parseListRef in src/meta/lists.ts.
+  function listRef(source, input) {
+    const text = String(input || "").trim();
+    if (!text) return undefined;
+    let path = text;
+    try {
+      path = new URL(text.includes("://") ? text : `https://${text}`).pathname;
+    } catch {}
+    const parts = path.split("/").filter(Boolean);
+    const word = /^[\w.-]{1,120}$/;
+    if (source === "mdblist") {
+      const at = parts.indexOf("lists");
+      const rest = at >= 0 ? parts.slice(at + 1) : parts;
+      if (rest.length === 1 && /^\d{1,12}$/.test(rest[0])) return rest[0];
+      return rest[0] && rest[1] && word.test(rest[0]) && word.test(rest[1]) ? `${rest[0]}/${rest[1]}` : undefined;
+    }
+    const at = parts.indexOf("users");
+    const rest = at >= 0 ? parts.slice(at + 1) : parts;
+    const slug = rest[1] === "lists" ? rest[2] : rest[1];
+    return rest[0] && slug && word.test(rest[0]) && word.test(slug) ? `${rest[0]}/${slug}` : undefined;
+  }
+
   function validUrl(value) {
     try {
       const url = new URL(value);
@@ -214,6 +236,9 @@
     for (const entry of cfg.torznab || []) addRow("torznab", entry);
     setVal("prowlarrUrl", cfg.prowlarr?.url || "");
     setVal("prowlarrKey", cfg.prowlarr?.key || "");
+    for (const list of cfg.lists || []) addRow("lists", list);
+    setVal("traktKey", cfg.listKeys?.trakt || "");
+    setVal("mdblistKey", cfg.listKeys?.mdblist || "");
     setVal("easynewsUser", cfg.easynews?.username || "");
     setVal("easynewsPass", cfg.easynews?.password || "");
 
@@ -360,6 +385,33 @@
     else {
       if (pUrl && !pKey) errors.push("Prowlarr: an API key is required.");
       delete cfg.prowlarr;
+    }
+
+    const lists = [];
+    readRows("lists").forEach((row, i) => {
+      if (!row.id) return;
+      const ref = listRef(row.source, row.id);
+      markInvalid(row._row.querySelector('[data-k="id"]'), !ref);
+      if (!ref) {
+        errors.push(`List #${i + 1}: paste a Trakt or MDBList list address.`);
+        return;
+      }
+      const list = { source: row.source === "mdblist" ? "mdblist" : "trakt", id: ref };
+      if (row.name) list.name = row.name;
+      lists.push(list);
+    });
+    if (lists.length) cfg.lists = lists;
+    else delete cfg.lists;
+    const listKeys = {};
+    if (val("traktKey")) listKeys.trakt = val("traktKey");
+    if (val("mdblistKey")) listKeys.mdblist = val("mdblistKey");
+    if (Object.keys(listKeys).length) cfg.listKeys = listKeys;
+    else delete cfg.listKeys;
+    for (const list of lists) {
+      if (!listKeys[list.source])
+        errors.push(
+          `${list.source === "trakt" ? "Trakt lists need a Trakt client ID" : "MDBList lists need an MDBList API key"}.`,
+        );
     }
 
     const enUser = val("easynewsUser");
@@ -526,6 +578,8 @@
       "torznab",
       "prowlarr",
       "easynews",
+      "lists",
+      "listKeys",
       "anime",
       "subtitles",
       "filters",

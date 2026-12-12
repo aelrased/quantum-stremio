@@ -93,6 +93,8 @@ environment can still be used as a fallback by the adult providers.)
 | `torznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `prowlarr` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `easynews` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `lists` | array (≤ 12) | none | Trakt / MDBList lists shown as catalogs: `{ source: "trakt" \| "mdblist", id, name? }`. `id` accepts a list URL, `user/list-slug`, `user/watchlist` (Trakt) or a numeric MDBList id; it is stored as `user/slug` or the number. Each list adds a movie and a series row. |
+| `listKeys` | object | none | `{ trakt?: client id, mdblist?: API key }`. A list is only offered when its service has a key. Masked in encrypted links. |
 | `anime` | object | enabled | See [Anime](#anime). |
 | `adult` | object | off | See [Adult](#adult-opt-in). |
 | `files` | object | see below | See [File hosts and file search](#file-hosts-and-file-search). |

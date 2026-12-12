@@ -449,6 +449,14 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       ${toggle("fileCatalogs", "File-host catalogs", "File search and New files in Stremio. Safe results unless adult catalogs are also on")}
       ${toggle("adultCatalogs", "Adult catalogs", "18+ only. Also marks the addon as adult in Stremio")}
       <div id="adultAgeRow" hidden>${toggle("adultAge", "I confirm I am 18 or older", "Required before adult catalogs, metadata or sources can be added to your link.")}</div>
+      <h3 class="subhead">Your lists</h3>
+      <p class="hint">Show Trakt or MDBList lists as rows in Stremio. Paste the list's address, for example <code>trakt.tv/users/you/lists/weekend</code> or <code>mdblist.com/lists/you/top-picks</code>.</p>
+      <div class="rows" id="lists" data-kind="list" data-empty="No lists"></div>
+      <button class="btn small secondary row-add" type="button" data-add="lists">${icon("plus")}Add list</button>
+      <div class="fields-2 mt">
+        ${field("traktKey", "Trakt client ID", secret("traktKey"), 'For Trakt lists. Create a free app at <a href="https://trakt.tv/oauth/applications/new" rel="noreferrer" target="_blank">trakt.tv</a> and copy its Client ID.')}
+        ${field("mdblistKey", "MDBList API key", secret("mdblistKey"), 'For MDBList lists. Find it in your <a href="https://mdblist.com/preferences/" rel="noreferrer" target="_blank">MDBList preferences</a>.')}
+      </div>
     </section>
 
     <section class="glass config-section optin" id="files" aria-labelledby="files-h">
@@ -543,6 +551,12 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
   <input data-k="name" aria-label="Feed name" placeholder="Name"/>
   <input data-k="url" type="url" inputmode="url" aria-label="Feed URL" placeholder="https://example.com/rss"/>
   <select data-k="adult" aria-label="Content type"><option value="">General</option><option value="1">Adult</option></select>
+  <button class="icon-btn" type="button" data-remove aria-label="Remove">${icon("x")}</button>
+</div></template>
+<template id="tpl-list"><div class="row-item" data-cols="3">
+  <select data-k="source" aria-label="List service"><option value="trakt">Trakt</option><option value="mdblist">MDBList</option></select>
+  <input data-k="id" inputmode="url" aria-label="List address" placeholder="trakt.tv/users/you/lists/weekend"/>
+  <input data-k="name" aria-label="Row name" placeholder="Row name (optional)"/>
   <button class="icon-btn" type="button" data-remove aria-label="Remove">${icon("x")}</button>
 </div></template>
 <template id="tpl-page"><div class="row-item" data-cols="3">

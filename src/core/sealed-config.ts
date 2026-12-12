@@ -40,6 +40,7 @@ export function openSealedConfig(segment: string): unknown {
 function isSecretPath(path: readonly string[]): boolean {
   const last = path[path.length - 1] ?? "";
   if (path.length === 2 && path[0] === "debrid") return true;
+  if (path.length === 2 && path[0] === "listKeys") return true;
   if (path.length === 2 && path[0] === "adult" && last === "tpdb") return true;
   return SECRET_NAMES.has(last);
 }

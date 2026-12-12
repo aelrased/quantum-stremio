@@ -1043,6 +1043,9 @@ textarea {
 .row-item[data-cols="3"] {
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 2fr) minmax(0, 0.6fr) auto;
 }
+#lists .row-item[data-cols="3"] {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+}
 .row-item input,
 .row-item select {
   min-height: 38px;
@@ -1388,7 +1391,8 @@ textarea {
     border-top: 1px solid var(--line);
   }
   .row-item[data-cols="4"],
-  .row-item[data-cols="3"] {
+  .row-item[data-cols="3"],
+  #lists .row-item[data-cols="3"] {
     grid-template-columns: 1fr 1fr;
   }
   .row-item[data-cols="4"] > :nth-child(2),

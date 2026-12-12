@@ -1,3 +1,4 @@
+import { listItems, listKey, listMetas } from "../meta/lists.js";
 import { truncate } from "../core/util.js";
 import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
@@ -105,6 +106,19 @@ async function handleCatalogInner(
 ): Promise<{ metas: AddonMeta[] }> {
   const search = extra.search?.trim() ?? "";
   const skip = extra.skip ?? 0;
+
+  if (id.startsWith("quantum-list-")) {
+    const list = config.lists?.[Number(id.slice("quantum-list-".length))];
+    const key = list ? listKey(config, list.source) : undefined;
+    if (!list || !key) return { metas: [] };
+    try {
+      const items = await listItems(deps.http, list, key, deps.signal);
+      return { metas: listMetas(items, type).slice(skip, skip + 100) };
+    } catch (error) {
+      deps.logger.debug({ err: String(error), list: list.source }, "list catalog failed");
+      return { metas: [] };
+    }
+  }
 
   if (id === "quantum-movies" || id === "quantum-series") {
     const metas = search

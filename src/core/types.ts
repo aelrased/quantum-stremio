@@ -32,6 +32,21 @@ export interface TorznabIndexerConfig {
   categories?: number[];
 }
 
+export interface ListCatalogConfig {
+  source: "trakt" | "mdblist";
+  /** "user/list-slug" (Trakt, MDBList) or a numeric MDBList id. */
+  id: string;
+  /** Row name in Stremio. */
+  name?: string;
+}
+
+export interface ListKeys {
+  /** Trakt API app client id. */
+  trakt?: string;
+  /** MDBList API key. */
+  mdblist?: string;
+}
+
 export interface EasynewsConfig {
   username: string;
   password: string;
@@ -205,6 +220,9 @@ export interface Config {
   prowlarr?: ProwlarrConfig;
   /** Easynews account: Usenet search and streaming without an indexer or debrid. */
   easynews?: EasynewsConfig;
+  /** Trakt / MDBList lists shown as catalogs. */
+  lists?: ListCatalogConfig[];
+  listKeys?: ListKeys;
   anime?: AnimeConfig;
   adult?: AdultConfig;
   files?: FilesConfig;

@@ -1,3 +1,4 @@
+import { listKey } from "../meta/lists.js";
 import { adultEnabled, fileCatalogsEnabled } from "../core/config.js";
 import type { Config, Manifest } from "../core/types.js";
 import { VERSION } from "../version.js";
@@ -107,6 +108,13 @@ const FILE_GENRES = [
   "Turbo.cr",
 ];
 
+/** "user/my-list-slug" -> "My list slug". */
+function listTitle(ref: string): string {
+  const slug = ref.split("/").pop() ?? ref;
+  const words = slug.replace(/[-_.]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : ref;
+}
+
 export function buildManifest(baseUrl: string, config: Config, name?: string): Manifest {
   const logo = `${baseUrl}/assets/icon.png`;
   const adult = adultEnabled(config);
@@ -187,6 +195,15 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
       extra: [{ name: "search", isRequired: true }, { name: "skip" }],
     },
   ];
+
+  // Trakt / MDBList lists, one row per type. Lists without a key are left out.
+  (config.lists ?? []).forEach((list, index) => {
+    if (!listKey(config, list.source)) return;
+    const name = list.name || listTitle(list.id);
+    for (const type of ["movie", "series"] as const) {
+      catalogs.push({ type, id: `quantum-list-${index}`, name, extra: [{ name: "skip" }] });
+    }
+  });
 
   if (adult) {
     catalogs.push(

@@ -305,3 +305,84 @@ test("Easynews credentials follow the key-sharing rules", async () => {
   assert.equal(withoutCredentials(env).easynews, undefined);
   assert.equal(normalizeConfig({ easynews: { username: "only-user" } }).easynews, undefined);
 });
+
+test("Trakt and MDBList lists become catalogs with the user's own keys", async () => {
+  const { parseListRef, clearListCache } = await import("../src/meta/lists.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { withoutCredentials } = await import("../src/core/config.js");
+  clearListCache();
+  assert.equal(
+    parseListRef("trakt", "https://trakt.tv/users/sean/lists/weekend-picks?sort=rank"),
+    "sean/weekend-picks",
+  );
+  assert.equal(parseListRef("trakt", "trakt.tv/users/sean/watchlist"), "sean/watchlist");
+  assert.equal(
+    parseListRef("mdblist", "https://mdblist.com/lists/linaspurinis/top-watched-movies-of-the-week"),
+    "linaspurinis/top-watched-movies-of-the-week",
+  );
+  assert.equal(parseListRef("mdblist", "12345"), "12345");
+  assert.equal(parseListRef("trakt", "not a list"), undefined);
+
+  let traktHeaders: Record<string, string> = {};
+  const http = fakeHttp((url, opts) => {
+    if (url.startsWith("https://api.trakt.tv/users/sean/lists/weekend-picks/items")) {
+      traktHeaders = opts?.headers as Record<string, string>;
+      return {
+        json: [
+          { type: "movie", movie: { title: "Dune", year: 2021, ids: { imdb: "tt1160419" } } },
+          { type: "show", show: { title: "Severance", year: 2022, ids: { imdb: "tt11280740" } } },
+          { type: "movie", movie: { title: "No id", ids: {} } },
+        ],
+      };
+    }
+    if (url.startsWith("https://api.mdblist.com/lists/someone/top/items")) {
+      assert.ok(url.includes("apikey=MDBKEY"));
+      return { json: { movies: [{ imdb_id: "tt0133093", title: "The Matrix", release_year: 1999 }], shows: [] } };
+    }
+    return {};
+  });
+  const config = normalizeConfig({
+    lists: [
+      { source: "trakt", id: "https://trakt.tv/users/sean/lists/weekend-picks", name: "Weekend" },
+      { source: "mdblist", id: "someone/top" },
+      { source: "trakt", id: "bogus" },
+    ],
+    listKeys: { trakt: "CLIENT", mdblist: "MDBKEY" },
+  });
+  assert.equal(config.lists?.length, 2);
+  const manifest = buildManifest("http://x", config);
+  const listCatalogs = manifest.catalogs.filter((c) => c.id.startsWith("quantum-list-"));
+  assert.deepEqual(
+    listCatalogs.map((c) => `${c.type}:${c.id}:${c.name}`),
+    [
+      "movie:quantum-list-0:Weekend",
+      "series:quantum-list-0:Weekend",
+      "movie:quantum-list-1:Top",
+      "series:quantum-list-1:Top",
+    ],
+  );
+  const deps = { http, logger, baseUrl: "http://x" };
+  const movies = await handleCatalog(config, "movie", "quantum-list-0", {}, deps);
+  assert.deepEqual(
+    movies.metas.map((m) => m.id),
+    ["tt1160419"],
+  );
+  assert.equal(traktHeaders["trakt-api-key"], "CLIENT");
+  const shows = await handleCatalog(config, "series", "quantum-list-0", {}, deps);
+  assert.deepEqual(
+    shows.metas.map((m) => m.name),
+    ["Severance"],
+  );
+  const mdb = await handleCatalog(config, "movie", "quantum-list-1", {}, deps);
+  assert.equal(mdb.metas[0]?.id, "tt0133093");
+
+  // Without a key the row is not offered; operator keys are never lent.
+  assert.equal(
+    buildManifest("http://x", normalizeConfig({ lists: config.lists })).catalogs.some((c) =>
+      c.id.startsWith("quantum-list-"),
+    ),
+    false,
+  );
+  assert.equal(withoutCredentials(config).listKeys, undefined);
+});
