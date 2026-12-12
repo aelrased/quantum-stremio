@@ -1,12 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
-import {
-  ConfigError,
-  configFromEnv,
-  decodeConfig,
-  effectiveConfig,
-  resolvePlayback,
-} from "../core/config.js";
+import { ConfigError, configFromEnv, decodeConfig, effectiveConfig, resolvePlayback } from "../core/config.js";
 import { createHttp, type HttpClient } from "../core/http.js";
 import { createLogger } from "../core/logger.js";
 import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
@@ -23,12 +17,7 @@ import { configurePage, errorPage, filesPage, landingPage, type FileResultView }
 import { ASSETS } from "./assets.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
-import {
-  fileIndexPath,
-  loadFileIndex,
-  searchFileIndex,
-  type FileIndexState,
-} from "../sources/files/index-store.js";
+import { fileIndexPath, loadFileIndex, searchFileIndex, type FileIndexState } from "../sources/files/index-store.js";
 import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { selectPresets } from "../sources/files/presets.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
@@ -44,14 +33,12 @@ export interface ServerOptions {
   scheduleIndexRefresh?: boolean;
 }
 
-
 function requestBaseUrl(config: Config, req: FastifyRequest): string {
   if (config.publicUrl) return config.publicUrl.replace(/\/+$/, "");
   const forwardedProto = req.headers["x-forwarded-proto"];
   const forwardedHost = req.headers["x-forwarded-host"];
   const proto =
-    (typeof forwardedProto === "string" ? forwardedProto.split(",")[0]?.trim() : undefined) ??
-    (req.protocol || "http");
+    (typeof forwardedProto === "string" ? forwardedProto.split(",")[0]?.trim() : undefined) ?? (req.protocol || "http");
   const host =
     (typeof forwardedHost === "string" ? forwardedHost.split(",")[0]?.trim() : undefined) ??
     req.headers.host ??
@@ -369,14 +356,13 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         clientIp: req.ip,
       });
       const proxyMode = resolvePlayback(config).proxy;
-      const forceProxy =
-        mode === "d" || payload.k.protocol === "web" || proxyMode === "always";
+      const forceProxy = mode === "d" || payload.k.protocol === "web" || proxyMode === "always";
       if (forceProxy) {
         const target = proxyUrl(
           base,
           resolved.url,
           resolved.headers,
-          mode === "d" ? resolved.filename ?? payload.k.title : undefined,
+          mode === "d" ? (resolved.filename ?? payload.k.title) : undefined,
         );
         return reply.redirect(target);
       }
@@ -408,7 +394,6 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     await handleProxy(req, reply, { http, logger, baseUrl: base });
   });
 
-
   const entryToView = (base: string, entry: { url: string; title: string; hoster: string }): FileResultView => ({
     title: entry.title,
     hoster: entry.hoster,
@@ -421,15 +406,18 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   const filesPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
-    const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
-    const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
-    const sort = String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
+    const q = String((req.query as { q?: string }).q ?? "")
+      .trim()
+      .slice(0, 200);
+    const hosterFilter = String((req.query as { h?: string }).h ?? "")
+      .trim()
+      .toLowerCase();
+    const sort =
+      String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
-      candidates = q
-        ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, 60)
-        : [];
+      candidates = q ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, 60) : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
@@ -483,16 +471,19 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   const filesApiHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
-    const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
+    const q = String((req.query as { q?: string }).q ?? "")
+      .trim()
+      .slice(0, 200);
     const limitRaw = Number((req.query as { limit?: string }).limit ?? 30);
     const limit = Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.round(limitRaw))) : 30;
-    const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
-    const sort = String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
+    const hosterFilter = String((req.query as { h?: string }).h ?? "")
+      .trim()
+      .toLowerCase();
+    const sort =
+      String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
     try {
-      const found = q
-        ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, limit)
-        : [];
+      const found = q ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
         if (hosterFilter) return hoster === hosterFilter;
@@ -503,7 +494,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         hoster: candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? null,
         source: candidate.sourceLabel,
         url: candidate.webUrl ?? null,
-        play: candidate.webUrl ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}` : null,
+        play: candidate.webUrl
+          ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
+          : null,
         direct: candidate.direct === true,
         ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
         ...(candidate.size ? { size: candidate.size } : {}),
@@ -578,7 +571,11 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     try {
       const report = await refreshFileIndex(
         envConfig,
-        { http, logger: logger.child({ route: "file-index" }), ...(envConfig.files?.smgCookie ? { cookie: envConfig.files.smgCookie } : {}) },
+        {
+          http,
+          logger: logger.child({ route: "file-index" }),
+          ...(envConfig.files?.smgCookie ? { cookie: envConfig.files.smgCookie } : {}),
+        },
         indexFile,
         { presets },
       );
@@ -619,7 +616,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (wantsHtml(req)) {
       return sendHtml(
         reply,
-        errorPage(requestBaseUrl(envConfig, req), 404, "Page not found", "That page doesn't exist. Check the link, or head back to the overview."),
+        errorPage(
+          requestBaseUrl(envConfig, req),
+          404,
+          "Page not found",
+          "That page doesn't exist. Check the link, or head back to the overview.",
+        ),
       );
     }
     return reply.send({ error: "Not found" });
@@ -627,16 +629,22 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.setErrorHandler((error, req, reply) => {
     const isConfig = error instanceof ConfigError;
-    const status = isConfig ? 400 : (error as { statusCode?: number }).statusCode ?? 500;
+    const status = isConfig ? 400 : ((error as { statusCode?: number }).statusCode ?? 500);
     // Log the route pattern, never the raw URL: it can carry an encoded config with keys.
-    if (status >= 500) logger.error({ err: String(error), route: req.routeOptions?.url ?? "unknown" }, "request failed");
+    if (status >= 500)
+      logger.error({ err: String(error), route: req.routeOptions?.url ?? "unknown" }, "request failed");
     reply.code(status);
     const raw = error instanceof Error ? error.message : String(error);
     const message = status >= 500 && !isConfig ? "Something went wrong on our side." : raw;
     if (wantsHtml(req)) {
       return sendHtml(
         reply,
-        errorPage(requestBaseUrl(envConfig, req), status, isConfig ? "Invalid addon link" : "Something went wrong", message),
+        errorPage(
+          requestBaseUrl(envConfig, req),
+          status,
+          isConfig ? "Invalid addon link" : "Something went wrong",
+          message,
+        ),
       );
     }
     return reply.send({ error: message });

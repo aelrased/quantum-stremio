@@ -99,10 +99,10 @@ export async function fetchCinemetaMeta(
   // Stremio series ids may carry ":season:episode"; Cinemeta wants the base id.
   const baseId = id.split(":")[0] ?? id;
   try {
-    const response = await http.json<CinemetaResponse>(
-      `${BASE}/meta/${type}/${encodeURIComponent(baseId)}.json`,
-      { timeoutMs: 9_000, signal },
-    );
+    const response = await http.json<CinemetaResponse>(`${BASE}/meta/${type}/${encodeURIComponent(baseId)}.json`, {
+      timeoutMs: 9_000,
+      signal,
+    });
     return response.meta ? toMeta(response.meta) : undefined;
   } catch {
     return undefined;
@@ -122,10 +122,10 @@ async function catalog(
 ): Promise<AddonMeta[]> {
   const suffix = extra ? `/${extra}` : "";
   try {
-    const response = await http.json<CinemetaCatalogResponse>(
-      `${BASE}/catalog/${type}/${catalogId}${suffix}.json`,
-      { timeoutMs: 9_000, signal },
-    );
+    const response = await http.json<CinemetaCatalogResponse>(`${BASE}/catalog/${type}/${catalogId}${suffix}.json`, {
+      timeoutMs: 9_000,
+      signal,
+    });
     return (response.metas ?? []).map(toMeta).filter((meta) => Boolean(meta.id));
   } catch {
     return [];
@@ -141,11 +141,7 @@ export async function searchCinemeta(
   return catalog(http, type, "top", `search=${encodeURIComponent(query)}`, signal);
 }
 
-export async function topCinemeta(
-  http: HttpClient,
-  type: MediaType,
-  signal?: AbortSignal,
-): Promise<AddonMeta[]> {
+export async function topCinemeta(http: HttpClient, type: MediaType, signal?: AbortSignal): Promise<AddonMeta[]> {
   return catalog(http, type, "top", "", signal);
 }
 

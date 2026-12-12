@@ -37,9 +37,7 @@ test("manifest, health, catalog and stream routes respond", async () => {
         };
       }
       return {
-        metas: [
-          { id: "tt0133093", type: "movie", name: "The Matrix", year: "1999" },
-        ],
+        metas: [{ id: "tt0133093", type: "movie", name: "The Matrix", year: "1999" }],
       };
     }
     if (url.includes("apibay.org")) {
@@ -132,7 +130,13 @@ test("posters are rewritten through the image proxy", async () => {
     if (url.includes("cinemeta")) {
       return {
         metas: [
-          { id: "tt0133093", type: "movie", name: "The Matrix", year: "1999", poster: "https://example.com/poster.jpg" },
+          {
+            id: "tt0133093",
+            type: "movie",
+            name: "The Matrix",
+            year: "1999",
+            poster: "https://example.com/poster.jpg",
+          },
         ],
       };
     }
@@ -258,9 +262,9 @@ test("configurator prefills the visitor's own config and never renders server se
 });
 
 test("embedded configurator data cannot break out of its script element", async () => {
-  const hostile = Buffer.from(JSON.stringify({ v: 1, name: "</script><script>alert(1)</script>", debrid: {} })).toString(
-    "base64url",
-  );
+  const hostile = Buffer.from(
+    JSON.stringify({ v: 1, name: "</script><script>alert(1)</script>", debrid: {} }),
+  ).toString("base64url");
   const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
   try {
     const page = await app.inject({ url: `/${hostile}/configure` });
@@ -281,7 +285,10 @@ test("HTML pages ship a strict CSP and load versioned, cacheable assets", async 
       const csp = String(res.headers["content-security-policy"]);
       assert.match(csp, /script-src 'self'/, url);
       assert.match(csp, /frame-ancestors 'none'/, url);
-      assert.ok(!/<script>(?!<\/script>)/.test(res.body.replace(/<script type="application\/json"[^>]*>/g, "")), `${url} has no inline script`);
+      assert.ok(
+        !/<script>(?!<\/script>)/.test(res.body.replace(/<script type="application\/json"[^>]*>/g, "")),
+        `${url} has no inline script`,
+      );
       assert.ok(!/ style="/.test(res.body), `${url} has no inline style attributes`);
       assert.ok(!/ on[a-z]+="/.test(res.body), `${url} has no inline event handlers`);
     }

@@ -46,9 +46,7 @@ if (!hasIndexSources(config, presets) && !configuredDorks.length) {
     path,
     { presets, ...(dorks ? { dorks } : {}) },
   );
-  console.log(
-    `Indexed ${report.total} links (${report.added} new) from ${report.scanned} sources → ${path}`,
-  );
+  console.log(`Indexed ${report.total} links (${report.added} new) from ${report.scanned} sources → ${path}`);
   for (const source of report.sources) {
     const suffix = source.error ? ` — ${source.error}` : "";
     console.log(`  ${source.name}: ${source.found}${suffix}`);

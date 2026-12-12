@@ -31,11 +31,7 @@ export interface PlayToken {
   m: "s" | "d";
 }
 
-async function findScene(
-  config: Config,
-  id: string,
-  deps: StreamDeps,
-): Promise<AdultScene | undefined> {
+async function findScene(config: Config, id: string, deps: StreamDeps): Promise<AdultScene | undefined> {
   const ctx = {
     config,
     http: deps.http,

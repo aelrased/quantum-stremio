@@ -89,11 +89,7 @@ function filesFrom(item: TorboxItem): CachedFile[] {
   }));
 }
 
-async function createTorrent(
-  ctx: DebridContext,
-  magnet: string,
-  cachedOnly: boolean,
-): Promise<string | undefined> {
+async function createTorrent(ctx: DebridContext, magnet: string, cachedOnly: boolean): Promise<string | undefined> {
   const form = new FormData();
   form.append("magnet", magnet);
   form.append("seed", "3");
@@ -170,16 +166,15 @@ async function resolveTorrent(
   opts: DebridResolveOptions,
 ): Promise<ResolvedLink> {
   const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
-  const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+  const magnet =
+    candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
   if (!hash || !magnet) throw new Error("TorBox needs an info hash or magnet");
   const cacheId = cacheKey(["tb-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
   const cached = linkCache.get(cacheId);
   if (cached) return cached;
 
   const deadline = Date.now() + Math.max(12_000, opts.timeoutMs);
-  const item = (await myList(ctx).catch(() => [])).find(
-    (entry) => entry.hash?.toLowerCase() === hash,
-  );
+  const item = (await myList(ctx).catch(() => [])).find((entry) => entry.hash?.toLowerCase() === hash);
   let id = item?.id !== undefined ? String(item.id) : materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id;
   if (!item && !id) {
     try {
@@ -209,10 +204,7 @@ async function resolveTorrent(
   return resolved;
 }
 
-async function createUsenet(
-  ctx: DebridContext,
-  candidate: Candidate,
-): Promise<string | undefined> {
+async function createUsenet(ctx: DebridContext, candidate: Candidate): Promise<string | undefined> {
   if (!candidate.nzbUrl) throw new Error("TorBox usenet candidate has no NZB URL");
   const form = new FormData();
   try {
@@ -229,15 +221,16 @@ async function createUsenet(
   }
   form.append("post_processing", "-1");
   await pace(`tb:${ctx.key}`, 160);
-  const envelope = await ctx.http.json<
-    TorboxEnvelope<{ usenetdownload_id?: number; usenet_id?: number; id?: number }>
-  >(`${BASE}/usenet/createusenetdownload`, {
-    method: "POST",
-    headers: headers(ctx.key),
-    body: form,
-    timeoutMs: 40_000,
-    signal: ctx.signal,
-  });
+  const envelope = await ctx.http.json<TorboxEnvelope<{ usenetdownload_id?: number; usenet_id?: number; id?: number }>>(
+    `${BASE}/usenet/createusenetdownload`,
+    {
+      method: "POST",
+      headers: headers(ctx.key),
+      body: form,
+      timeoutMs: 40_000,
+      signal: ctx.signal,
+    },
+  );
   if (envelope.success === false) {
     throw new Error(`TorBox usenet: ${envelope.detail ?? envelope.error ?? "create failed"}`);
   }
@@ -323,15 +316,16 @@ export async function webDownloadLink(
   const form = new FormData();
   form.append("link", link);
   await pace(`tb:${ctx.key}`, 160);
-  const created = await ctx.http.json<
-    TorboxEnvelope<{ webdownload_id?: number; web_id?: number; id?: number }>
-  >(`${BASE}/webdl/createwebdownload`, {
-    method: "POST",
-    headers: headers(ctx.key),
-    body: form,
-    timeoutMs: 40_000,
-    signal: ctx.signal,
-  });
+  const created = await ctx.http.json<TorboxEnvelope<{ webdownload_id?: number; web_id?: number; id?: number }>>(
+    `${BASE}/webdl/createwebdownload`,
+    {
+      method: "POST",
+      headers: headers(ctx.key),
+      body: form,
+      timeoutMs: 40_000,
+      signal: ctx.signal,
+    },
+  );
   if (created.success === false) {
     throw new Error(`TorBox web download: ${created.detail ?? created.error ?? "create failed"}`);
   }
@@ -384,10 +378,11 @@ export const torboxProvider: DebridProvider = {
         await pace(`tb:${ctx.key}`, 140);
         const envelope = await ctx.http.json<
           TorboxEnvelope<Array<{ hash?: string; files?: TorboxFile[] }> | Record<string, { files?: TorboxFile[] }>>
-        >(
-          `${BASE}/torrents/checkcached?hash=${encodeURIComponent(batch.join(","))}&format=list&list_files=true`,
-          { headers: headers(ctx.key), timeoutMs: 9_000, signal: ctx.signal },
-        );
+        >(`${BASE}/torrents/checkcached?hash=${encodeURIComponent(batch.join(","))}&format=list&list_files=true`, {
+          headers: headers(ctx.key),
+          timeoutMs: 9_000,
+          signal: ctx.signal,
+        });
         if (envelope.success === false) continue;
         const data = envelope.data;
         if (Array.isArray(data)) {

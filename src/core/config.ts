@@ -27,13 +27,7 @@ export class ConfigError extends Error {
   }
 }
 
-export const DEFAULT_DEBRID_ORDER: DebridId[] = [
-  "realdebrid",
-  "torbox",
-  "alldebrid",
-  "debridlink",
-  "offcloud",
-];
+export const DEFAULT_DEBRID_ORDER: DebridId[] = ["realdebrid", "torbox", "alldebrid", "debridlink", "offcloud"];
 
 export const DEFAULT_TORRENT_SOURCES: Required<TorrentSourcesConfig> = {
   apibay: true,
@@ -134,7 +128,12 @@ function cleanQualities(value: unknown): string[] | undefined {
   const list = cleanStringArray(value, 8, 12);
   if (!list) return undefined;
   return list
-    .map((q) => q.toLowerCase().replace(/p$/, "").replace(/[^a-z0-9]/g, ""))
+    .map((q) =>
+      q
+        .toLowerCase()
+        .replace(/p$/, "")
+        .replace(/[^a-z0-9]/g, ""),
+    )
     .map((q) => (q === "4k" ? "2160p" : /^\d+$/.test(q) ? `${q}p` : `${q}p`))
     .filter((q, i, all) => all.indexOf(q) === i);
 }
@@ -662,7 +661,8 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   const hosters: Record<string, unknown> = {};
   if (env.FILEJOKER_API_KEY) hosters.filejoker = { apiKey: env.FILEJOKER_API_KEY };
   if (env.K2S_USER && env.K2S_PASS) hosters.keep2share = { user: env.K2S_USER, password: env.K2S_PASS };
-  if (env.TEZFILES_USER && env.TEZFILES_PASS) hosters.tezfiles = { user: env.TEZFILES_USER, password: env.TEZFILES_PASS };
+  if (env.TEZFILES_USER && env.TEZFILES_PASS)
+    hosters.tezfiles = { user: env.TEZFILES_USER, password: env.TEZFILES_PASS };
   if (env.GOFILE_TOKEN) hosters.gofile = { token: env.GOFILE_TOKEN };
   if (Object.keys(hosters).length) files.hosters = hosters;
   const index: Record<string, unknown> = {};
@@ -719,10 +719,7 @@ export function effectiveConfig(config: Config, envConfig: Config): Config {
     },
   };
   const configured = DEBRID_IDS.filter((id) => Boolean(merged.debrid[id]));
-  merged.debridOrder = normalizeOrder(
-    [...(config.debridOrder ?? []), ...(envConfig.debridOrder ?? [])],
-    configured,
-  );
+  merged.debridOrder = normalizeOrder([...(config.debridOrder ?? []), ...(envConfig.debridOrder ?? [])], configured);
   if (!merged.newznab?.length && envConfig.newznab?.length) merged.newznab = envConfig.newznab;
   if (!merged.torznab?.length && envConfig.torznab?.length) merged.torznab = envConfig.torznab;
   if (!merged.prowlarr && envConfig.prowlarr) merged.prowlarr = envConfig.prowlarr;
@@ -761,7 +758,10 @@ export function resolveTorrentSources(config: Config): Required<TorrentSourcesCo
 }
 
 export function configuredDebrids(config: Config): DebridId[] {
-  const order = normalizeOrder(config.debridOrder, DEBRID_IDS.filter((id) => Boolean(config.debrid[id])));
+  const order = normalizeOrder(
+    config.debridOrder,
+    DEBRID_IDS.filter((id) => Boolean(config.debrid[id])),
+  );
   return order.length ? order : DEBRID_IDS.filter((id) => Boolean(config.debrid[id]));
 }
 

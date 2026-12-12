@@ -1,9 +1,4 @@
-import {
-  DEFAULT_DEBRID_ORDER,
-  DEFAULT_FILTERS,
-  DEFAULT_PLAYBACK,
-  DEFAULT_TORRENT_SOURCES,
-} from "../core/config.js";
+import { DEFAULT_DEBRID_ORDER, DEFAULT_FILTERS, DEFAULT_PLAYBACK, DEFAULT_TORRENT_SOURCES } from "../core/config.js";
 import type { Config, DebridId } from "../core/types.js";
 import { VERSION } from "../version.js";
 import { assetUrl } from "./assets.js";
@@ -253,7 +248,9 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
     <p>Every setting is encoded into your personal install link — nothing is saved on the server. The link updates live as you change things.</p>
   </div>
   <div class="pills"><span class="pill">${esc(indexStatus)}</span>${
-    serverBits.length ? `<span class="pill"><span class="dot ok"></span>Server provides ${esc(serverBits.join(", "))}</span>` : ""
+    serverBits.length
+      ? `<span class="pill"><span class="dot ok"></span>Server provides ${esc(serverBits.join(", "))}</span>`
+      : ""
   }</div>
 </div>
 ${opts.error ? `<div class="notice bad mb" role="alert">${icon("alert")}<p>${esc(opts.error)} Starting from defaults instead.</p></div>` : ""}
@@ -453,7 +450,8 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
 
   return shell({
     title: opts.user ? "Edit your Quantum addon" : "Configure Quantum",
-    description: "Build a personal Quantum install link with your debrid accounts, indexers and filters. Nothing is stored on the server.",
+    description:
+      "Build a personal Quantum install link with your debrid accounts, indexers and filters. Nothing is stored on the server.",
     baseUrl,
     active: "configure",
     body,

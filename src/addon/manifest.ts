@@ -194,11 +194,7 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
         type: "movie",
         id: "quantum-adult",
         name: "Quantum · Adult",
-        extra: [
-          { name: "search", isRequired: true },
-          { name: "genre", options: ADULT_GENRES },
-          { name: "skip" },
-        ],
+        extra: [{ name: "search", isRequired: true }, { name: "genre", options: ADULT_GENRES }, { name: "skip" }],
         genres: ADULT_GENRES,
       },
       {
@@ -217,11 +213,7 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
         type: "movie",
         id: "quantum-files",
         name: "Quantum · File search",
-        extra: [
-          { name: "search", isRequired: true },
-          { name: "genre", options: FILE_GENRES },
-          { name: "skip" },
-        ],
+        extra: [{ name: "search", isRequired: true }, { name: "genre", options: FILE_GENRES }, { name: "skip" }],
         genres: FILE_GENRES,
       },
       {

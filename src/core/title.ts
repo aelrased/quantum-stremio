@@ -100,7 +100,10 @@ function stripKnownTags(input: string): string {
   for (const [re] of CODEC_PATTERNS) text = text.replace(re, " ");
   for (const [re] of AUDIO_PATTERNS) text = text.replace(re, " ");
   text = text
-    .replace(/\b(?:10bit|8bit|hdr|sdr|proper|repack|extended|uncut|unrated|remastered|imax|multi|dual|subs?|dubbed|dub)\b/gi, " ")
+    .replace(
+      /\b(?:10bit|8bit|hdr|sdr|proper|repack|extended|uncut|unrated|remastered|imax|multi|dual|subs?|dubbed|dub)\b/gi,
+      " ",
+    )
     .replace(/\b(?:x|h)\.?26[45]\b/gi, " ")
     .replace(/\[[^\]]*\]/g, " ")
     .replace(/\([^)]*\)/g, " ");

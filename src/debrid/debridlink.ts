@@ -122,16 +122,13 @@ export async function addWebLink(
   if (!id) return undefined;
   while (Date.now() < deadline) {
     if (ctx.signal?.aborted) throw new Error("Debrid-Link web resolve aborted");
-    const value = await request<DlTorrent | DlTorrent[]>(
-      ctx,
-      `/seedbox/list?ids=${encodeURIComponent(String(id))}`,
-      { timeoutMs: 18_000 },
-    );
+    const value = await request<DlTorrent | DlTorrent[]>(ctx, `/seedbox/list?ids=${encodeURIComponent(String(id))}`, {
+      timeoutMs: 18_000,
+    });
     const torrent = Array.isArray(value) ? value[0] : value;
     if (torrent) {
       const files = (torrent.files ?? []).filter((file) => file.downloadUrl);
-      const chosen =
-        files.find((file) => file.name && isVideoFile(file.name)) ?? files[0];
+      const chosen = files.find((file) => file.name && isVideoFile(file.name)) ?? files[0];
       if (chosen?.downloadUrl) {
         return {
           url: chosen.downloadUrl,
@@ -185,7 +182,8 @@ export const debridLinkProvider: DebridProvider = {
     opts: DebridResolveOptions,
   ): Promise<ResolvedLink> {
     const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
-    const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
     if (!hash || !magnet) throw new Error("Debrid-Link needs an info hash or magnet");
     const cacheId = cacheKey(["dl-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
     const cached = linkCache.get(cacheId);

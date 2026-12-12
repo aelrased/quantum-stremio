@@ -43,10 +43,20 @@ export function parseSearchPage(html: string): PornddItem[] {
     // Find the thumbnail/duration in the next chunk of markup.
     const start = (match.index ?? 0) + match[0].length;
     const chunk = html.slice(start, start + 1600);
-    const imageMatch = chunk.match(/data-original="([^"]+)"|data-webp="([^"]+)"|src="(https?:[^"]+\.(?:jpe?g|webp|png))"/i);
+    const imageMatch = chunk.match(
+      /data-original="([^"]+)"|data-webp="([^"]+)"|src="(https?:[^"]+\.(?:jpe?g|webp|png))"/i,
+    );
     const poster = imageMatch?.[1] ?? imageMatch?.[2] ?? imageMatch?.[3];
     const duration = chunk.match(/class="duration"[^>]*>([^<]+)</i)?.[1]?.trim();
-    const minutes = duration ? Number(duration.split(":").map(Number).slice(0, 2).reduce((a, b) => a * 60 + b, 0) / 60) : undefined;
+    const minutes = duration
+      ? Number(
+          duration
+            .split(":")
+            .map(Number)
+            .slice(0, 2)
+            .reduce((a, b) => a * 60 + b, 0) / 60,
+        )
+      : undefined;
     items.push({
       title,
       url,
@@ -131,7 +141,10 @@ export async function pornddRecent(ctx: SourceContext, limit = 24): Promise<Cand
       const block = match[1] ?? "";
       const title = cleanTitle(
         decodeHtmlEntities(
-          (block.match(/<title>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/title>/i)?.[1] ?? "").replace(/<[^>]+>/g, " "),
+          (block.match(/<title>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/title>/i)?.[1] ?? "").replace(
+            /<[^>]+>/g,
+            " ",
+          ),
         ),
       );
       const link = block.match(/<link>([^<]+)<\/link>/i)?.[1]?.trim();
@@ -158,9 +171,7 @@ export async function pornddMeta(url: string, ctx: SourceContext): Promise<Candi
   const html = await fetchHtml(url, ctx).catch(() => undefined);
   if (!html) return undefined;
   const title =
-    metaContent(html, "og:title") ??
-    pageTitle(html) ??
-    (url.split("/").filter(Boolean).pop() ?? "").replace(/-/g, " ");
+    metaContent(html, "og:title") ?? pageTitle(html) ?? (url.split("/").filter(Boolean).pop() ?? "").replace(/-/g, " ");
   const poster = imageFromHtml(html);
   const duration = firstNumber(metaContent(html, "og:video:duration"));
   return toCandidate(

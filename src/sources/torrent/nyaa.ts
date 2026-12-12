@@ -69,7 +69,7 @@ export const nyaaSource: Source = {
       const seeders = firstNumber(item["nyaa:seeders"]);
       const peers = firstNumber(item["nyaa:leechers"]);
       const sizeText = firstString(item["nyaa:size"]);
-      const size = sizeText ? parseSize(sizeText.replace(/\s+/g, "")) ?? parseSize(sizeText) : undefined;
+      const size = sizeText ? (parseSize(sizeText.replace(/\s+/g, "")) ?? parseSize(sizeText)) : undefined;
       out.push({
         key: `t:${hash.toLowerCase()}`,
         title,

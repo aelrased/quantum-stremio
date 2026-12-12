@@ -41,11 +41,7 @@ function sceneToCandidate(scene: AdultScene, sourceLabel: string): Candidate | u
   };
 }
 
-export async function collectCandidates(
-  config: Config,
-  query: SearchQuery,
-  ctx: SearchContext,
-): Promise<Candidate[]> {
+export async function collectCandidates(config: Config, query: SearchQuery, ctx: SearchContext): Promise<Candidate[]> {
   const filters = resolveFilters(config);
   const sourceCtx: SourceContext = {
     config,
@@ -66,10 +62,7 @@ export async function collectCandidates(
     if (result.status === "fulfilled") {
       candidates.push(...result.value);
     } else {
-      ctx.logger.debug(
-        { source: source?.id, err: String(result.reason) },
-        "source search failed",
-      );
+      ctx.logger.debug({ source: source?.id, err: String(result.reason) }, "source search failed");
     }
   });
 
@@ -92,11 +85,7 @@ export async function collectCandidates(
 }
 
 /** Full search: fan out, cache-check, rank. */
-export async function runSearch(
-  config: Config,
-  query: SearchQuery,
-  ctx: SearchContext,
-): Promise<Candidate[]> {
+export async function runSearch(config: Config, query: SearchQuery, ctx: SearchContext): Promise<Candidate[]> {
   const filters = resolveFilters(config);
   const candidates = await collectCandidates(config, query, ctx);
   const providers = createDebridProviders(config);

@@ -2,13 +2,7 @@ import { createCache, cacheKey } from "../core/cache.js";
 import { HttpError, formBody } from "../core/http.js";
 import { pace } from "../core/pacer.js";
 import { sleep, extractHashFromMagnet, pickVideoFile } from "../core/util.js";
-import type {
-  CachedFile,
-  CachedResult,
-  Candidate,
-  ResolvedLink,
-  SearchQuery,
-} from "../core/types.js";
+import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
 import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
 
 const BASE = "https://api.real-debrid.com/rest/1.0";
@@ -130,9 +124,7 @@ async function ensureTorrent(ctx: DebridContext, hash: string, magnet: string, _
   const cached = materialCache.get(cacheKey(["rd-mat", ctx.key, hash]));
   if (cached) return cached.id;
 
-  const existing = (await listTorrents(ctx).catch(() => [])).find(
-    (torrent) => torrent.hash?.toLowerCase() === hash,
-  );
+  const existing = (await listTorrents(ctx).catch(() => [])).find((torrent) => torrent.hash?.toLowerCase() === hash);
   if (existing?.id) {
     materialCache.set(cacheKey(["rd-mat", ctx.key, hash]), { id: existing.id });
     return existing.id;
@@ -174,10 +166,7 @@ async function unrestrict(ctx: DebridContext, link: string): Promise<RdUnrestric
 }
 
 /** Unrestrict any hoster link (FileJoker, K2S, TezFiles…) with Real-Debrid. */
-export async function unrestrictWebLink(
-  ctx: DebridContext,
-  link: string,
-): Promise<ResolvedLink | undefined> {
+export async function unrestrictWebLink(ctx: DebridContext, link: string): Promise<ResolvedLink | undefined> {
   const data = await unrestrict(ctx, link);
   if (!data.download) return undefined;
   return {
@@ -245,7 +234,8 @@ export const realDebridProvider: DebridProvider = {
     opts: DebridResolveOptions,
   ): Promise<ResolvedLink> {
     const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
-    const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
     if (!hash || !magnet) throw new Error("Real-Debrid needs an info hash or magnet");
     const cacheId = cacheKey(["rd-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
     const cached = linkCache.get(cacheId);
@@ -274,12 +264,8 @@ export const realDebridProvider: DebridProvider = {
     if (!unrestricted.download) throw new Error("Real-Debrid did not return a download URL");
     const resolved: ResolvedLink = {
       url: unrestricted.download,
-      ...(unrestricted.filename ?? picked.file.name
-        ? { filename: unrestricted.filename ?? picked.file.name }
-        : {}),
-      ...(unrestricted.filesize ?? picked.file.size
-        ? { size: unrestricted.filesize ?? picked.file.size }
-        : {}),
+      ...((unrestricted.filename ?? picked.file.name) ? { filename: unrestricted.filename ?? picked.file.name } : {}),
+      ...((unrestricted.filesize ?? picked.file.size) ? { size: unrestricted.filesize ?? picked.file.size } : {}),
       provider: "realdebrid",
     };
     linkCache.set(cacheId, resolved);

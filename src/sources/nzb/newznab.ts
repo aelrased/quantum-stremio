@@ -101,11 +101,7 @@ function normalizeBaseUrl(base: string): string {
   return url.toString();
 }
 
-function buildItem(
-  item: NewznabItem,
-  indexerName: string,
-  query: SearchQuery,
-): Candidate | undefined {
+function buildItem(item: NewznabItem, indexerName: string, query: SearchQuery): Candidate | undefined {
   const title = firstString(item.title);
   if (!title) return undefined;
   const attrs = attrMap(item);
@@ -144,7 +140,12 @@ function buildItem(
 }
 
 /** Generic Newznab (and Torznab) client used by nzb.life, NZBgeek, etc. */
-export function createNewznabSource(indexer: { name: string; url: string; key: string; categories?: number[] }): Source {
+export function createNewznabSource(indexer: {
+  name: string;
+  url: string;
+  key: string;
+  categories?: number[];
+}): Source {
   return {
     id: `newznab:${indexer.name}`,
     label: `NZB/${indexer.name}`,

@@ -5,12 +5,7 @@ import { parseReleaseName } from "../../core/title.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
-import {
-  loadFileIndex,
-  normalizeFileUrl,
-  searchFileIndex,
-  type FileIndexEntry,
-} from "./index-store.js";
+import { loadFileIndex, normalizeFileUrl, searchFileIndex, type FileIndexEntry } from "./index-store.js";
 
 export function filesEnabled(config: Config): boolean {
   return config.files?.enabled !== false;
@@ -18,11 +13,7 @@ export function filesEnabled(config: Config): boolean {
 
 export function hasFileSources(config: Config): boolean {
   if (!filesEnabled(config)) return false;
-  return (
-    config.files?.porndd !== false ||
-    config.files?.smg !== false ||
-    Boolean(config.files?.feeds?.length)
-  );
+  return config.files?.porndd !== false || config.files?.smg !== false || Boolean(config.files?.feeds?.length);
 }
 
 /** File-sharing forums, adult RSS feeds and file-hoster sources for this config. */

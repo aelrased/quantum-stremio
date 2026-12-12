@@ -13,13 +13,7 @@ import { seal, open } from "./tokens.js";
 const imageCache = createCache<{ data: Buffer; type: string }>({ max: 400, ttlMs: 24 * 60 * 60_000 });
 const MAX_BYTES = 8 * 1024 * 1024;
 
-const IMAGE_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/avif",
-  "image/gif",
-]);
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"]);
 
 function isPublicHost(host: string): boolean {
   if (!host || host === "localhost" || host.endsWith(".localhost")) return false;

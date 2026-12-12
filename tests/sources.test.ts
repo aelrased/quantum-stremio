@@ -68,11 +68,7 @@ test("apibay source maps rows and filters adult", async () => {
       },
     ],
   }));
-  const rows = await apibaySource.search(
-    { type: "movie", title: "The Matrix", year: 1999 },
-    ctx(http),
-    10,
-  );
+  const rows = await apibaySource.search({ type: "movie", title: "The Matrix", year: 1999 }, ctx(http), 10);
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.infoHash, "a".repeat(40));
   assert.equal(rows[0]?.seeders, 120);
@@ -123,11 +119,7 @@ test("newznab source parses RSS items into NZB candidates", async () => {
 </rss>`;
   const http = fakeHttp(() => ({ text: xml }));
   const source = createNewznabSource({ name: "nzb.life", url: "https://nzb.life/api", key: "KEY" });
-  const rows = await source.search(
-    { type: "series", title: "Breaking Bad", season: 1, episode: 2 },
-    ctx(http),
-    10,
-  );
+  const rows = await source.search({ type: "series", title: "Breaking Bad", season: 1, episode: 2 }, ctx(http), 10);
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.protocol, "nzb");
   assert.equal(rows[0]?.nzbUrl, "https://nzb.life/get/nzb-123");

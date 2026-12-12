@@ -151,8 +151,7 @@ async function keep2shareResolve(
 async function filejokerResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
   const apiKey = ctx.config.files?.hosters?.filejoker?.apiKey;
   if (!apiKey) return undefined;
-  const fileId =
-    fileIdFrom(url, /\/([A-Za-z0-9]{10,})(?:\/|$)/) ?? url.pathname.split("/").filter(Boolean)[0];
+  const fileId = fileIdFrom(url, /\/([A-Za-z0-9]{10,})(?:\/|$)/) ?? url.pathname.split("/").filter(Boolean)[0];
   if (!fileId) return undefined;
   const response = await ctx.http.json<Record<string, unknown>>(
     `https://api.filejoker.net/getFileDownloadLink?file_id=${encodeURIComponent(fileId)}&api_key=${encodeURIComponent(apiKey)}`,
@@ -182,10 +181,7 @@ async function scrapeResolve(
 
 const hosterLogger = createLogger({ module: "hosters" });
 
-async function viaDebrid(
-  pageUrl: string,
-  ctx: HosterResolveContext,
-): Promise<HosterResolved | undefined> {
+async function viaDebrid(pageUrl: string, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
   if (!configuredDebrids(ctx.config).length) return undefined;
   const resolved = await unrestrictWithDebrid(pageUrl, ctx.config, {
     http: ctx.http,
@@ -201,10 +197,7 @@ async function viaDebrid(
 }
 
 /** Resolve a file-hoster page into a directly playable URL. */
-export async function resolveHoster(
-  pageUrl: string,
-  ctx: HosterResolveContext,
-): Promise<HosterResolved | undefined> {
+export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
   const hoster = hosterIdForUrl(pageUrl);
   if (!hoster) return undefined;
   const cacheId = cacheKey(["hoster", hoster, pageUrl, configuredDebrids(ctx.config).join(",")]);
@@ -241,13 +234,25 @@ export async function resolveHoster(
           );
         case "keep2share":
           return (
-            (await keep2shareResolve(url, ctx, "https://keep2share.cc/api/v2", ctx.config.files?.hosters?.keep2share, "k2s").catch(() => undefined)) ??
+            (await keep2shareResolve(
+              url,
+              ctx,
+              "https://keep2share.cc/api/v2",
+              ctx.config.files?.hosters?.keep2share,
+              "k2s",
+            ).catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
         case "tezfiles":
           return (
-            (await keep2shareResolve(url, ctx, "https://tezfiles.com/api/v2", ctx.config.files?.hosters?.tezfiles, "tezfiles").catch(() => undefined)) ??
+            (await keep2shareResolve(
+              url,
+              ctx,
+              "https://tezfiles.com/api/v2",
+              ctx.config.files?.hosters?.tezfiles,
+              "tezfiles",
+            ).catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );

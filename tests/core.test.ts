@@ -1,10 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeConfig, encodeConfig, decodeConfig, effectiveConfig, configFromEnv, resolveFilters, configuredDebrids, adultSites } from "../src/core/config.js";
+import {
+  normalizeConfig,
+  encodeConfig,
+  decodeConfig,
+  effectiveConfig,
+  configFromEnv,
+  resolveFilters,
+  configuredDebrids,
+  adultSites,
+} from "../src/core/config.js";
 import { parseReleaseName, normalizeText, looksAdult } from "../src/core/title.js";
 import { rankCandidates, scoreCandidate } from "../src/core/scoring.js";
 import { seal, open, packId, unpackId } from "../src/core/tokens.js";
-import { base32ToHex, normalizeHash, parseSize, parseDate, formatBytes, pickVideoFile, extractHashFromMagnet, decodeHtmlEntities } from "../src/core/util.js";
+import {
+  base32ToHex,
+  normalizeHash,
+  parseSize,
+  parseDate,
+  formatBytes,
+  pickVideoFile,
+  extractHashFromMagnet,
+  decodeHtmlEntities,
+} from "../src/core/util.js";
 import type { Candidate, SearchQuery } from "../src/core/types.js";
 
 function candidate(partial: Partial<Candidate> & { title: string }): Candidate {
@@ -137,7 +155,11 @@ test("ranking dedupes by hash and prefers cached / relevant results", () => {
   const config = normalizeConfig({});
   const cached = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264", cachedBy: ["torbox"], seeders: 100 });
   const plain = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264", seeders: 900 });
-  const other = candidate({ title: "The.Matrix.Reloaded.2003.1080p.BluRay.x264", infoHash: "c".repeat(40), seeders: 50 });
+  const other = candidate({
+    title: "The.Matrix.Reloaded.2003.1080p.BluRay.x264",
+    infoHash: "c".repeat(40),
+    seeders: 50,
+  });
   const ranked = rankCandidates([plain, cached, other], movieQuery, config);
   assert.equal(ranked[0]?.cachedBy?.[0], "torbox");
   assert.ok(ranked.length <= 2);

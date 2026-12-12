@@ -11,8 +11,7 @@ export interface ScrapeContext {
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
-const MEDIA_RE =
-  /(?:https?:)?\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|webm|mkv|mov)(?:\?[^"'\\\s<>]*)?/gi;
+const MEDIA_RE = /(?:https?:)?\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|webm|mkv|mov)(?:\?[^"'\\\s<>]*)?/gi;
 
 const JSON_MEDIA_KEYS = [
   "video_url",
@@ -29,7 +28,12 @@ const JSON_MEDIA_KEYS = [
 ];
 
 export function cleanUrlCandidate(value: string): string | undefined {
-  let out = decodeHtmlEntities(value.trim().replace(/\\\//g, "/").replace(/[),;]+$/, ""));
+  let out = decodeHtmlEntities(
+    value
+      .trim()
+      .replace(/\\\//g, "/")
+      .replace(/[),;]+$/, ""),
+  );
   if (out.startsWith("//")) out = `https:${out}`;
   if (!/^https?:\/\//i.test(out)) return undefined;
   return out;
@@ -53,10 +57,7 @@ export function mediaUrlsFromHtml(html: string): string[] {
     push(match[1]);
   }
   // Inline JSON: "video_url": "https://...mp4"
-  const keyRe = new RegExp(
-    `["'](?:${JSON_MEDIA_KEYS.join("|")})["']\\s*:\\s*["']([^"']{8,600})["']`,
-    "gi",
-  );
+  const keyRe = new RegExp(`["'](?:${JSON_MEDIA_KEYS.join("|")})["']\\s*:\\s*["']([^"']{8,600})["']`, "gi");
   for (const match of html.matchAll(keyRe)) push(match[1]);
   // og:video / twitter:player:stream
   for (const match of html.matchAll(

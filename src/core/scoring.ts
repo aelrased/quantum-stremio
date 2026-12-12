@@ -22,7 +22,11 @@ function tokenHit(queryToken: string, candidateTokens: Set<string>, joined: stri
     if (joined.includes(queryToken)) return 1;
     for (const token of candidateTokens) {
       if (token.startsWith(queryToken) && token.length - queryToken.length <= 2) return 0.92;
-      if (Math.abs(token.length - queryToken.length) <= 1 && token.length >= 5 && editDistanceAtMostOne(token, queryToken)) {
+      if (
+        Math.abs(token.length - queryToken.length) <= 1 &&
+        token.length >= 5 &&
+        editDistanceAtMostOne(token, queryToken)
+      ) {
         return 0.85;
       }
     }
@@ -68,13 +72,7 @@ export interface ScoreResult {
 export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreResult {
   const titleTokens = significantTokens(query.title);
   const extraTokens = (query.extraTerms ?? []).flatMap(significantTokens);
-  const candidateText = [
-    candidate.title,
-    candidate.site,
-    ...(candidate.performers ?? []),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
   const candidateTokens = new Set(significantTokens(candidateText));
   const joined = candidateNormalized;

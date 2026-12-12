@@ -76,10 +76,13 @@ async function metadataCandidate(
   const cached = await metaCache.getOrSet(cacheKey(["archive-meta", identifier]), META_TTL, async () => {
     let metadata: ArchiveMetadataResponse;
     try {
-      metadata = await ctx.http.json<ArchiveMetadataResponse>(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
-        timeoutMs: 12_000,
-        signal: ctx.signal,
-      });
+      metadata = await ctx.http.json<ArchiveMetadataResponse>(
+        `https://archive.org/metadata/${encodeURIComponent(identifier)}`,
+        {
+          timeoutMs: 12_000,
+          signal: ctx.signal,
+        },
+      );
     } catch {
       return undefined;
     }
@@ -163,5 +166,3 @@ export const archiveSource: Source = {
     return results.slice(0, limit);
   },
 };
-
-

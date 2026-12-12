@@ -2,7 +2,6 @@
 // browser and keeps the install link in sync with the form. Nothing is sent anywhere until
 // the user installs or opens the generated link.
 (() => {
-
   const dataEl = document.getElementById("qdata");
   const form = document.getElementById("form");
   if (!dataEl || !form) return;
@@ -21,7 +20,12 @@
   const prune = (obj) => {
     for (const key of Object.keys(obj)) {
       const v = obj[key];
-      if (v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(prune(v)).length)) {
+      if (
+        v === undefined ||
+        v === "" ||
+        (Array.isArray(v) && !v.length) ||
+        (isObj(v) && !Object.keys(prune(v)).length)
+      ) {
         delete obj[key];
       }
     }
@@ -49,7 +53,8 @@
   function encode(json) {
     const bytes = new TextEncoder().encode(json);
     let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
@@ -131,7 +136,9 @@
   // ---------------------------------------------------------------- hydrate
   function providerOrder(config) {
     const order = Array.isArray(config?.debridOrder) ? config.debridOrder : [];
-    return [...new Set([...order, ...(DEF.debridOrder || []), ...PROVIDER_IDS])].filter((id) => PROVIDER_IDS.includes(id));
+    return [...new Set([...order, ...(DEF.debridOrder || []), ...PROVIDER_IDS])].filter((id) =>
+      PROVIDER_IDS.includes(id),
+    );
   }
 
   function applyOrder(order) {
@@ -178,9 +185,16 @@
     const files = cfg.files || {};
     const adultOn =
       adult.enabled !== false &&
-      (adult.enabled === true || adult.showInMain === true || adult.web?.enabled === true || Boolean(adult.tpdb) || Boolean(adult.stashdb?.key));
+      (adult.enabled === true ||
+        adult.showInMain === true ||
+        adult.web?.enabled === true ||
+        Boolean(adult.tpdb) ||
+        Boolean(adult.stashdb?.key));
     setChecked("adultCatalogs", adultOn);
-    setChecked("fileCatalogs", files.enabled !== false && (files.catalogs !== undefined ? files.catalogs : files.enabled === true));
+    setChecked(
+      "fileCatalogs",
+      files.enabled !== false && (files.catalogs !== undefined ? files.catalogs : files.enabled === true),
+    );
     setVal("tpdb", adult.tpdb || "");
     setVal("stashKey", adult.stashdb?.key || "");
     setVal("stashUrl", adult.stashdb?.url || "");
@@ -205,7 +219,13 @@
     setVal("tezPass", h.tezfiles?.password || "");
 
     // Open the opt-in sections the user actually uses.
-    if (files.index?.pages?.length || files.index?.dorks?.length || files.smgCookie || files.porndd === false || files.smg === false) {
+    if (
+      files.index?.pages?.length ||
+      files.index?.dorks?.length ||
+      files.smgCookie ||
+      files.porndd === false ||
+      files.smg === false
+    ) {
       const more = $("files")?.querySelector("details.more");
       if (more) more.open = true;
     }
@@ -264,7 +284,12 @@
           .split(/[,\s]+/)
           .map(Number)
           .filter((n) => Number.isFinite(n) && n > 0);
-        out.push({ name: row.name || hostOf(row.url), url: row.url, key: row.key, ...(categories.length ? { categories } : {}) });
+        out.push({
+          name: row.name || hostOf(row.url),
+          url: row.url,
+          key: row.key,
+          ...(categories.length ? { categories } : {}),
+        });
       });
       cfg[listId] = out;
     }
@@ -411,9 +436,26 @@
     prune(cfg);
     cfg.debrid = debrid; // required by the schema, even when empty
     // Canonical key order, so loading and re-saving a link yields the identical link.
-    const ORDER = ["v", "name", "useServerKeys", "debrid", "debridOrder", "torrent", "newznab", "torznab", "prowlarr", "anime", "subtitles", "filters", "playback", "adult", "files"];
+    const ORDER = [
+      "v",
+      "name",
+      "useServerKeys",
+      "debrid",
+      "debridOrder",
+      "torrent",
+      "newznab",
+      "torznab",
+      "prowlarr",
+      "anime",
+      "subtitles",
+      "filters",
+      "playback",
+      "adult",
+      "files",
+    ];
     const ordered = { v: 1 };
-    for (const key of [...ORDER, ...Object.keys(cfg).sort()]) if (key !== "v" && key in cfg && !(key in ordered)) ordered[key] = cfg[key];
+    for (const key of [...ORDER, ...Object.keys(cfg).sort()])
+      if (key !== "v" && key in cfg && !(key in ordered)) ordered[key] = cfg[key];
     return { cfg: ordered, errors };
   }
 
@@ -453,7 +495,13 @@
     return li;
   }
 
-  const LABELS = { realdebrid: "Real-Debrid", torbox: "TorBox", alldebrid: "AllDebrid", debridlink: "Debrid-Link", offcloud: "Offcloud" };
+  const LABELS = {
+    realdebrid: "Real-Debrid",
+    torbox: "TorBox",
+    alldebrid: "AllDebrid",
+    debridlink: "Debrid-Link",
+    offcloud: "Offcloud",
+  };
 
   function render() {
     const { cfg, errors } = build();
@@ -471,7 +519,9 @@
     }
     errorBox.hidden = !errors.length;
     setBlocked(Boolean(errors.length));
-    $("out-status").textContent = errors.length ? "Fix the highlighted fields to update your link." : "Up to date — install or copy your link.";
+    $("out-status").textContent = errors.length
+      ? "Fix the highlighted fields to update your link."
+      : "Up to date — install or copy your link.";
 
     lastUrl = url;
     setLinks(url);
@@ -522,7 +572,11 @@
       .filter((id) => cfg.debrid[id] || (serverOn && (SERVER.debrid || []).includes(id)))
       .map((id) => LABELS[id]);
     const sources = Object.values(SOURCES).filter((id) => checked(id)).length;
-    const catalogs = ["Standard", checked("fileCatalogs") ? "File hosts" : "", checked("adultCatalogs") ? "Adult" : ""].filter(Boolean);
+    const catalogs = [
+      "Standard",
+      checked("fileCatalogs") ? "File hosts" : "",
+      checked("adultCatalogs") ? "Adult" : "",
+    ].filter(Boolean);
     const filters = cfg.filters || {};
     const q = (filters.qualities || DEF.filters.qualities)[0] || "any";
     const list = $("summary");
@@ -536,7 +590,8 @@
     // Preset chips reflect the current values.
     for (const chip of document.querySelectorAll("[data-preset]")) {
       const preset = PRESETS[chip.dataset.preset];
-      const match = preset && val("qualities").replace(/\s+/g, "") === preset.qualities && num("maxSizeGB") === preset.maxSizeGB;
+      const match =
+        preset && val("qualities").replace(/\s+/g, "") === preset.qualities && num("maxSizeGB") === preset.maxSizeGB;
       chip.setAttribute("aria-pressed", match ? "true" : "false");
     }
   }
@@ -643,7 +698,10 @@
 
   $("fillDorks")?.addEventListener("click", () => {
     const area = $("dorks");
-    const existing = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const existing = area.value
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     area.value = [...new Set([...existing, ...(DATA.starterDorks || [])])].join("\n");
     render();
   });

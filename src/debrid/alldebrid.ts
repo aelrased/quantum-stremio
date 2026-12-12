@@ -121,15 +121,15 @@ async function waitReady(ctx: DebridContext, id: string, deadline: number): Prom
   throw new Error(`AllDebrid timed out (last status: ${last || "unknown"})`);
 }
 
-async function unlock(ctx: DebridContext, link: string): Promise<{ link?: string; filename?: string; filesize?: number }> {
+async function unlock(
+  ctx: DebridContext,
+  link: string,
+): Promise<{ link?: string; filename?: string; filesize?: number }> {
   return poster<{ link?: string; filename?: string; filesize?: number }>(ctx, "/link/unlock", { link }, 30_000);
 }
 
 /** Unrestrict any hoster link (FileJoker, K2S, TezFiles…) with AllDebrid. */
-export async function unlockWebLink(
-  ctx: DebridContext,
-  link: string,
-): Promise<ResolvedLink | undefined> {
+export async function unlockWebLink(ctx: DebridContext, link: string): Promise<ResolvedLink | undefined> {
   const data = await unlock(ctx, link);
   if (!data.link) return undefined;
   return {
@@ -180,7 +180,8 @@ export const allDebridProvider: DebridProvider = {
     opts: DebridResolveOptions,
   ): Promise<ResolvedLink> {
     const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
-    const magnet = candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
     if (!hash || !magnet) throw new Error("AllDebrid needs an info hash or magnet");
     const cacheId = cacheKey(["ad-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
     const cached = linkCache.get(cacheId);
@@ -202,7 +203,11 @@ export const allDebridProvider: DebridProvider = {
     const links = ready.links ?? [];
     if (!links.length) throw new Error("AllDebrid returned no links");
     const picked = pickVideoFile(
-      links.map((link) => ({ ...(link.link ? { id: link.link } : {}), name: link.filename ?? "", ...(link.size ? { size: link.size } : {}) })),
+      links.map((link) => ({
+        ...(link.link ? { id: link.link } : {}),
+        name: link.filename ?? "",
+        ...(link.size ? { size: link.size } : {}),
+      })),
       query,
     );
     const link = links[picked?.index ?? 0]?.link;

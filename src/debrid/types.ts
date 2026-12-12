@@ -1,12 +1,5 @@
 import type { HttpClient } from "../core/http.js";
-import type {
-  CachedResult,
-  Candidate,
-  DebridId,
-  Logger,
-  ResolvedLink,
-  SearchQuery,
-} from "../core/types.js";
+import type { CachedResult, Candidate, DebridId, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
 
 export interface DebridContext {
   http: HttpClient;
@@ -32,7 +25,12 @@ export interface DebridProvider {
   /** Whether checkCached can answer without mutating the account. */
   supportsCacheCheck: boolean;
   checkCached(hashes: string[], ctx: DebridContext): Promise<Map<string, CachedResult>>;
-  resolve(candidate: Candidate, query: SearchQuery, ctx: DebridContext, opts: DebridResolveOptions): Promise<ResolvedLink>;
+  resolve(
+    candidate: Candidate,
+    query: SearchQuery,
+    ctx: DebridContext,
+    opts: DebridResolveOptions,
+  ): Promise<ResolvedLink>;
 }
 
 export function providerBadge(id: DebridId): string {

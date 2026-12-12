@@ -124,11 +124,7 @@ test("porndd search parses KVS result cards", async () => {
   assert.equal(items[0]?.poster, "https://porndd.com/contents/1.jpg");
 
   const http = fakeHttp(() => ({ text: html }));
-  const candidates = await pornddSource.search(
-    { type: "movie", title: "Little Clover", adult: true },
-    ctx(http),
-    10,
-  );
+  const candidates = await pornddSource.search({ type: "movie", title: "Little Clover", adult: true }, ctx(http), 10);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0]?.hoster, "porndd");
 });
@@ -197,11 +193,11 @@ test("debrid unrestricts premium file-host links", async () => {
     return {};
   });
   const config = normalizeConfig({ debrid: { realdebrid: "rd-key" } });
-  const resolved = await unrestrictWithDebrid(
-    "https://filejoker.net/abcdefgh/Lena.Paul.1080p.mp4",
-    config,
-    { http, logger, baseUrl: "https://qntm.sh" },
-  );
+  const resolved = await unrestrictWithDebrid("https://filejoker.net/abcdefgh/Lena.Paul.1080p.mp4", config, {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
   assert.equal(resolved?.url, "https://cdn.real-debrid.example/Lena.Paul.1080p.mp4");
   assert.equal(resolved?.filename, "Lena.Paul.1080p.mp4");
   assert.equal(resolved?.size, 1234);
@@ -236,11 +232,29 @@ test("file index normalises, merges and searches FileJoker links", () => {
 
   const entries = mergeFileIndex(
     [
-      { url: "https://filejoker.net/abc1234/Scene.1080p.mp4", title: "Scene", hoster: "filejoker", source: "feed", addedAt: 1 },
+      {
+        url: "https://filejoker.net/abc1234/Scene.1080p.mp4",
+        title: "Scene",
+        hoster: "filejoker",
+        source: "feed",
+        addedAt: 1,
+      },
     ],
     [
-      { url: "https://filejoker.net/abc1234/Scene.1080p.mp4", title: "Lena Paul - Scene 1080p", hoster: "filejoker", source: "page", addedAt: 2 },
-      { url: "https://k2s.cc/file/xyz/Other.720p.mkv", title: "Other", hoster: "keep2share", source: "feed", addedAt: 3 },
+      {
+        url: "https://filejoker.net/abc1234/Scene.1080p.mp4",
+        title: "Lena Paul - Scene 1080p",
+        hoster: "filejoker",
+        source: "page",
+        addedAt: 2,
+      },
+      {
+        url: "https://k2s.cc/file/xyz/Other.720p.mkv",
+        title: "Other",
+        hoster: "keep2share",
+        source: "feed",
+        addedAt: 3,
+      },
     ],
   );
   assert.equal(entries.length, 2);
@@ -253,7 +267,15 @@ test("file index normalises, merges and searches FileJoker links", () => {
   assert.equal(searchFileIndex(entries, "other 720p", { hoster: "keep2share" }).length, 1);
 
   const urlTitled = mergeFileIndex(
-    [{ url: "https://filejoker.net/ffffffffffff/File.720p.mkv", title: "https://filejoker.net/ffffffffffff/File.720p.mkv", hoster: "filejoker", source: "dork", addedAt: 4 }],
+    [
+      {
+        url: "https://filejoker.net/ffffffffffff/File.720p.mkv",
+        title: "https://filejoker.net/ffffffffffff/File.720p.mkv",
+        hoster: "filejoker",
+        source: "dork",
+        addedAt: 4,
+      },
+    ],
     [],
   );
   assert.equal(urlTitled[0]?.title, "File.720p.mkv");
@@ -349,7 +371,9 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
       };
     }
     if (url === "https://feed.example/article") {
-      return { text: `<html><body><a href="https://filejoker.net/cccccccccccc/Three.1080p.mkv">Three</a></body></html>` };
+      return {
+        text: `<html><body><a href="https://filejoker.net/cccccccccccc/Three.1080p.mkv">Three</a></body></html>`,
+      };
     }
     return { text: "" };
   });
@@ -365,14 +389,11 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
     const report = await refreshFileIndex(config, { http, logger }, path);
     assert.equal(report.total, 3);
     const state = await loadFileIndex(path);
-    assert.deepEqual(
-      state.entries.map((entry) => entry.url).sort(),
-      [
-        "https://filejoker.net/aaaaaaaaaaaa/One.1080p.mkv",
-        "https://filejoker.net/bbbbbbbbbbbb/Two.1080p.mkv",
-        "https://filejoker.net/cccccccccccc/Three.1080p.mkv",
-      ],
-    );
+    assert.deepEqual(state.entries.map((entry) => entry.url).sort(), [
+      "https://filejoker.net/aaaaaaaaaaaa/One.1080p.mkv",
+      "https://filejoker.net/bbbbbbbbbbbb/Two.1080p.mkv",
+      "https://filejoker.net/cccccccccccc/Three.1080p.mkv",
+    ]);
   } finally {
     await rm(path, { force: true });
   }

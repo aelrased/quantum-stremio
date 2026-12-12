@@ -139,10 +139,7 @@ export function mergeFileIndex(
       byUrl.set(url, { ...entry, url });
       continue;
     }
-    const title = cleanEntryTitle(
-      entry.title.length > current.title.length ? entry.title : current.title,
-      url,
-    );
+    const title = cleanEntryTitle(entry.title.length > current.title.length ? entry.title : current.title, url);
     byUrl.set(url, {
       ...current,
       title,
@@ -227,10 +224,7 @@ function sanitizeEntries(raw: unknown[]): FileIndexEntry[] {
     const hoster = typeof record.hoster === "string" ? (record.hoster as HosterId) : "generic";
     out.push({
       url,
-      title: cleanEntryTitle(
-        typeof record.title === "string" ? record.title.slice(0, 400) : "",
-        url,
-      ),
+      title: cleanEntryTitle(typeof record.title === "string" ? record.title.slice(0, 400) : "", url),
       hoster,
       source: typeof record.source === "string" ? record.source.slice(0, 120) : "index",
       addedAt: typeof record.addedAt === "number" && Number.isFinite(record.addedAt) ? record.addedAt : 0,

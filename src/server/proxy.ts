@@ -63,7 +63,12 @@ function rewritePlaylist(body: string, baseUrl: string, target: string, headers?
 
 function safeFilename(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  return value.replace(/[\r\n"]/g, "").trim().slice(0, 180) || undefined;
+  return (
+    value
+      .replace(/[\r\n"]/g, "")
+      .trim()
+      .slice(0, 180) || undefined
+  );
 }
 
 export interface ProxyDeps {
@@ -72,11 +77,7 @@ export interface ProxyDeps {
   baseUrl: string;
 }
 
-export async function handleProxy(
-  req: FastifyRequest,
-  reply: FastifyReply,
-  deps: ProxyDeps,
-): Promise<void> {
+export async function handleProxy(req: FastifyRequest, reply: FastifyReply, deps: ProxyDeps): Promise<void> {
   const token = (req.params as { token?: string }).token;
   if (!token) {
     reply.code(400).send("Missing proxy token");

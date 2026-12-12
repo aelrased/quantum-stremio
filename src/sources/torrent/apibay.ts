@@ -1,12 +1,7 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { looksAdult } from "../../core/title.js";
 import type { Source, SourceContext } from "../types.js";
-import {
-  isAdultCategory,
-  isVideoCategory,
-  makeTorrentCandidate,
-  searchPhrase,
-} from "./common.js";
+import { isAdultCategory, isVideoCategory, makeTorrentCandidate, searchPhrase } from "./common.js";
 
 interface ApibayRow {
   id?: string;

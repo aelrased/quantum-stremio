@@ -38,7 +38,12 @@ export function parseSearchResults(html: string): ThreadHit[] {
     /<a[^>]+href="((?:https?:\/\/forums\.socialmediagirls\.com)?\/threads\/[^"?#]+)"[^>]*>([\s\S]{1,200}?)<\/a>/gi,
   )) {
     const url = absolute(match[1] ?? "");
-    const title = decodeHtmlEntities((match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    const title = decodeHtmlEntities(
+      (match[2] ?? "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
     if (!url || !title || title.length < 3 || seen.has(url)) continue;
     seen.add(url);
     hits.push({ title, url });

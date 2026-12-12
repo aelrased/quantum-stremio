@@ -4,12 +4,7 @@ import { decodeHtmlEntities, truncate } from "../../core/util.js";
 import { extractHosterLinks, hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
 import { DEFAULT_DORKS, resolveDorkProvider, runDork } from "./discovery.js";
-import {
-  presetFeeds,
-  presetPages,
-  smgFeedSources,
-  type IndexPreset,
-} from "./presets.js";
+import { presetFeeds, presetPages, smgFeedSources, type IndexPreset } from "./presets.js";
 import {
   fileIndexFilename,
   isIndexableFileUrl,
@@ -128,15 +123,15 @@ function threadLinks(html: string, pageUrl: string, limit: number): string[] {
 }
 
 function cleanAnchorText(value: string): string {
-  return decodeHtmlEntities(value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+  return decodeHtmlEntities(
+    value
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
 }
 
-function entryFromLink(
-  url: string,
-  title: string,
-  source: string,
-  addedAt: number,
-): FileIndexEntry | undefined {
+function entryFromLink(url: string, title: string, source: string, addedAt: number): FileIndexEntry | undefined {
   const normalized = normalizeFileUrl(url);
   if (!normalized) return undefined;
   const hoster = hosterIdForUrl(normalized);
@@ -189,11 +184,7 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
   return out;
 }
 
-async function crawlFeed(
-  feed: RssFeedConfig,
-  ctx: IndexContext,
-  now: number,
-): Promise<FileIndexEntry[]> {
+async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): Promise<FileIndexEntry[]> {
   const response = await ctx.http.text(feed.url, {
     timeoutMs: 15_000,
     retries: 1,
@@ -261,9 +252,7 @@ async function crawlPage(
   budget: CrawlBudget,
 ): Promise<FileIndexEntry[]> {
   const templated = page.url.includes("{page}");
-  const maxPages = templated
-    ? Math.max(1, Math.min(50, page.pages ?? 1))
-    : Math.max(1, Math.min(20, page.pages ?? 5));
+  const maxPages = templated ? Math.max(1, Math.min(50, page.pages ?? 1)) : Math.max(1, Math.min(20, page.pages ?? 5));
   const entries: FileIndexEntry[] = [];
   const visited = new Set<string>();
   let url: string | undefined = templated ? page.url.replace(/\{page\}/g, "1") : page.url;
@@ -335,11 +324,7 @@ export async function refreshFileIndex(
   let scanned = 0;
 
   const presets = opts.presets ?? [];
-  const feeds = uniqueFeeds([
-    ...(config.files?.feeds ?? []),
-    ...presetFeeds(presets),
-    ...smgFeedSources(config),
-  ]);
+  const feeds = uniqueFeeds([...(config.files?.feeds ?? []), ...presetFeeds(presets), ...smgFeedSources(config)]);
   const pages = [...(config.files?.index?.pages ?? []), ...presetPages(presets)];
   const configuredBudget = Math.round(Number(process.env.FILE_INDEX_THREAD_BUDGET ?? ""));
   const threadBudget =

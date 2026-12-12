@@ -160,12 +160,7 @@ async function searchBrave(query: string, ctx: DorkContext, limit: number): Prom
     .map((url) => ({ url }));
 }
 
-export async function runDork(
-  query: string,
-  provider: DorkProvider,
-  ctx: DorkContext,
-  limit = 10,
-): Promise<DorkHit[]> {
+export async function runDork(query: string, provider: DorkProvider, ctx: DorkContext, limit = 10): Promise<DorkHit[]> {
   const max = Math.max(1, Math.min(50, limit));
   if (provider === "google") return searchGoogle(query, ctx, max);
   if (provider === "searx") return searchSearx(query, ctx, max);

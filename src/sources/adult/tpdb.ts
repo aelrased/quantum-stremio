@@ -2,7 +2,7 @@ import { createCache, cacheKey } from "../../core/cache.js";
 import { parseReleaseName, looksAdult } from "../../core/title.js";
 import type { Logger } from "../../core/types.js";
 import { packId, unpackId } from "../../core/tokens.js";
-import type { AdultProvider, AdultScene, } from "../types.js";
+import type { AdultProvider, AdultScene } from "../types.js";
 
 const API = "https://api.theporndb.net";
 const TPDB_TTL = 10 * 60_000;
@@ -86,9 +86,7 @@ function mapScene(item: TpdbScene, kind: TpdbKind): AdultScene {
     item.background?.full,
   );
   const background = firstUrl(item.background?.full, item.background?.large, poster);
-  const performers = (item.performers ?? [])
-    .map((p) => p.name)
-    .filter((name): name is string => Boolean(name));
+  const performers = (item.performers ?? []).map((p) => p.name).filter((name): name is string => Boolean(name));
   const tags = (item.tags ?? []).map((t) => t.name).filter((name): name is string => Boolean(name));
   return {
     provider: "tpdb",
@@ -239,9 +237,13 @@ export function packWebScene(scene: AdultScene): string {
   })}`;
 }
 
-export function unpackWebScene(id: string): { url: string; title: string; poster?: string; duration?: number; extractor?: string } | undefined {
+export function unpackWebScene(
+  id: string,
+): { url: string; title: string; poster?: string; duration?: number; extractor?: string } | undefined {
   if (!id.startsWith("quantum:w:")) return undefined;
-  const payload = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string }>(id.slice("quantum:w:".length));
+  const payload = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string }>(
+    id.slice("quantum:w:".length),
+  );
   if (!payload?.u || !payload.t) return undefined;
   return {
     url: payload.u,

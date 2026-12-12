@@ -41,12 +41,7 @@ export function sceneToMeta(scene: AdultScene): AddonMeta {
   };
 }
 
-async function adultMetadata(
-  config: Config,
-  query: string,
-  deps: CatalogDeps,
-  limit: number,
-): Promise<AdultScene[]> {
+async function adultMetadata(config: Config, query: string, deps: CatalogDeps, limit: number): Promise<AdultScene[]> {
   const providers = metadataProviders(config);
   if (!providers.length) return [];
   const ctx = {
@@ -83,12 +78,7 @@ function candidateToMeta(candidate: Candidate): AddonMeta {
   };
 }
 
-async function archiveMetas(
-  config: Config,
-  search: string,
-  deps: CatalogDeps,
-  limit: number,
-): Promise<AddonMeta[]> {
+async function archiveMetas(config: Config, search: string, deps: CatalogDeps, limit: number): Promise<AddonMeta[]> {
   if (!search) return [];
   const ctx: SourceContext = {
     config,
@@ -177,9 +167,7 @@ async function handleCatalogInner(
     const metas: AddonMeta[] = [];
     const seen = new Set<string>();
 
-    const scenes = query
-      ? await adultMetadata(config, query, deps, 25)
-      : await adultRecent(config, genre, deps, 25);
+    const scenes = query ? await adultMetadata(config, query, deps, 25) : await adultRecent(config, genre, deps, 25);
     for (const scene of scenes) {
       if (seen.has(scene.id)) continue;
       seen.add(scene.id);
@@ -192,13 +180,17 @@ async function handleCatalogInner(
         const web = buildAdultProviders(config).find((provider) => provider.id === "web");
         if (web) {
           try {
-            const scenes = await web.search(query, {
-              config,
-              http: deps.http,
-              logger: deps.logger,
-              baseUrl: deps.baseUrl,
-              ...(deps.signal ? { signal: deps.signal } : {}),
-            }, 12);
+            const scenes = await web.search(
+              query,
+              {
+                config,
+                http: deps.http,
+                logger: deps.logger,
+                baseUrl: deps.baseUrl,
+                ...(deps.signal ? { signal: deps.signal } : {}),
+              },
+              12,
+            );
             for (const scene of scenes) {
               if (seen.has(scene.id)) continue;
               seen.add(scene.id);
@@ -210,9 +202,7 @@ async function handleCatalogInner(
           }
         }
       }
-      const torrentQuery =
-        query ||
-        (genre && genre !== "Trending" ? genre : "xxx");
+      const torrentQuery = query || (genre && genre !== "Trending" ? genre : "xxx");
       try {
         const candidates = await runSearch(
           config,

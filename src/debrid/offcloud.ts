@@ -2,7 +2,7 @@ import { createCache, cacheKey } from "../core/cache.js";
 import { pace } from "../core/pacer.js";
 import { basename, extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedResult, ResolvedLink, SearchQuery } from "../core/types.js";
-import type { DebridContext, DebridProvider, } from "./types.js";
+import type { DebridContext, DebridProvider } from "./types.js";
 
 const BASE = "https://offcloud.com/api";
 
@@ -130,7 +130,8 @@ function filesFromExplore(data: unknown): OcFile[] {
           const rec = entry as Record<string, unknown>;
           const url = typeof rec.url === "string" ? rec.url : undefined;
           const name = typeof rec.name === "string" ? rec.name : url ? basename(url.split("?")[0] ?? url) : undefined;
-          if (url) return { url, ...(name ? { name } : {}), ...(typeof rec.size === "number" ? { size: rec.size } : {}) };
+          if (url)
+            return { url, ...(name ? { name } : {}), ...(typeof rec.size === "number" ? { size: rec.size } : {}) };
         }
         return undefined;
       })
@@ -251,7 +252,9 @@ export const offcloudProvider: DebridProvider = {
         for (const hash of batch) {
           const entry = (data as Record<string, unknown>)[hash];
           const cached =
-            typeof entry === "boolean" ? entry : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+            typeof entry === "boolean"
+              ? entry
+              : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
           out.set(hash, { cached });
         }
       }
@@ -312,8 +315,8 @@ export const offcloudProvider: DebridProvider = {
     if (!url) throw new Error("Offcloud returned no usable file URL");
     const resolved: ResolvedLink = {
       url,
-      ...(picked?.file.name ?? files[0]?.name ? { filename: picked?.file.name ?? files[0]?.name } : {}),
-      ...(picked?.file.size ?? files[0]?.size ? { size: picked?.file.size ?? files[0]?.size } : {}),
+      ...((picked?.file.name ?? files[0]?.name) ? { filename: picked?.file.name ?? files[0]?.name } : {}),
+      ...((picked?.file.size ?? files[0]?.size) ? { size: picked?.file.size ?? files[0]?.size } : {}),
       provider: "offcloud",
     };
     linkCache.set(cacheId, resolved);

@@ -61,9 +61,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "assets/*.css"
-      ],
+      "includes": ["assets/*.css"],
       "linter": {
         "rules": {
           "style": {

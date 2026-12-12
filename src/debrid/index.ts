@@ -1,12 +1,5 @@
 import { configuredDebrids } from "../core/config.js";
-import type {
-  Candidate,
-  Config,
-  DebridId,
-  Logger,
-  ResolvedLink,
-  SearchQuery,
-} from "../core/types.js";
+import type { Candidate, Config, DebridId, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
 import { uniqueBy } from "../core/util.js";
 import { allDebridProvider, unlockWebLink } from "./alldebrid.js";
 import { debridLinkProvider, addWebLink } from "./debridlink.js";
@@ -110,9 +103,14 @@ export async function resolveWithFallback(
     const key = config.debrid[id];
     if (!provider || !key) continue;
     try {
-      const resolved = await provider.resolve(candidate, query, { ...ctx, key }, {
-        timeoutMs: Math.min(remaining, 65_000),
-      });
+      const resolved = await provider.resolve(
+        candidate,
+        query,
+        { ...ctx, key },
+        {
+          timeoutMs: Math.min(remaining, 65_000),
+        },
+      );
       return resolved;
     } catch (error) {
       lastError = error;

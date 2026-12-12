@@ -226,15 +226,11 @@ export function decodeHtmlEntities(value: string): string {
   return value
     .replace(/&#(\d+);/g, (_match, code: string) => {
       const point = Number(code);
-      return Number.isFinite(point) && point > 0 && point <= 0x10ffff
-        ? String.fromCodePoint(point)
-        : _match;
+      return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : _match;
     })
     .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => {
       const point = Number.parseInt(code, 16);
-      return Number.isFinite(point) && point > 0 && point <= 0x10ffff
-        ? String.fromCodePoint(point)
-        : _match;
+      return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : _match;
     })
     .replace(/&([a-z]+);/gi, (match, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? match);
 }

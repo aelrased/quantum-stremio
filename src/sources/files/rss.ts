@@ -85,7 +85,7 @@ export function parseFeed(xml: string): FeedItem[] {
       ...(link ? { link } : {}),
       ...(description ? { description } : {}),
       ...(enclosureUrl ? { enclosure: enclosureUrl } : {}),
-      ...(firstString(entry.pubDate) ?? firstString(entry.updated)
+      ...((firstString(entry.pubDate) ?? firstString(entry.updated))
         ? { pubDate: firstString(entry.pubDate) ?? firstString(entry.updated) }
         : {}),
       ...(firstString(entry.guid) ? { guid: firstString(entry.guid) } : {}),

@@ -4,7 +4,7 @@ import { createCache, cacheKey } from "../../core/cache.js";
 import { parseReleaseName } from "../../core/title.js";
 import { packId, unpackId } from "../../core/tokens.js";
 import { decodeHtmlEntities } from "../../core/util.js";
-import type { AdultProvider, AdultScene, } from "../types.js";
+import type { AdultProvider, AdultScene } from "../types.js";
 import { adultSites } from "../../core/config.js";
 
 const execFileAsync = promisify(execFile);
@@ -215,7 +215,9 @@ export function createWebAdultProvider(): AdultProvider {
       });
     },
     async find(metaId, _ctx): Promise<AdultScene | undefined> {
-      const decoded = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string }>(metaId.replace(/^quantum:w:/, ""));
+      const decoded = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string }>(
+        metaId.replace(/^quantum:w:/, ""),
+      );
       if (!decoded?.u || !decoded.t) return undefined;
       return {
         provider: "web",
@@ -238,13 +240,7 @@ export function createWebAdultProvider(): AdultProvider {
 export async function resolveWebUrl(pageUrl: string): Promise<{ url: string; hls: boolean }> {
   return resolveCache.getOrSet(cacheKey(["resolve-web", pageUrl]), 20 * 60_000, async () => {
     const stdout = await run(
-      [
-        "--no-playlist",
-        "-g",
-        "-f",
-        "best[protocol^=http][ext=mp4]/best[protocol^=http]/best",
-        pageUrl,
-      ],
+      ["--no-playlist", "-g", "-f", "best[protocol^=http][ext=mp4]/best[protocol^=http]/best", pageUrl],
       35_000,
     );
     const lines = stdout

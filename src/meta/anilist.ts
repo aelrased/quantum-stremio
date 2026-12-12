@@ -102,7 +102,10 @@ function toMeta(media: AniMedia): AddonMeta | undefined {
   const poster = media.coverImage?.extraLarge ?? media.coverImage?.large;
   const description = stripHtml(media.description);
   const year = media.seasonYear ?? media.startDate?.year;
-  const episodes = Math.max(0, Math.min(2000, Math.floor(media.episodes ?? (media.nextAiringEpisode?.episode ?? 0) - 1)));
+  const episodes = Math.max(
+    0,
+    Math.min(2000, Math.floor(media.episodes ?? (media.nextAiringEpisode?.episode ?? 0) - 1)),
+  );
   const studio = media.studios?.nodes?.find((node) => node.name)?.name;
   const trailer =
     media.trailer?.site === "youtube" && media.trailer.id
@@ -184,7 +187,12 @@ export async function searchAnime(
       http,
       {
         query: LIST_QUERY,
-        variables: { page: 1, perPage: Math.min(40, Math.max(5, limit)), search, sort: ["SEARCH_MATCH", "POPULARITY_DESC"] },
+        variables: {
+          page: 1,
+          perPage: Math.min(40, Math.max(5, limit)),
+          search,
+          sort: ["SEARCH_MATCH", "POPULARITY_DESC"],
+        },
       },
       signal,
     );
@@ -192,11 +200,7 @@ export async function searchAnime(
   });
 }
 
-export async function trendingAnime(
-  http: HttpClient,
-  limit = 30,
-  signal?: AbortSignal,
-): Promise<AddonMeta[]> {
+export async function trendingAnime(http: HttpClient, limit = 30, signal?: AbortSignal): Promise<AddonMeta[]> {
   return listCache.getOrSet(cacheKey(["anilist-trending", limit]), TTL, async () => {
     const response = await query(
       http,
@@ -216,11 +220,7 @@ export function currentSeason(date = new Date()): { season: AnimeSeason; year: n
   return { season, year: date.getUTCFullYear() };
 }
 
-export async function seasonAnime(
-  http: HttpClient,
-  limit = 30,
-  signal?: AbortSignal,
-): Promise<AddonMeta[]> {
+export async function seasonAnime(http: HttpClient, limit = 30, signal?: AbortSignal): Promise<AddonMeta[]> {
   const { season, year } = currentSeason();
   return listCache.getOrSet(cacheKey(["anilist-season", season, year, limit]), TTL, async () => {
     const response = await query(
@@ -279,11 +279,7 @@ export async function fetchAnimeMeta(
   signal?: AbortSignal,
 ): Promise<AddonMeta | undefined> {
   return metaCache.getOrSet(cacheKey(["anilist-meta", id]), META_TTL, async () => {
-    const response = await query(
-      http,
-      { query: META_QUERY, variables: { id } },
-      signal,
-    );
+    const response = await query(http, { query: META_QUERY, variables: { id } }, signal);
     return response?.data?.Media ? toMeta(response.data.Media) : undefined;
   });
 }

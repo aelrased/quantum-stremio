@@ -1,6 +1,5 @@
 // Quantum — small progressive enhancements shared by every page. Pages work without it.
 (() => {
-
   let toastTimer;
   function toast(message) {
     let el = document.getElementById("toast");
