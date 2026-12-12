@@ -12,6 +12,7 @@ import {
 } from "./presets.js";
 import {
   fileIndexFilename,
+  isIndexableFileUrl,
   loadFileIndex,
   mergeFileIndex,
   normalizeFileUrl,
@@ -57,7 +58,7 @@ export interface RefreshOptions {
   dorks?: string[];
 }
 
-const MAX_DORK_PAGE_FETCHES = 20;
+const MAX_DORK_PAGE_FETCHES = 40;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -104,7 +105,7 @@ function entryFromLink(
   const normalized = normalizeFileUrl(url);
   if (!normalized) return undefined;
   const hoster = hosterIdForUrl(normalized);
-  if (!hoster) return undefined;
+  if (!hoster || !isIndexableFileUrl(normalized, hoster)) return undefined;
   const cleaned = truncate(cleanAnchorText(title), 300);
   return {
     url: normalized,

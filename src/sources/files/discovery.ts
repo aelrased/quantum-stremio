@@ -1,5 +1,6 @@
 import type { HttpClient } from "../../core/http.js";
 import type { Config, Logger } from "../../core/types.js";
+import { decodeHtmlEntities } from "../../core/util.js";
 import { hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
 
@@ -30,12 +31,12 @@ export interface DorkContext {
 export const DEFAULT_DORKS = [
   "site:filejoker.net 1080p",
   "site:filejoker.net 2160p",
-  "site:filejoker.net 720p",
-  "site:filejoker.net mkv",
-  "site:filejoker.net mp4",
-  "site:filejoker.net x265",
-  "site:filejoker.net HEVC",
-  "site:filejoker.net S01",
+  '"filejoker" 1080p',
+  '"filejoker" 2160p',
+  '"filejoker" 720p',
+  '"filejoker" mkv',
+  '"filejoker exclusive"',
+  '"filejoker.net" 1080p',
 ];
 
 export function resolveDorkProvider(config: Config): DorkProvider {
@@ -91,18 +92,37 @@ async function searchGoogle(query: string, ctx: DorkContext, limit: number): Pro
   return hits;
 }
 
+function searxHit(result: { url?: string; title?: string; content?: string }): DorkHit | undefined {
+  const title = result.title ? decodeHtmlEntities(result.title) : "";
+  const text = `${title} ${result.content ?? ""}`;
+  // Some engines return click-tracking redirects in `url` while the real link
+  // sits in the title (Brave's /go/ links). Prefer a hoster URL from the text.
+  const [hoster] = extractHosterUrls(text);
+  if (hoster) return { url: hoster, ...(title ? { title } : {}) };
+  if (result.url && /^https?:\/\/[^/]+\/.+/i.test(result.url)) {
+    return { url: result.url, ...(title ? { title } : {}) };
+  }
+  return undefined;
+}
+
 async function searchSearx(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
   const base = process.env.SEARX_URL?.replace(/\/+$/, "");
   if (!base) throw new Error("SEARX_URL is required for the searx backend");
   const params = new URLSearchParams({ q: query, format: "json", safesearch: "0" });
-  const data = await ctx.http.json<{ results?: Array<{ url?: string; title?: string }> }>(
-    `${base}/search?${params.toString()}`,
-    { timeoutMs: 20_000, signal: ctx.signal },
-  );
-  return (data.results ?? [])
-    .filter((result): result is { url: string; title?: string } => Boolean(result.url && /^https?:\/\//i.test(result.url)))
-    .slice(0, limit)
-    .map((result) => ({ url: result.url, ...(result.title ? { title: result.title } : {}) }));
+  const engines = process.env.SEARX_ENGINES?.trim();
+  if (engines) params.set("engines", engines);
+  const data = await ctx.http.json<{
+    results?: Array<{ url?: string; title?: string; content?: string }>;
+  }>(`${base}/search?${params.toString()}`, { timeoutMs: 25_000, signal: ctx.signal });
+  const hits: DorkHit[] = [];
+  for (const result of data.results ?? []) {
+    const hit = searxHit(result);
+    if (!hit) continue;
+    if (hits.some((existing) => existing.url === hit.url)) continue;
+    hits.push(hit);
+    if (hits.length >= limit) break;
+  }
+  return hits;
 }
 
 async function searchBrave(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {

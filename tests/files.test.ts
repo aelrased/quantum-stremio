@@ -11,6 +11,7 @@ import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
 import { extractPageEntries } from "../src/sources/files/indexer.js";
 import { DEFAULT_DORKS, extractHosterUrls, runDork } from "../src/sources/files/discovery.js";
 import {
+  isIndexableFileUrl,
   mergeFileIndex,
   normalizeFileUrl,
   parseFileIndex,
@@ -228,6 +229,10 @@ test("file index normalises, merges and searches FileJoker links", () => {
   const a = normalizeFileUrl("https://FileJoker.net/abc1234/Scene.1080p.mp4?utm_source=x#top");
   assert.equal(a, "https://filejoker.net/abc1234/Scene.1080p.mp4");
   assert.equal(normalizeFileUrl("javascript:alert(1)"), undefined);
+  assert.equal(isIndexableFileUrl("https://filejoker.net/pages/jppromo24.html"), false);
+  assert.equal(isIndexableFileUrl("https://filejoker.net/"), false);
+  assert.equal(isIndexableFileUrl("https://filejoker.net/abc1234/Scene.1080p.mp4"), true);
+  assert.equal(isIndexableFileUrl("https://k2s.cc/file/xyz/Other.720p.mkv"), true);
 
   const entries = mergeFileIndex(
     [
@@ -325,11 +330,11 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
     if (url === "https://board.example/page1") {
       return {
         text: `<html><head><link rel="next" href="/page2"></head><body>
-          <a href="https://filejoker.net/x1/One.1080p.mkv">One</a></body></html>`,
+          <a href="https://filejoker.net/aaaaaaaaaaaa/One.1080p.mkv">One</a></body></html>`,
       };
     }
     if (url === "https://board.example/page2") {
-      return { text: `<html><body><a href="https://filejoker.net/x2/Two.1080p.mkv">Two</a></body></html>` };
+      return { text: `<html><body><a href="https://filejoker.net/bbbbbbbbbbbb/Two.1080p.mkv">Two</a></body></html>` };
     }
     if (url === "https://feed.example/rss") {
       return {
@@ -338,7 +343,7 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
       };
     }
     if (url === "https://feed.example/article") {
-      return { text: `<html><body><a href="https://filejoker.net/x3/Three.1080p.mkv">Three</a></body></html>` };
+      return { text: `<html><body><a href="https://filejoker.net/cccccccccccc/Three.1080p.mkv">Three</a></body></html>` };
     }
     return { text: "" };
   });
@@ -357,9 +362,9 @@ test("the indexer follows feed articles and rel=next pagination", async () => {
     assert.deepEqual(
       state.entries.map((entry) => entry.url).sort(),
       [
-        "https://filejoker.net/x1/One.1080p.mkv",
-        "https://filejoker.net/x2/Two.1080p.mkv",
-        "https://filejoker.net/x3/Three.1080p.mkv",
+        "https://filejoker.net/aaaaaaaaaaaa/One.1080p.mkv",
+        "https://filejoker.net/bbbbbbbbbbbb/Two.1080p.mkv",
+        "https://filejoker.net/cccccccccccc/Three.1080p.mkv",
       ],
     );
   } finally {
@@ -398,5 +403,28 @@ test("the google dork backend reads Custom Search results", async () => {
   } finally {
     delete process.env.GOOGLE_CSE_KEY;
     delete process.env.GOOGLE_CSE_CX;
+  }
+});
+
+test("the searx backend recovers direct links from /go/ results", async () => {
+  const http = fakeHttp(() => ({
+    json: {
+      results: [
+        {
+          url: "https://search.qntm.sh/go/v1/token",
+          title: "https://filejoker.net/aaa/One.1080p.mkv",
+          content: "FileJoker",
+        },
+        { url: "https://forum.example/thread", title: "A forum thread" },
+      ],
+    },
+  }));
+  process.env.SEARX_URL = "https://search.qntm.sh";
+  try {
+    const hits = await runDork("site:filejoker.net 1080p", "searx", { http, logger }, 5);
+    assert.equal(hits[0]?.url, "https://filejoker.net/aaa/One.1080p.mkv");
+    assert.equal(hits[1]?.url, "https://forum.example/thread");
+  } finally {
+    delete process.env.SEARX_URL;
   }
 });

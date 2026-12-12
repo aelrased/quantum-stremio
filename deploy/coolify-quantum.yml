@@ -11,6 +11,8 @@ services:
     image: quantum-stremio:latest
     container_name: quantum
     restart: unless-stopped
+    env_file:
+      - /opt/quantum/.env
     security_opt:
       - no-new-privileges:true
     logging:
@@ -28,6 +30,7 @@ services:
       HOST: 0.0.0.0
       PUBLIC_URL: ${PUBLIC_URL:-https://qntm.sh}
       SECRET_FILE: /data/quantum-secret
+      FILE_INDEX_FILE: /data/file-index.json
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
@@ -58,6 +61,63 @@ services:
       traefik.http.middlewares.quantum-secure.headers.referrerPolicy: no-referrer
       traefik.http.middlewares.quantum-compress.compress: "true"
       traefik.http.services.quantum.loadbalancer.server.port: "7010"
+
+  searxng:
+    image: searxng/searxng:2026.11.6-ac11e14c5
+    container_name: qntm-searxng
+    restart: unless-stopped
+    env_file:
+      - /opt/quantum/searxng/env
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - coolify
+    volumes:
+      - /opt/quantum/searxng:/etc/searxng:rw
+      - qntm-searx-cache:/var/cache/searxng
+    environment:
+      SEARXNG_BASE_URL: https://search.qntm.sh/
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.qntm-search.rule: "Host(`search.qntm.sh`)"
+      traefik.http.routers.qntm-search.entrypoints: https
+      traefik.http.routers.qntm-search.tls: "true"
+      traefik.http.routers.qntm-search.tls.certresolver: letsencrypt
+      traefik.http.routers.qntm-search.service: qntm-search
+      traefik.http.routers.qntm-search.middlewares: qntm-search-secure,qntm-search-compress,qntm-search-ratelimit
+      traefik.http.routers.qntm-search-alias.rule: "Host(`search.qntm.okaycha.mp`)"
+      traefik.http.routers.qntm-search-alias.entrypoints: https
+      traefik.http.routers.qntm-search-alias.tls: "true"
+      traefik.http.routers.qntm-search-alias.tls.certresolver: letsencrypt
+      traefik.http.routers.qntm-search-alias.service: qntm-search
+      traefik.http.routers.qntm-search-alias.middlewares: qntm-search-secure,qntm-search-compress,qntm-search-ratelimit
+      traefik.http.routers.qntm-search-http.rule: "Host(`search.qntm.sh`)"
+      traefik.http.routers.qntm-search-http.entrypoints: http
+      traefik.http.routers.qntm-search-http.middlewares: qntm-search-redirect
+      traefik.http.routers.qntm-search-alias-http.rule: "Host(`search.qntm.okaycha.mp`)"
+      traefik.http.routers.qntm-search-alias-http.entrypoints: http
+      traefik.http.routers.qntm-search-alias-http.middlewares: qntm-search-redirect
+      traefik.http.middlewares.qntm-search-redirect.redirectscheme.scheme: https
+      traefik.http.middlewares.qntm-search-redirect.redirectscheme.permanent: "true"
+      traefik.http.middlewares.qntm-search-secure.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.qntm-search-secure.headers.stsIncludeSubdomains: "true"
+      traefik.http.middlewares.qntm-search-secure.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.qntm-search-secure.headers.frameDeny: "true"
+      traefik.http.middlewares.qntm-search-secure.headers.referrerPolicy: no-referrer
+      traefik.http.middlewares.qntm-search-secure.headers.customResponseHeaders.X-Robots-Tag: "noindex, nofollow"
+      traefik.http.middlewares.qntm-search-compress.compress: "true"
+      traefik.http.middlewares.qntm-search-ratelimit.ratelimit.average: "20"
+      traefik.http.middlewares.qntm-search-ratelimit.ratelimit.burst: "40"
+      traefik.http.services.qntm-search.loadbalancer.server.port: "8080"
+
+volumes:
+  qntm-searx-cache:
 
 networks:
   coolify:

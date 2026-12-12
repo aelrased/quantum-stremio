@@ -107,7 +107,7 @@ npm run index:files -- --dorks --presets   # starter dorks + built-in feeds
 Dorks find FileJoker pages through a search engine instead of crawling the host (its `robots.txt` disallows crawling). Backends, in auto order:
 
 - **google** — official Custom Search JSON API (`GOOGLE_CSE_KEY`, `GOOGLE_CSE_CX`).
-- **searx** — any SearxNG instance with JSON output (`SEARX_URL`).
+- **searx** — any SearxNG instance with JSON output (`SEARX_URL`); `SEARX_ENGINES` restricts it to reliable engines such as `searchrockit,luxxle`.
 - **brave** — keyless Brave Search HTML, best-effort and rate-limited.
 
 Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, or `all`. Nothing is enabled by default.
@@ -190,7 +190,8 @@ Mount a volume at `/data` and set `SECRET_FILE=/data/quantum-secret` if you want
 Production runs on `ultra` inside the existing Coolify `coolify` Docker network. `coolify-proxy` (Traefik v3.7) terminates TLS with its `letsencrypt` HTTP-01 resolver; the app publishes **no host port**, so only Traefik can reach it.
 
 - URL: `https://qntm.sh` (primary); `https://qntm.okaycha.mp` stays as an alias. Both hit the same container.
-- DNS: `qntm.sh` is a Cloudflare zone with `A @ → 45.136.213.58`, DNS-only, so Traefik issues a real Let's Encrypt certificate. The `*.okaycha.mp` wildcard already points at the host.
+- Search: `https://search.qntm.sh` runs the SearxNG instance used by the file indexer; `https://search.qntm.okaycha.mp` is the alias while the `qntm.sh` DNS record is being added. The addon talks to it over the internal `coolify` network (`http://qntm-searxng:8080`), so indexing does not depend on public DNS or TLS.
+- DNS: `qntm.sh` is a Cloudflare zone with `A @ → 45.136.213.58`, DNS-only, so Traefik issues a real Let's Encrypt certificate. The `*.okaycha.mp` wildcard already points at the host. `search.qntm.sh` needs `A search → 45.136.213.58` (DNS-only, not proxied).
 - Source: `/opt/quantum`, data: `/opt/quantum/data` (`quantum-secret`, mode `0600`).
 - Container: `quantum`, non-root `node` user, healthcheck, `restart: unless-stopped`.
 
@@ -200,6 +201,28 @@ cd /opt/quantum
 openssl rand -hex 32 > data/quantum-secret && chmod 600 data/quantum-secret
 docker compose -f deploy/coolify-quantum.yml up -d --build
 ```
+
+SearxNG (`search.qntm.sh`) is the second service in that compose file. One-time setup on the host:
+
+```bash
+install -d -m 755 /opt/quantum/searxng
+install -m 644 deploy/searxng/settings.yml /opt/quantum/searxng/settings.yml
+umask 077
+printf 'SEARXNG_SECRET=%s\n' "$(openssl rand -hex 32)" > /opt/quantum/searxng/env
+```
+
+`/opt/quantum/.env` feeds the addon:
+
+```dotenv
+SEARX_URL=http://qntm-searxng:8080      # internal network, no TLS/DNS dependency
+SEARX_ENGINES=searchrockit,luxxle       # engines that actually return dork results
+FILE_INDEX_SEARCH=searx
+FILE_INDEX_DORKS=auto
+FILE_INDEX_PRESETS=all
+FILE_INDEX_TOKEN=...                    # enables POST /api/files/refresh
+```
+
+Add `A search → 45.136.213.58` (DNS-only, not proxied) in Cloudflare so Traefik can issue the certificate. Until then the same instance answers on `https://search.qntm.okaycha.mp`.
 
 Traefik labels in [`deploy/coolify-quantum.yml`](deploy/coolify-quantum.yml) add HTTP→HTTPS redirect, HSTS (one year, subdomains), `nosniff`, `frameDeny`, referrer policy and compression. To move the addon to another subdomain, change the `Host(...)` rules and `PUBLIC_URL`, then `docker compose up -d`.
 

@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { normalizeText, significantTokens } from "../../core/title.js";
 import type { HosterId } from "../hosters/index.js";
+import { hosterIdForUrl } from "../hosters/index.js";
 
 /**
  * A local, persistent index of file-hoster links discovered in the feeds and
@@ -64,6 +65,35 @@ export function normalizeFileUrl(raw: string): string | undefined {
   return url.toString();
 }
 
+const STATIC_HOSTER_PATH =
+  /^\/(?:pages?|login|logout|register|signup|premium|faq|terms|privacy|dmca|contact|about|api|static|assets|css|js|images?|videos?|search)(?:\/|$)/i;
+
+/**
+ * Keep file pages, drop hoster marketing/static pages that dork results often
+ * surface (filejoker.net/pages/..., home pages, login screens).
+ */
+export function isIndexableFileUrl(raw: string, hoster?: HosterId): boolean {
+  const normalized = normalizeFileUrl(raw);
+  if (!normalized) return false;
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return false;
+  }
+  const kind = hoster ?? hosterIdForUrl(normalized);
+  if (!kind) return false;
+  if (STATIC_HOSTER_PATH.test(url.pathname)) return false;
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (!segments.length) return false;
+  if (kind === "filejoker") return /^[a-z0-9]{6,24}$/i.test(segments[0] ?? "");
+  if (kind === "keep2share" || kind === "tezfiles") {
+    return segments[0] === "file" && segments.length >= 2;
+  }
+  if (kind === "gofile") return segments[0] === "d" && segments.length >= 2;
+  return true;
+}
+
 /** The filename part of a hoster URL, used as a fallback title and match text. */
 export function fileIndexFilename(url: string): string {
   try {
@@ -97,11 +127,11 @@ export function mergeFileIndex(
   const byUrl = new Map<string, FileIndexEntry>();
   for (const entry of existing) {
     const url = normalizeFileUrl(entry.url);
-    if (url) byUrl.set(url, { ...entry, url });
+    if (url && isIndexableFileUrl(url, entry.hoster)) byUrl.set(url, { ...entry, url });
   }
   for (const entry of incoming) {
     const url = normalizeFileUrl(entry.url);
-    if (!url) continue;
+    if (!url || !isIndexableFileUrl(url, entry.hoster)) continue;
     const current = byUrl.get(url);
     if (!current) {
       byUrl.set(url, { ...entry, url });

@@ -1,0 +1,24 @@
+use_default_settings: true
+
+general:
+  instance_name: "qntm search"
+  enable_metrics: false
+
+server:
+  base_url: "https://search.qntm.sh/"
+  limiter: false
+  public_instance: false
+  image_proxy: true
+  method: "GET"
+
+search:
+  safe_search: 0
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+ui:
+  default_locale: "en"
+  default_theme: "simple"
+  infinite_scroll: false
