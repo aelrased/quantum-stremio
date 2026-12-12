@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format is based on
 - Languages: release names are scanned for language tags (FRENCH, GERMAN, iTA, NORDiC, MULTi…) and
   streams show flags. Pick a preferred and a second language in Configure to rank those releases
   first, and optionally hide other languages (`filters.languages`, `filters.languagesOnly`).
+- Premiumize as a debrid provider (`debrid.premiumize`, `PM_KEY`): cache checks, cached and
+  uncached torrents, and file-host links such as Rapidgator or 1fichier.
 
 ## [1.3.0] - 2026-12-12
 

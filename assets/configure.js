@@ -63,7 +63,7 @@
   };
   const toast = (msg) => window.Quantum?.toast(msg);
 
-  const PROVIDER_IDS = ["realdebrid", "torbox", "alldebrid", "debridlink", "offcloud"];
+  const PROVIDER_IDS = ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"];
   const SOURCES = {
     apibay: "srcApibay",
     knaben: "srcKnaben",
@@ -597,6 +597,7 @@
     torbox: "TorBox",
     alldebrid: "AllDebrid",
     debridlink: "Debrid-Link",
+    premiumize: "Premiumize",
     offcloud: "Offcloud",
   };
 

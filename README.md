@@ -40,7 +40,7 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 
 - **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV, Nyaa.
 - **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …), generic Torznab (Jackett) and Prowlarr.
-- **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud — cached results first, on-demand
+- **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize, Offcloud — cached results first, on-demand
   resolution for the rest, automatic fallback between providers.
 - **Anime:** AniList metadata, episode lists, trending/season/film catalogs; Nyaa torrents.
 - **Public domain:** Internet Archive feature films, streamed directly.
@@ -111,7 +111,7 @@ from environment variables are never lent to users unless the operator sets
 
 - Cache checks are batched at stream-listing time; the play endpoint materialises an uncached
   torrent only when you press play.
-- Provider order is cached-first, then `realdebrid → torbox → alldebrid → debridlink → offcloud` by
+- Provider order is cached-first, then `realdebrid → torbox → alldebrid → debridlink → premiumize → offcloud` by
   default. The first provider that succeeds wins; failures fall through.
 - Real-Debrid retired its instant-availability endpoint in late 2024, so RD links are resolved on
   demand.

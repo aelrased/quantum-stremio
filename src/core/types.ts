@@ -1,4 +1,4 @@
-export const DEBRID_IDS = ["realdebrid", "torbox", "alldebrid", "offcloud", "debridlink"] as const;
+export const DEBRID_IDS = ["realdebrid", "torbox", "alldebrid", "offcloud", "debridlink", "premiumize"] as const;
 
 export type DebridId = (typeof DEBRID_IDS)[number];
 
@@ -13,6 +13,7 @@ export interface DebridKeys {
   alldebrid?: string;
   offcloud?: string;
   debridlink?: string;
+  premiumize?: string;
 }
 
 export interface NewznabIndexerConfig {

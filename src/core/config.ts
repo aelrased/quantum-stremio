@@ -28,7 +28,14 @@ export class ConfigError extends Error {
   }
 }
 
-export const DEFAULT_DEBRID_ORDER: DebridId[] = ["realdebrid", "torbox", "alldebrid", "debridlink", "offcloud"];
+export const DEFAULT_DEBRID_ORDER: DebridId[] = [
+  "realdebrid",
+  "torbox",
+  "alldebrid",
+  "debridlink",
+  "premiumize",
+  "offcloud",
+];
 
 export const DEFAULT_TORRENT_SOURCES: Required<TorrentSourcesConfig> = {
   apibay: true,
@@ -584,6 +591,7 @@ export interface ServerEnv {
   TB_KEY?: string;
   AD_KEY?: string;
   OC_KEY?: string;
+  PM_KEY?: string;
   DL_KEY?: string;
   TPDB_KEY?: string;
   STASHDB_KEY?: string;
@@ -630,6 +638,7 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   if (cleanKey(env.AD_KEY)) debrid.alldebrid = cleanKey(env.AD_KEY);
   if (cleanKey(env.OC_KEY)) debrid.offcloud = cleanKey(env.OC_KEY);
   if (cleanKey(env.DL_KEY)) debrid.debridlink = cleanKey(env.DL_KEY);
+  if (cleanKey(env.PM_KEY)) debrid.premiumize = cleanKey(env.PM_KEY);
 
   const raw: Record<string, unknown> = {
     useServerKeys: true,

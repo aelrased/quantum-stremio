@@ -92,7 +92,7 @@ environment can still be used as a fallback by the adult providers.)
 ## Debrid
 
 ```json
-{ "debrid": { "realdebrid": "…", "torbox": "…", "alldebrid": "…", "debridlink": "…", "offcloud": "…" } }
+{ "debrid": { "realdebrid": "…", "torbox": "…", "alldebrid": "…", "debridlink": "…", "premiumize": "…", "offcloud": "…" } }
 ```
 
 | Field | Type | Notes |
@@ -102,7 +102,8 @@ environment can still be used as a fallback by the adult providers.)
 | `debrid.alldebrid` | string (≤ 512) | AllDebrid API key. |
 | `debrid.debridlink` | string (≤ 512) | Debrid-Link API key. |
 | `debrid.offcloud` | string (≤ 512) | Offcloud API key. Supports Usenet. |
-| `debridOrder` | array of the ids above | Unknown ids are dropped. Missing providers are appended in the default order `realdebrid, torbox, alldebrid, debridlink, offcloud`. Only providers with a key are kept. |
+| `debrid.premiumize` | string (≤ 512) | Premiumize API key. Torrents and file-host links. |
+| `debridOrder` | array of the ids above | Unknown ids are dropped. Missing providers are appended in the default order `realdebrid, torbox, alldebrid, debridlink, premiumize, offcloud`. Only providers with a key are kept. |
 
 Whitespace inside keys is removed. With no debrid key at all, torrent results are returned as P2P
 streams for Stremio's built-in torrent engine.

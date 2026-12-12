@@ -14,6 +14,7 @@ const PROVIDERS: Array<{ id: DebridId; label: string; keyUrl: string; usenet: bo
   { id: "torbox", label: "TorBox", keyUrl: "https://torbox.app/settings", usenet: true },
   { id: "alldebrid", label: "AllDebrid", keyUrl: "https://alldebrid.com/apikeys/", usenet: false },
   { id: "debridlink", label: "Debrid-Link", keyUrl: "https://debrid-link.com/webapp/apikey", usenet: false },
+  { id: "premiumize", label: "Premiumize", keyUrl: "https://www.premiumize.me/account", usenet: false },
   { id: "offcloud", label: "Offcloud", keyUrl: "https://offcloud.com/#/account", usenet: true },
 ];
 
@@ -200,7 +201,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     ${feature("layers", "Every indexer at once", "The Pirate Bay, Knaben, YTS, EZTV, Torrents-CSV, Nyaa and the Internet Archive, plus any Newznab, Torznab or Prowlarr indexer — queried in parallel and ranked together.")}
     ${feature("server", "Torrents and Usenet", "NZBs resolve through TorBox or Offcloud, so Usenet releases sit next to torrents in the same stream list.")}
     ${feature("sparkles", "Anime, properly", "AniList metadata, episode lists and seasonal catalogs, paired with Nyaa releases as new episodes air.")}
-    ${feature("zap", "Cached first", "Cache checks are batched across Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud. Uncached releases only start when you press play.")}
+    ${feature("zap", "Cached first", "Cache checks are batched across Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize and Offcloud. Uncached releases only start when you press play.")}
     ${feature("folder", "File hosts, opt-in", "Rapidgator, Nitroflare, FileJoker, K2S, DDownload, 1fichier, GoFile and more, from a public, searchable index. Premium hosts open through your own debrid account.")}
     ${feature("lock", "Private by design", "No accounts. Your configuration lives in your addon link, play tokens are AES-256-GCM sealed, and the server keeps no watch history.")}
   </div>
@@ -228,7 +229,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
 <section class="section faq" aria-labelledby="faq-h">
   <div class="section-head"><div><span class="eyebrow">Questions</span><h2 id="faq-h">FAQ</h2></div></div>
   <div class="glass panel">
-    <details><summary>Do I need a debrid account?</summary><p>No. Without one, torrents play peer-to-peer inside Stremio. A debrid account (Real-Debrid, TorBox, AllDebrid, Debrid-Link or Offcloud) gives instant cached playback and enables Usenet and file hosts.</p></details>
+    <details><summary>Do I need a debrid account?</summary><p>No. Without one, torrents play peer-to-peer inside Stremio. A debrid account (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize or Offcloud) gives instant cached playback and enables Usenet and file hosts.</p></details>
     <details><summary>Where are my keys stored?</summary><p>In your personal addon link, and — only if you tick "Remember my settings on this device" — in your browser's local storage. The server decodes the link per request and stores nothing. Every user brings their own debrid account; this instance never lends its keys. Treat your link like a password.</p></details>
     <details><summary>How do I change my settings later?</summary><p>In Stremio, open the addon and press <strong>Configure</strong>, or paste your link into the importer on the Configure page. Your current settings load pre-filled; reinstall the new link afterwards.</p></details>
     <details><summary>Is file search family-friendly?</summary><p>By default, yes: file search runs in safe mode, which skips adult sources and hides anything that is not clearly a mainstream release. Adults can switch on 18+ mode from the search page; it is stored only in that browser.</p></details>

@@ -45,6 +45,8 @@ export function providerBadge(id: DebridId): string {
       return "OC";
     case "debridlink":
       return "DL";
+    case "premiumize":
+      return "PM";
   }
 }
 
@@ -60,6 +62,8 @@ export function providerLabel(id: DebridId): string {
       return "Offcloud";
     case "debridlink":
       return "Debrid-Link";
+    case "premiumize":
+      return "Premiumize";
   }
 }
 

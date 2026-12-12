@@ -8,6 +8,7 @@
     torbox: "TorBox",
     alldebrid: "AllDebrid",
     debridlink: "Debrid-Link",
+    premiumize: "Premiumize",
     offcloud: "Offcloud",
   };
 

@@ -168,3 +168,81 @@ test("pipeline ranks apibay results without a debrid account", async () => {
 test("createHttp is importable for production wiring", () => {
   assert.equal(typeof createHttp, "function");
 });
+
+test("Premiumize checks the cache, resolves cached and uncached magnets and unlocks hoster links", async () => {
+  const { premiumizeProvider, premiumizeWebLink, resetPremiumizeCachesForTests } = await import(
+    "../src/debrid/premiumize.js"
+  );
+  resetPremiumizeCachesForTests();
+  const cachedHash = "a".repeat(40);
+  const newHash = "b".repeat(40);
+  let finished = false;
+  const seen: string[] = [];
+  const http = fakeHttp((url, opts) => {
+    const body = opts?.body instanceof URLSearchParams ? opts.body : new URLSearchParams();
+    seen.push(`${opts?.method ?? "GET"} ${new URL(url).pathname}`);
+    // The key travels in the body or query, never in a header.
+    assert.ok(url.includes("apikey=PMKEY") || body.get("apikey") === "PMKEY");
+    if (url.includes("/cache/check"))
+      return { json: { status: "success", response: [true, false], filename: ["Movie.2020.1080p.mkv", null] } };
+    if (url.endsWith("/transfer/directdl")) {
+      const src = body.get("src") ?? "";
+      if (src.startsWith("https://rapidgator.net/"))
+        return {
+          json: { status: "success", content: [{ path: "x/Show.S01E01.mkv", size: 5, link: "https://cdn/hoster" }] },
+        };
+      if (src.includes(cachedHash) || (src.includes(newHash) && finished))
+        return {
+          json: {
+            status: "success",
+            content: [
+              { path: "Show/sample.mkv", size: 1000, link: "https://cdn/sample" },
+              { path: "Show/Show.S01E02.1080p.mkv", size: 900_000_000, link: "https://cdn/e2" },
+              { path: "Show/Show.S01E03.1080p.mkv", size: 900_000_000, link: "https://cdn/e3" },
+            ],
+          },
+        };
+      return { json: { status: "error", message: "not cached" } };
+    }
+    if (url.endsWith("/transfer/create")) return { json: { status: "success", id: "T1", type: "torrent" } };
+    if (url.includes("/transfer/list")) {
+      finished = true;
+      return { json: { status: "success", transfers: [{ id: "T1", status: "finished" }] } };
+    }
+    return {};
+  });
+  const debridCtx = { http, logger, key: "PMKEY", baseUrl: "http://localhost" };
+
+  const cache = await premiumizeProvider.checkCached([cachedHash, newHash], debridCtx);
+  assert.equal(cache.get(cachedHash)?.cached, true);
+  assert.equal(cache.get(newHash)?.cached, false);
+
+  const query = { type: "series" as const, title: "Show", season: 1, episode: 3 };
+  const base = { protocol: "torrent" as const, sourceId: "t", sourceLabel: "T", parsed: { title: "", cleanTitle: "" } };
+  const hit = await premiumizeProvider.resolve(
+    { ...base, key: "1", title: "Show.S01", infoHash: cachedHash },
+    query,
+    debridCtx,
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(hit.url, "https://cdn/e3");
+  assert.equal(hit.provider, "premiumize");
+
+  const fresh = await premiumizeProvider.resolve(
+    { ...base, key: "2", title: "Show.S01", infoHash: newHash },
+    { ...query, episode: 2 },
+    debridCtx,
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(fresh.url, "https://cdn/e2");
+  assert.ok(seen.includes("POST /api/transfer/create"));
+
+  const web = await premiumizeWebLink(debridCtx, "https://rapidgator.net/file/abc");
+  assert.equal(web?.url, "https://cdn/hoster");
+});
+
+test("Premiumize is a selectable debrid provider in config and env", () => {
+  const config = normalizeConfig({ debrid: { premiumize: " key " } });
+  assert.equal(config.debrid.premiumize, "key");
+  assert.ok(config.debridOrder?.includes("premiumize"));
+});

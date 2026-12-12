@@ -6,6 +6,7 @@ import { debridLinkProvider, addWebLink } from "./debridlink.js";
 import { offcloudProvider, extractWebLink } from "./offcloud.js";
 import { realDebridProvider, unrestrictWebLink } from "./realdebrid.js";
 import { torboxProvider, webDownloadLink } from "./torbox.js";
+import { premiumizeProvider, premiumizeWebLink } from "./premiumize.js";
 import { supportsCandidate, type DebridContext, type DebridProvider } from "./types.js";
 import type { HttpClient } from "../core/http.js";
 
@@ -15,6 +16,7 @@ const PROVIDERS: Record<DebridId, DebridProvider> = {
   alldebrid: allDebridProvider,
   debridlink: debridLinkProvider,
   offcloud: offcloudProvider,
+  premiumize: premiumizeProvider,
 };
 
 export function createDebridProviders(config: Config): DebridProvider[] {
@@ -159,7 +161,9 @@ export async function unrestrictWithDebrid(
               ? await addWebLink(debridCtx, link)
               : id === "offcloud"
                 ? await extractWebLink(debridCtx, link)
-                : await webDownloadLink(debridCtx, link);
+                : id === "premiumize"
+                  ? await premiumizeWebLink(debridCtx, link)
+                  : await webDownloadLink(debridCtx, link);
       if (resolved?.url) return resolved;
     } catch (error) {
       ctx.logger.debug(

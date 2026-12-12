@@ -72,7 +72,7 @@ router (Traefik ≥ 3.1). Quantum itself logs errors by route pattern only.
 ## Environment variables
 
 Every variable is optional. Credential variables (`RD_KEY`, `TB_KEY`, `AD_KEY`, `DL_KEY`,
-`OC_KEY`, `NZB_INDEXERS`, `TORZNAB_INDEXERS`, `PROWLARR_*`, `TPDB_KEY`, `STASHDB_KEY`,
+`OC_KEY`, `PM_KEY`, `NZB_INDEXERS`, `TORZNAB_INDEXERS`, `PROWLARR_*`, `TPDB_KEY`, `STASHDB_KEY`,
 `FILEJOKER_API_KEY`, `K2S_*`, `TEZFILES_*`, `GOFILE_TOKEN`, `SMG_COOKIE`) are used only by the
 server's own background jobs (the file indexer). They are **not** lent to users unless you set:
 
@@ -106,6 +106,7 @@ A copy with comments lives in [`.env.example`](../.env.example).
 | `AD_KEY` | AllDebrid API key |
 | `DL_KEY` | Debrid-Link API key |
 | `OC_KEY` | Offcloud API key |
+| `PM_KEY` | Premiumize API key |
 
 Unconfigured providers are skipped. With no debrid key, torrent results fall back to P2P.
 
