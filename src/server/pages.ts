@@ -103,6 +103,39 @@ function feature(iconName: IconName, title: string, text: string): string {
 // Landing
 // ---------------------------------------------------------------------------
 
+/**
+ * Hero mockup: a Stremio-style detail view with Quantum's stream list for a fictional film,
+ * drawn in HTML/CSS (no external artwork, CSP-safe). Decorative but described for screen readers.
+ */
+function heroMockup(baseUrl: string): string {
+  const stream = (quality: string, lines: string[], badges: string[], primary = false) =>
+    `<li class="mock-stream${primary ? " primary" : ""}">
+      <span class="mock-q"><img src="${esc(assetUrl(baseUrl, "icon.webp"))}" alt="" width="18" height="18"/>Quantum<b>${esc(quality)}</b></span>
+      <span class="mock-lines">${lines.map((l) => `<span>${esc(l)}</span>`).join("")}</span>
+      <span class="mock-badges">${badges.map((b) => `<i>${esc(b)}</i>`).join("")}</span>
+    </li>`;
+  return `<div class="mockup" role="img" aria-label="Example: Quantum's stream list in Stremio, with a cached 4K stream first, a file-host release unlocked through the user's debrid account, a Usenet stream and merged duplicates.">
+  <div class="mock-window">
+    <div class="mock-bar"><span></span><span></span><span></span><em>Stremio</em></div>
+    <div class="mock-body">
+      <div class="mock-poster" aria-hidden="true"><div class="mock-sun"></div><div class="mock-ridge"></div><b>NORTHERN<br/>LIGHTS</b></div>
+      <div class="mock-detail">
+        <div class="mock-title">Northern Lights</div>
+        <div class="mock-meta"><span>2025</span><span>2h 14m</span><span>★ 7.9</span></div>
+        <ul class="mock-streams">
+          ${stream("4K", ["Northern.Lights.2025.2160p.WEB-DL.DV.HDR", "24.1 GB · Knaben, TPB · 1,204 seeders"], ["💾 RD", "HDR"], true)}
+          ${stream("1080p", ["Northern.Lights.2025.1080p.WEB.h264", "6.2 GB · Index · Rapidgator"], ["⇄ RD"])}
+          ${stream("1080p", ["Northern.Lights.2025.1080p.BluRay.x265", "4.8 GB · Usenet · nzb.life"], ["TorBox"])}
+          ${stream("720p", ["Northern.Lights.2025.720p.WEB", "2.1 GB · 3 sources merged"], ["💾 AD"])}
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="mock-float mock-float-a">${icon("zap")}<div><strong>12 sources</strong><span>searched in parallel</span></div></div>
+  <div class="mock-float mock-float-b">${icon("lock")}<div><strong>Nothing stored</strong><span>your keys stay in your link</span></div></div>
+</div>`;
+}
+
 export function landingPage(config: Config, baseUrl: string, opts: { indexed?: number } = {}): string {
   const manifest = `${baseUrl}/manifest.json`;
   const providers = serverCapabilities(config).debrid;
@@ -130,7 +163,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     </div>
     <div class="pills">${status}</div>
   </div>
-  <div class="hero-art"><img src="${esc(assetUrl(baseUrl, "icon.webp"))}" alt="" width="320" height="320" fetchpriority="high"/></div>
+  <div class="hero-art">${heroMockup(baseUrl)}</div>
 </section>
 
 <section class="section" aria-labelledby="install-h">

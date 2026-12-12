@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Landing hero: an HTML/CSS product mockup of Quantum's stream list in Stremio (cached 4K first,
+  an index release unlocked by debrid, Usenet, merged duplicates) instead of a large logo.
+
 - Mainstream index releases as Stremio streams: with a debrid key, Rapidgator/Nitroflare/DDownload/
   FileJoker/K2S releases from the index appear next to torrents for the matching film or episode
   (`files.streams`, default on, toggle in Configure). Archives and adult entries are never offered.
