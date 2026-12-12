@@ -38,7 +38,8 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - Listing pages that label links with the host name ("RAPiDGATOR") produced that name as the title;
-  the release filename is used instead, and links titled only by a file id are skipped.
+  titles now come from the release filename, expanded from the post heading when a blog abbreviates
+  it to initials, and links titled only by a file id are skipped.
 
 - The hoster-resolution cache was keyed by provider name, so one user's unlocked link could be
   served to another user of the same provider for 20 minutes. It is now keyed per account.

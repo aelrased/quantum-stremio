@@ -817,3 +817,30 @@ test("debrid-supported premium hosts from release blogs are recognised and index
     "host-name anchors use the filename; id-only links are skipped",
   );
 });
+
+test("abbreviated filenames are expanded from the post title, keeping each version distinct", async () => {
+  const { expandInitials, titleForLink } = await import("../src/sources/files/indexer.js");
+  assert.equal(
+    expandInitials("T.E.S.T.2026.720p.WEB.H264-JFF.mkv", "The Eternal Sunshine Tour 2026 1080p WEB H264-GRACE"),
+    "The.Eternal.Sunshine.Tour.2026.720p.WEB.H264-JFF.mkv",
+  );
+  assert.equal(expandInitials("T.E.S.T.2026.720p.mkv", "Something Else 2026 1080p"), "", "initials must match");
+  assert.equal(expandInitials("Full.Name.2026.1080p.mkv", "Full Name 2026"), "", "only abbreviated names");
+  assert.equal(
+    titleForLink("https://nitroflare.com/view/ABC/Show.S01E02.1080p.WEB.mkv", "Show S01 Pack"),
+    "Show.S01E02.1080p.WEB.mkv",
+    "a full release filename is more precise than the post title",
+  );
+  assert.equal(titleForLink("https://rapidgator.net/file/abc", "Post Title 2024 1080p"), "Post Title 2024 1080p");
+
+  const html = `<h1 class="page-title">Category: Movies</h1>
+    <h1 class="entry-title"><a rel="bookmark" href="/p/1/">The Eternal Sunshine Tour 2026 1080p WEB H264-GRACE</a></h1>
+    <a href="https://nitroflare.com/view/AAA111/T.E.S.T.2026.720p.WEB.H264-JFF.mkv">NiTROFLARE</a>
+    <h1 class="entry-title"><a rel="bookmark" href="/p/2/">Bot Love 2026 1080p WEBRip x264-CBFM</a></h1>
+    <a href="https://rapidgator.net/file/0123456789abcdef/B.L.2026.1080p.WEBRip.x264-CBFM.mkv.html">RAPiDGATOR</a>`;
+  const titles = extractPageEntries(html, "https://blog.example/category/movies/page/2/", "Blog").map((e) => e.title);
+  assert.deepEqual(titles, [
+    "The.Eternal.Sunshine.Tour.2026.720p.WEB.H264-JFF.mkv",
+    "Bot.Love.2026.1080p.WEBRip.x264-CBFM.mkv",
+  ]);
+});

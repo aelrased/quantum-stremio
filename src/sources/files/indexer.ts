@@ -185,6 +185,42 @@ function isHosterAnchor(anchor: string): boolean {
   return Boolean(word) && HOSTER_WORDS.has(word);
 }
 
+/**
+ * Some blogs shorten filenames to initials ("T.E.S.T.2026.720p.WEB.H264-JFF.mkv"). When the post
+ * heading names the release ("The Eternal Sunshine Tour 2026 …"), put the full name back while
+ * keeping the file's own quality and group: "The.Eternal.Sunshine.Tour.2026.720p.WEB.H264-JFF.mkv".
+ * Returns "" when the filename is not abbreviated or the heading does not match its initials.
+ */
+export function expandInitials(filename: string, heading: string): string {
+  const abbreviated = filename.match(/^((?:[A-Za-z0-9]\.){2,})((?:19|20)\d\d\b|S\d{2}(?:E\d{2})?\b)/i);
+  if (!abbreviated || !heading) return "";
+  const initials = (abbreviated[1] ?? "").replace(/\./g, "").toLowerCase();
+  const marker = abbreviated[2] ?? "";
+  const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = heading.match(new RegExp(`^(.*?)[\\s.]+${escaped}\\b`, "i"));
+  const words = (named?.[1] ?? "").split(/[\s.]+/).filter(Boolean);
+  if (!words.length) return "";
+  const headingInitials = words
+    .map((w) => w[0] ?? "")
+    .join("")
+    .toLowerCase();
+  if (headingInitials !== initials) return "";
+  return `${words.join(".")}.${filename.slice((abbreviated[1] ?? "").length)}`;
+}
+
+/**
+ * Best title for one hoster link given its context (post heading or feed item title): the
+ * filename when it is a full release name, expanded when abbreviated, else the context.
+ */
+export function titleForLink(url: string, context: string): string {
+  const filename = releaseFilename(url);
+  if (!filename) return context;
+  const expanded = expandInitials(filename, context);
+  if (expanded) return expanded;
+  if (/^(?:[A-Za-z0-9]\.){2,}/.test(filename)) return context || filename;
+  return /(?:19|20)\d\d|S\d{2}E\d{2}|\d{3,4}p/i.test(filename) ? filename : context || filename;
+}
+
 /** A release-style filename from a hoster URL ("Show.S01E02.1080p.mkv"), or "" when there is none. */
 function releaseFilename(url: string): string {
   const name = fileIndexFilename(url);
@@ -205,13 +241,33 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     out.push(entry);
   };
 
+  // Post headings ("<h1 class=entry-title>Show S01E02 1080p WEB</h1>") in document order, so a
+  // link labelled only with its host can take the title of the post it sits in.
+  const headings: Array<{ at: number; text: string }> = [];
+  for (const h of html.matchAll(/<h([1-3])\b([^>]*)>([\s\S]{0,400}?)<\/h\1>/gi)) {
+    if (/page-title|site-title|widget/i.test(h[2] ?? "")) continue;
+    const text = cleanAnchorText(h[3] ?? "");
+    if (text.length >= 6 && !GENERIC_ANCHOR.test(text)) headings.push({ at: h.index ?? 0, text });
+  }
+  const headingBefore = (at: number): string => {
+    let best = "";
+    for (const h of headings) {
+      if (h.at > at) break;
+      if (at - h.at < 40_000) best = h.text;
+    }
+    return best;
+  };
+
   for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,400}?)<\/a>/gi)) {
     const href = absoluteUrl(match[1] ?? "", pageUrl);
     if (!href || !hosterIdForUrl(href)) continue;
     const anchor = cleanAnchorText(match[2] ?? "");
-    // "Download" inside a thread: the thread title names the release. A bare host name on a
-    // listing page ("RAPiDGATOR"): the release filename in the URL is the better title.
-    push(href, GENERIC_ANCHOR.test(anchor) ? "" : isHosterAnchor(anchor) ? releaseFilename(href) : anchor);
+    if (isHosterAnchor(anchor)) {
+      push(href, titleForLink(href, headingBefore(match.index ?? 0)));
+      continue;
+    }
+    // "Download" inside a thread: the thread title names the release.
+    push(href, GENERIC_ANCHOR.test(anchor) ? "" : anchor);
   }
 
   // Links that only appear in scripts, JSON blobs or plain text.
@@ -253,7 +309,7 @@ async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): P
     const addedAt = item.pubDate ? Date.parse(item.pubDate) || now : now;
     let found = false;
     for (const link of extractHosterLinks(text)) {
-      const entry = entryFromLink(link.url, item.title ?? "", feed.name, addedAt);
+      const entry = entryFromLink(link.url, titleForLink(link.url, item.title ?? ""), feed.name, addedAt);
       if (entry) {
         entries.push(entry);
         found = true;

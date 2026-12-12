@@ -78,8 +78,11 @@ Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Bunkr, Tu
 StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
 DDownload, 1fichier, Katfile, Turbobit and MediaFire. Debrid-only hosts are never scraped; they open
 through the visitor's own debrid account (or on the host's page without one). Links whose only
-title would be an opaque file id are skipped, and when a listing labels a link with just the host
-name ("RAPiDGATOR"), the release filename in the URL becomes the title.
+title would be an opaque file id are skipped. Titles prefer the release filename in the URL; when a
+listing labels a link with just the host name ("RAPiDGATOR"), the nearest post heading supplies
+context, and filenames a blog abbreviated to initials ("T.E.S.T.2026.720p…") are expanded from that
+heading or feed-item title ("The.Eternal.Sunshine.Tour.2026.720p…") so every version stays distinct
+and searchable.
 
 ## Dorks
 
