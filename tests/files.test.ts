@@ -408,6 +408,32 @@ test("the 18+ toggle needs explicit confirmation, same-origin posts and safe red
     });
     assert.equal(crossSite.statusCode, 403);
     assert.equal(crossSite.headers["set-cookie"], undefined);
+
+    // Behind a proxy that sends Referrer-Policy: no-referrer, Chrome posts the same-origin form
+    // with "Origin: null" plus Sec-Fetch-Site: same-origin. That must work (it broke on qntm.sh).
+    const proxied = await app.inject({
+      ...form({ mode: "adult", confirm: "yes", next: "/files" }),
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        host: "localhost:80",
+        origin: "null",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    assert.equal(proxied.statusCode, 303);
+    assert.match(String(proxied.headers["set-cookie"]), /qntm_mode=adult/);
+
+    for (const headers of [
+      { origin: "null", "sec-fetch-site": "cross-site" },
+      { origin: "https://qntm.example", "sec-fetch-site": "same-site" },
+      { origin: "null" },
+    ]) {
+      const refused = await app.inject({
+        ...form({ mode: "adult", confirm: "yes" }),
+        headers: { "content-type": "application/x-www-form-urlencoded", host: "localhost:80", ...headers },
+      });
+      assert.equal(refused.statusCode, 403, JSON.stringify(headers));
+    }
   } finally {
     await app.close();
   }

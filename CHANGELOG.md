@@ -37,6 +37,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Enabling 18+ mode failed on qntm.sh: the proxy's `Referrer-Policy: no-referrer` makes Chrome send
+  `Origin: null` on same-origin form posts, which the cross-site check refused. The check now relies
+  on `Sec-Fetch-Site` and falls back to `Origin` only when it is absent.
+
 - Listing pages that label links with the host name ("RAPiDGATOR") produced that name as the title;
   titles now come from the release filename, expanded from the post heading when a blog abbreviates
   it to initials, and links titled only by a file id are skipped.

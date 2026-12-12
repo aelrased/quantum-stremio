@@ -560,12 +560,13 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.post("/files/mode", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
     // Same-origin only: a cross-site form must not be able to switch a visitor into 18+ mode.
-    const origin = req.headers.origin;
+    // Browsers send Sec-Fetch-Site on every request; prefer it, because a strict Referrer-Policy
+    // (our proxy sends no-referrer) makes Chrome send "Origin: null" on same-origin form posts.
     const site = req.headers["sec-fetch-site"];
-    if (
-      (typeof origin === "string" && origin !== new URL(base).origin) ||
-      (typeof site === "string" && site === "cross-site")
-    ) {
+    const origin = req.headers.origin;
+    const sameSite =
+      typeof site === "string" ? site === "same-origin" : typeof origin !== "string" || origin === new URL(base).origin;
+    if (!sameSite) {
       return reply.code(403).send({ error: "Cross-site request refused" });
     }
     const body = (req.body ?? {}) as Record<string, string | undefined>;
