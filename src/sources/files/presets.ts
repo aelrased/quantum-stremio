@@ -17,6 +17,13 @@ export interface IndexPreset {
 export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog", name: "SCNLOG", kind: "rss", url: "https://scnlog.me/feed/" },
   { id: "rlsbb", name: "RlsBB", kind: "rss", url: "https://rlsbb.in/feed/" },
+  {
+    id: "akiba",
+    name: "Akiba-Online",
+    kind: "rss",
+    url: "https://www.akiba-online.com/forums/-/index.rss",
+    adult: true,
+  },
 ];
 
 /** Parse FILE_INDEX_PRESETS ("all" or a comma list of preset ids). */

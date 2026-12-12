@@ -16,6 +16,7 @@ import { buildManifest } from "../addon/manifest.js";
 import { handleCatalog, type CatalogExtra } from "../addon/catalog.js";
 import { handleMeta } from "../addon/meta.js";
 import { handleStream, type PlayToken } from "../addon/stream.js";
+import { handleSubtitles } from "../addon/subtitles.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
@@ -32,6 +33,7 @@ import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { selectPresets } from "../sources/files/presets.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
 import { formatBytes } from "../core/util.js";
+import { parseReleaseName } from "../core/title.js";
 
 export interface ServerOptions {
   http?: HttpClient;
@@ -273,6 +275,19 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.get("/:cfg/stream/:type/:id.json", streamHandler);
   app.get("/stream/:type/:id.json", streamHandler);
 
+  const subtitlesHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    const params = req.params as { cfg?: string; type?: string; id?: string };
+    const type = asMediaType(params.type ?? "");
+    if (!type) return reply.code(400).send({ err: "bad type" });
+    const config = resolveConfig(params.cfg, envConfig);
+    if (config.subtitles === false) return sendJson(reply, { subtitles: [] });
+    const result = await handleSubtitles(http, type, params.id ?? "");
+    sendJson(reply, result);
+  };
+
+  app.get("/:cfg/subtitles/:type/:id.json", subtitlesHandler);
+  app.get("/subtitles/:type/:id.json", subtitlesHandler);
+
   const playHandler = (mode: "s" | "d") => async (req: FastifyRequest, reply: FastifyReply) => {
     const token = (req.params as { token?: string }).token;
     if (!token) return reply.code(400).send("Missing token");
@@ -338,6 +353,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     hoster: entry.hoster,
     hosterLabel: hosterLabel(entry.hoster),
     source: "Index",
+    ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
     pageUrl: entry.url,
     playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
   });
@@ -346,6 +362,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const base = requestBaseUrl(envConfig, req);
     const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
     const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
+    const sort = String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
@@ -371,6 +388,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           hoster,
           hosterLabel: hosterLabel(hoster),
           source: candidate.sourceLabel,
+          ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
           ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
@@ -379,18 +397,21 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       });
 
     const state = await getIndex();
-    const indexed = q
+    const indexedEntries = q
       ? searchFileIndex(state.entries, q, {
           limit: 60,
           ...(hosterFilter ? { hoster: hosterFilter } : {}),
-        }).map((entry) => entryToView(base, entry))
+        })
       : [];
+    if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
+    const indexed = indexedEntries.map((entry) => entryToView(base, entry));
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
     const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, 80);
 
     reply.header("content-type", "text/html; charset=utf-8").send(
       filesPage(base, q, results, {
         hoster: hosterFilter,
+        sort,
         index: { total: state.entries.length, updatedAt: state.updatedAt },
       }),
     );
@@ -403,6 +424,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const limitRaw = Number((req.query as { limit?: string }).limit ?? 30);
     const limit = Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.round(limitRaw))) : 30;
     const hosterFilter = String((req.query as { h?: string }).h ?? "").trim().toLowerCase();
+    const sort = String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
     try {
       const found = q
@@ -420,28 +442,33 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         url: candidate.webUrl ?? null,
         play: candidate.webUrl ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}` : null,
         direct: candidate.direct === true,
+        ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
         ...(candidate.size ? { size: candidate.size } : {}),
       }));
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
-      const indexed = q
+      const indexedEntries = q
         ? searchFileIndex(state.entries, q, { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) })
-            .filter((entry) => !seen.has(entry.url))
-            .map((entry) => ({
-              title: entry.title,
-              hoster: entry.hoster,
-              source: "Index",
-              url: entry.url,
-              play: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
-              direct: false,
-              indexed: true,
-              addedAt: entry.addedAt,
-            }))
         : [];
+      if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
+      const indexed = indexedEntries
+        .filter((entry) => !seen.has(entry.url))
+        .map((entry) => ({
+          title: entry.title,
+          hoster: entry.hoster,
+          source: "Index",
+          url: entry.url,
+          play: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+          direct: false,
+          indexed: true,
+          ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
+          addedAt: entry.addedAt,
+        }));
       sendJson(reply, {
         query: q || null,
         hoster: hosterFilter || null,
         count: indexed.length + live.length,
+        sort,
         index: { entries: state.entries.length, updatedAt: state.updatedAt },
         results: [...indexed, ...live],
       });

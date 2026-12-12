@@ -1,5 +1,5 @@
 import { keyHint } from "../core/logger.js";
-import { adultEnabled, fileCatalogsEnabled } from "../core/config.js";
+import { adultEnabled, fileCatalogsEnabled, resolveTorrentSources } from "../core/config.js";
 import type { Config } from "../core/types.js";
 
 function esc(value: string): string {
@@ -164,15 +164,57 @@ details.adv fieldset{border:0;padding:6px 0 10px;background:none;box-shadow:none
 .empty{margin:30px 0;color:var(--muted)}
 .sectionhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:32px 0 4px}
 .sectionhead h2{margin:0}
-@media(max-width:640px){.two{grid-template-columns:1fr}h1{font-size:29px}.searchbar{flex-direction:column}.logo{width:64px;height:64px;border-radius:20px;padding:6px}.wrap{padding:28px 18px 80px}}
+.install{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:20px;padding:22px;margin:20px 0 6px}
+.install h2{margin:0 0 4px}
+.install .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.platforms{display:grid;gap:9px;align-content:start}
+.platforms>div{display:flex;flex-direction:column;gap:1px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--line)}
+.platforms strong{font-size:13px;color:#e8eef6}
+.platforms span{font-size:12px;color:var(--muted)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.toolbar .grow{flex:1;min-width:180px}
+.toolbar select{width:auto;min-width:150px}
+.form-actions{
+  position:sticky;bottom:14px;z-index:15;display:flex;gap:10px;flex-wrap:wrap;align-items:center;
+  padding:12px;margin:10px 0 0;border-radius:16px;border:1px solid var(--line);
+  background:rgba(10,12,16,.74);backdrop-filter:blur(20px);box-shadow:0 20px 50px rgba(0,0,0,.45);
+}
+.form-actions .btn{flex:0 0 auto}
+@media(max-width:900px){.install{grid-template-columns:1fr}.two{grid-template-columns:1fr}header{flex-wrap:wrap}}
+@media(max-width:640px){
+  .wrap{padding:24px 16px calc(72px + env(safe-area-inset-bottom))}
+  h1{font-size:32px}.hero h1{font-size:34px}
+  .logo{width:68px;height:68px;border-radius:22px;padding:6px}
+  nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;top:8px;margin-bottom:24px}
+  nav::-webkit-scrollbar{display:none}
+  .navlink{white-space:nowrap}
+  .row>.btn{flex:1 1 100%;justify-content:center}
+  .searchbar{flex-direction:column}
+  .searchbar .btn{width:100%}
+  .results{grid-template-columns:1fr}
+  .sectionhead{flex-direction:column;align-items:flex-start;gap:4px}
+  .install{padding:18px}
+  .form-actions{bottom:8px;padding:10px}
+  .form-actions .btn{flex:1 1 100%;justify-content:center}
+  input,select,textarea{font-size:16px}
+}
+@media(hover:none){.card:hover,.result:hover,.btn:hover{transform:none}}
+@media(min-width:1200px){.wrap{max-width:1080px}}
 `;
 
-function shell(title: string, body: string): string {
+function shell(title: string, body: string, baseUrl = ""): string {
+  const icon = `${baseUrl}/assets/icon.png`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <title>${esc(title)}</title>
 <meta name="theme-color" content="#07080b"/>
+<link rel="icon" type="image/png" href="${icon}"/>
+<link rel="apple-touch-icon" href="${icon}"/>
+<meta property="og:title" content="${esc(title)}"/>
+<meta property="og:description" content="Quantum — every source you already use, in one Stremio addon."/>
+<meta property="og:image" content="${icon}"/>
+<meta name="twitter:card" content="summary"/>
 <style>${STYLE}</style></head>
 <body><div class="wrap">${body}</div></body></html>`;
 }
@@ -213,6 +255,24 @@ export function landingPage(config: Config, baseUrl: string): string {
       <a class="btn secondary" href="${esc(filesUrl)}">File search</a>
     </div>
     <div>${badges || '<span class="pill">No debrid account configured yet — add one in Configure</span>'}</div>
+    <section class="glass install">
+      <div>
+        <h2 style="margin-top:0">Install in Stremio</h2>
+        <p>One click opens Stremio and offers to install Quantum. The plain manifest works without keys; Configure bakes in your debrid accounts, indexers and filters.</p>
+        <div class="actions">
+          <a class="btn" href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">Install in Stremio</a>
+          <a class="btn secondary" href="${esc(manifest)}" download="quantum-manifest.json">Download manifest</a>
+          <button class="btn secondary" type="button" id="copyManifest" data-url="${esc(manifest)}">Copy link</button>
+        </div>
+        <p class="hint">Install from URL: <code>${esc(manifest)}</code></p>
+      </div>
+      <div class="platforms">
+        <div><strong>iPhone / iPad</strong><span>Tap Install, or Stremio → Addons → Install from URL.</span></div>
+        <div><strong>Android / Android TV</strong><span>Tap Install, or paste the manifest URL under Addons.</span></div>
+        <div><strong>Desktop</strong><span>Stremio → Addons → Community → paste the URL.</span></div>
+        <div><strong>Configured addon</strong><span>Use Configure, then install the generated link.</span></div>
+      </div>
+    </section>
     <h2>One search, every service</h2>
     <div class="grid">
       <div class="card"><h3>All the indexers at once</h3><p>The Pirate Bay, Knaben, YTS, EZTV, Torrents-CSV, Nyaa, Internet Archive, plus any Newznab or Torznab indexer and Prowlarr — queried in parallel and ranked by relevance.</p></div>
@@ -233,7 +293,19 @@ export function landingPage(config: Config, baseUrl: string): string {
     <h2>Use it</h2>
     <p>Install the default manifest: <a href="${esc(manifest)}">${esc(manifest)}</a></p>
     <p>Open <a href="${esc(configure)}">Configure</a> for your own debrid keys, indexers and filters, or try the <a href="${esc(filesUrl)}">file-host search</a>.</p>
-    <p class="hint">Tip: set <code>PUBLIC_URL</code> behind a reverse proxy so generated links point at the right host.</p>`,
+    <p class="hint">Tip: set <code>PUBLIC_URL</code> behind a reverse proxy so generated links point at the right host.</p>
+    <script>
+      const copyManifest = document.getElementById("copyManifest");
+      copyManifest?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(copyManifest.dataset.url);
+          const label = copyManifest.textContent;
+          copyManifest.textContent = "Copied!";
+          setTimeout(() => { copyManifest.textContent = label; }, 1600);
+        } catch {}
+      });
+    </script>`,
+    baseUrl,
   );
 }
 
@@ -264,6 +336,11 @@ export function configurePage(
     : "No file links indexed yet — add index sources below, then refresh or wait for the background crawler.";
   const dorkValue = (config.files?.index?.dorks ?? []).join("\n");
   const searchValue = config.files?.index?.search ?? "";
+  const torznabValue = (config.torznab ?? [])
+    .map((i) => `${i.name} | ${i.url} | ${keyHint(i.key) ?? ""} | ${(i.categories ?? []).join(",")}`)
+    .join("\n");
+  const orderValue = (config.debridOrder ?? []).join(",");
+  const torrent = resolveTorrentSources(config);
 
   return shell(
     "Configure Quantum",
@@ -291,6 +368,27 @@ export function configurePage(
           <div><label for="dl">Debrid-Link API key</label><input id="dl" type="password" autocomplete="off" placeholder="Debrid-Link"/></div>
           <div><label for="oc">Offcloud API key</label><input id="oc" type="password" autocomplete="off" placeholder="Offcloud"/></div>
         </div>
+      </fieldset>
+
+      <fieldset><legend>Sources &amp; metadata</legend>
+        <div class="two">
+          <div><label for="debridOrder">Debrid priority (cached first)</label>
+            <input id="debridOrder" placeholder="realdebrid,torbox,alldebrid,debridlink,offcloud" value="${esc(orderValue)}"/></div>
+          <div><label for="torznab">Torznab indexers — one per line: <code>Name | URL | key | categories</code></label>
+            <textarea id="torznab" placeholder="jackett | https://host/api/v2.0/indexers/all/results/torznab | KEY | 2000,5000">${esc(torznabValue)}</textarea></div>
+        </div>
+        <label>Torrent sources</label>
+        <div class="two">
+          <label class="check"><input type="checkbox" id="srcApibay" ${torrent.apibay ? "checked" : ""}/> The Pirate Bay</label>
+          <label class="check"><input type="checkbox" id="srcKnaben" ${torrent.knaben ? "checked" : ""}/> Knaben</label>
+          <label class="check"><input type="checkbox" id="srcYts" ${torrent.yts ? "checked" : ""}/> YTS</label>
+          <label class="check"><input type="checkbox" id="srcEztv" ${torrent.eztv ? "checked" : ""}/> EZTV</label>
+          <label class="check"><input type="checkbox" id="srcCsv" ${torrent.torrentscsv ? "checked" : ""}/> Torrents-CSV</label>
+          <label class="check"><input type="checkbox" id="srcNyaa" ${torrent.nyaa ? "checked" : ""}/> Nyaa</label>
+          <label class="check"><input type="checkbox" id="srcArchive" ${torrent.archive ? "checked" : ""}/> Internet Archive</label>
+        </div>
+        <label class="check"><input type="checkbox" id="animeEnabled" ${config.anime?.enabled === false ? "" : "checked"}/> Anime catalogs and AniList metadata</label>
+        <label class="check"><input type="checkbox" id="subtitlesEnabled" ${config.subtitles === false ? "" : "checked"}/> OpenSubtitles v3 subtitles</label>
       </fieldset>
 
       <fieldset><legend>Catalogs</legend>
@@ -368,6 +466,8 @@ export function configurePage(
       <fieldset><legend>Results &amp; playback</legend>
         <div class="two">
           <div><label for="maxResults">Max streams</label><input id="maxResults" type="number" min="1" max="200" value="${config.filters?.maxResults ?? 50}"/></div>
+          <div><label for="maxPerSource">Max candidates per source</label><input id="maxPerSource" type="number" min="1" max="200" value="${config.filters?.maxPerSource ?? 40}"/></div>
+          <div><label for="cacheTimeout">Cache-check budget (ms)</label><input id="cacheTimeout" type="number" min="500" max="30000" step="250" value="${config.filters?.cacheCheckTimeoutMs ?? 3000}"/></div>
           <div><label for="minSeeders">Minimum seeders</label><input id="minSeeders" type="number" min="0" value="${config.filters?.minSeeders ?? 1}"/></div>
           <div><label for="minSizeMB">Minimum size (MB)</label><input id="minSizeMB" type="number" min="0" value="${config.filters?.minSizeMB ?? 40}"/></div>
           <div><label for="maxSizeGB">Maximum size (GB)</label><input id="maxSizeGB" type="number" min="1" value="${config.filters?.maxSizeGB ?? 200}"/></div>
@@ -385,17 +485,19 @@ export function configurePage(
         <label class="check"><input type="checkbox" id="downloads" ${config.playback?.downloads === false ? "" : "checked"}/> Add a download stream for each result</label>
       </fieldset>
 
-      <div class="row">
+      <div class="form-actions">
         <button class="btn" type="submit">Generate install link</button>
         <a class="btn secondary" href="${esc(baseUrl)}/configure">Reset</a>
       </div>
       <div id="out">
-        <h2>Your addon</h2>
+        <h2>Your addon is ready</h2>
         <p id="manifest-url"></p>
         <div class="row">
           <a class="btn" id="install" href="#">Install in Stremio</a>
+          <a class="btn secondary" id="download" href="#" download="quantum-manifest.json">Download manifest</a>
           <button class="btn secondary" type="button" id="copy">Copy manifest URL</button>
         </div>
+        <p class="hint">On iPhone/iPad use Install, or open Stremio → Addons → Install from URL. The same link works on desktop and Android.</p>
       </div>
     </form>
 
@@ -415,9 +517,12 @@ function build(){
   const cfg={v:1,debrid:{},torrent:{},filters:{},playback:{}};
   const name=$("name").value.trim(); if(name)cfg.name=name;
   cfg.useServerKeys=$("useServerKeys").checked;
+  const order=$("debridOrder").value.split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);
+  if(order.length)cfg.debridOrder=order;
   const keys={rd:"realdebrid",tb:"torbox",ad:"alldebrid",dl:"debridlink",oc:"offcloud"};
   for(const [id,provider] of Object.entries(keys)){const v=$(id).value.trim(); if(v)cfg.debrid[provider]=v;}
   const nzb=parseIndexers($("newznab").value); if(nzb.length)cfg.newznab=nzb;
+  const tz=parseIndexers($("torznab").value); if(tz.length)cfg.torznab=tz;
   const pu=$("prowlarrUrl").value.trim(), pk=$("prowlarrKey").value.trim();
   if(pu&&pk)cfg.prowlarr={url:pu,key:pk};
   const adult={};
@@ -458,11 +563,14 @@ function build(){
   const tu=$("tezUser").value.trim(), tp=$("tezPass").value.trim(); if(tu&&tp)hosters.tezfiles={user:tu,password:tp};
   if(Object.keys(hosters).length)files.hosters=hosters;
   if(Object.keys(files).length)cfg.files=files;
-  const f={maxResults:+$("maxResults").value,minSeeders:+$("minSeeders").value,minSizeMB:+$("minSizeMB").value,maxSizeGB:+$("maxSizeGB").value,excludeCam:$("excludeCam").checked,requireCached:$("requireCached").checked};
+  const f={maxResults:+$("maxResults").value,maxPerSource:+$("maxPerSource").value,cacheCheckTimeoutMs:+$("cacheTimeout").value,minSeeders:+$("minSeeders").value,minSizeMB:+$("minSizeMB").value,maxSizeGB:+$("maxSizeGB").value,excludeCam:$("excludeCam").checked,requireCached:$("requireCached").checked};
   const q=$("qualities").value.split(",").map(s=>s.trim()).filter(Boolean); if(q.length)f.qualities=q;
   Object.keys(f).forEach(k=>{if(f[k]===undefined||Number.isNaN(f[k]))delete f[k];});
   cfg.filters=f;
   const p={proxy:$("proxy").value,downloads:$("downloads").checked}; cfg.playback=p;
+  cfg.torrent={apibay:$("srcApibay").checked,knaben:$("srcKnaben").checked,yts:$("srcYts").checked,eztv:$("srcEztv").checked,torrentscsv:$("srcCsv").checked,nyaa:$("srcNyaa").checked,archive:$("srcArchive").checked};
+  cfg.anime={enabled:$("animeEnabled").checked};
+  cfg.subtitles=$("subtitlesEnabled").checked;
   return cfg;
 }
 $("form").addEventListener("submit",(e)=>{
@@ -476,6 +584,8 @@ $("form").addEventListener("submit",(e)=>{
   const a=document.createElement("a"); a.href=url; a.textContent=url; a.target="_blank"; link.appendChild(a);
   $("install").href="stremio://"+url.replace(/^https?:\\/\\//,"");
   $("install").dataset.url=url;
+  $("download").href=url;
+  $("download").download="quantum-manifest.json";
 });
 $("copy").addEventListener("click",async()=>{
   const url=$("install").dataset.url; if(!url)return;
@@ -484,16 +594,21 @@ $("copy").addEventListener("click",async()=>{
 $("fillDorks").addEventListener("click",()=>{
   $("dorks").value=[
     "site:filejoker.net 1080p",
-    "site:filejoker.net 2160p",
-    "site:filejoker.net 720p",
-    "site:filejoker.net mkv",
-    "site:filejoker.net mp4",
-    "site:filejoker.net x265",
-    "site:filejoker.net HEVC",
-    "site:filejoker.net S01"
+    "\\"filejoker\\" 1080p",
+    "\\"filejoker\\" 2160p",
+    "\\"filejoker\\" 720p",
+    "\\"filejoker\\" mkv",
+    "\\"filejoker\\" mp4",
+    "\\"filejoker\\" x265",
+    "\\"filejoker\\" HEVC",
+    "\\"filejoker exclusive\\"",
+    "\\"filejoker\\" JAV",
+    "\\"filejoker\\" S01",
+    "\\"filejoker.net\\" 1080p"
   ].join("\\n");
 });
 </script>`,
+    baseUrl,
   );
 }
 
@@ -507,6 +622,7 @@ export interface FileResultView {
   poster?: string;
   description?: string;
   size?: string;
+  quality?: string;
 }
 
 /** Minimal file-host search: the web counterpart of the quantum-files catalog. */
@@ -514,7 +630,12 @@ export function filesPage(
   baseUrl: string,
   query: string,
   results: FileResultView[],
-  opts: { note?: string; hoster?: string; index?: { total: number; updatedAt: number } } = {},
+  opts: {
+    note?: string;
+    hoster?: string;
+    sort?: "relevance" | "newest";
+    index?: { total: number; updatedAt: number };
+  } = {},
 ): string {
   const hosts: Array<{ id: string; label: string }> = [
     { id: "", label: "All hosts" },
@@ -526,8 +647,13 @@ export function filesPage(
     { id: "turbo", label: "Turbo.cr" },
     { id: "porndd", label: "PornDD" },
   ];
+  const sort = opts.sort === "newest" ? "newest" : "relevance";
   const chipHref = (id: string) =>
-    `${baseUrl}/files?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(id ? { h: id } : {}) }).toString()}`;
+    `${baseUrl}/files?${new URLSearchParams({
+      ...(query ? { q: query } : {}),
+      ...(id ? { h: id } : {}),
+      ...(sort === "newest" ? { sort } : {}),
+    }).toString()}`;
   const chips = hosts
     .map(
       (host) =>
@@ -541,6 +667,7 @@ export function filesPage(
           <div class="title">${esc(result.title)}</div>
           <div class="meta">
             <span class="tag hoster">${esc(result.hosterLabel)}</span>
+            ${result.quality ? `<span class="tag">${esc(result.quality)}</span>` : ""}
             ${result.source ? `<span class="tag">${esc(result.source)}</span>` : ""}
             ${result.size ? `<span class="tag">${esc(result.size)}</span>` : ""}
           </div>
@@ -565,13 +692,28 @@ export function filesPage(
     </header>
     <form class="searchbar" method="get" action="${esc(baseUrl)}/files">
       <input name="q" value="${esc(query)}" placeholder="Title, release name or filename" autofocus/>
+      ${opts.hoster ? `<input type="hidden" name="h" value="${esc(opts.hoster)}"/>` : ""}
+      ${sort === "newest" ? `<input type="hidden" name="sort" value="newest"/>` : ""}
       <button class="btn" type="submit">Search</button>
     </form>
     <nav>${chips}</nav>
-    <p class="hint">${esc(opts.note ?? indexed)}</p>
+    <div class="toolbar">
+      <span class="hint grow">${esc(opts.note ?? indexed)}</span>
+      <form method="get" action="${esc(baseUrl)}/files">
+        ${query ? `<input type="hidden" name="q" value="${esc(query)}"/>` : ""}
+        ${opts.hoster ? `<input type="hidden" name="h" value="${esc(opts.hoster)}"/>` : ""}
+        <label class="hint" for="sort">Sort</label>
+        <select id="sort" name="sort" onchange="this.form.submit()">
+          <option value="relevance" ${sort === "relevance" ? "selected" : ""}>Relevance</option>
+          <option value="newest" ${sort === "newest" ? "selected" : ""}>Newest</option>
+        </select>
+        <noscript><button class="btn secondary" type="submit">Apply</button></noscript>
+      </form>
+    </div>
     ${results.length ? `<div class="results">${cards}</div>` : query ? `<p class="empty">No file links found for “${esc(query)}”. Try fewer words, or add feeds in Configure.</p>` : `<p class="empty">Search for a title to find file-host links.</p>`}
     <div class="sectionhead"><h2>Use it in Stremio</h2><a href="${esc(baseUrl)}/configure">Add keys</a></div>
     <p class="hint">The same search is available as the <code>Quantum · File search</code> catalog. Install: <a href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">stremio://manifest</a></p>`,
+    baseUrl,
   );
 }
 

@@ -162,3 +162,35 @@ test("posters are rewritten through the image proxy", async () => {
     await app.close();
   }
 });
+
+test("subtitles, install panel and configurator surfaces are wired", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("opensubtitles-v3")) {
+      return { subtitles: [{ id: "sub-1", lang: "en", url: "https://example.com/sub.srt" }] };
+    }
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  const off = buildServer({ http, logger, envConfig: normalizeConfig({ subtitles: false }) });
+  try {
+    const subs = await app.inject({ url: "/subtitles/movie/tt0133093.json" });
+    assert.equal(subs.statusCode, 200);
+    assert.equal(subs.json().subtitles.length, 1);
+
+    const manifest = (await off.inject({ url: "/manifest.json" })).json();
+    assert.ok(!manifest.resources.some((resource: { name: string }) => resource.name === "subtitles"));
+    const none = await off.inject({ url: "/subtitles/movie/tt0133093.json" });
+    assert.deepEqual(none.json(), { subtitles: [] });
+
+    const landing = await app.inject({ url: "/" });
+    assert.ok(landing.body.includes("Download manifest"));
+    assert.ok(landing.body.includes("install"));
+    const configure = await app.inject({ url: "/configure" });
+    for (const needle of ['id="debridOrder"', 'id="torznab"', 'id="srcApibay"', 'id="download"']) {
+      assert.ok(configure.body.includes(needle), needle);
+    }
+  } finally {
+    await app.close();
+    await off.close();
+  }
+});

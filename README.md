@@ -10,6 +10,8 @@
 - **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr — searchable through a local index of the feeds and pages you add
 - **Adult sources (opt-in):** ThePornDB, StashDB and direct site search; catalogues are only advertised when enabled
 - **Playback:** cached results first, on-demand resolution for the rest, encrypted play tokens that survive restarts, and a built-in proxy for HLS/web sources
+- **Subtitles:** OpenSubtitles v3 proxied as a native Stremio subtitles resource (can be disabled)
+- **Install:** one-tap `stremio://` install plus a downloadable manifest, with the same link working on iPhone, iPad, Android, TV and desktop
 
 ## Quick start
 
@@ -18,9 +20,9 @@ npm install
 npm run dev          # http://localhost:7010
 ```
 
-Open <http://localhost:7010/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7010/manifest.json> works with no configuration and falls back to P2P torrents.
+Open <http://localhost:7010/configure>, fill in your keys, generate the install link, and add it to Stremio. The landing page has **Install in Stremio**, **Download manifest** and **Copy link**; the plain <http://localhost:7010/manifest.json> works with no configuration and falls back to P2P torrents.
 
-There is also a browser file search at <http://localhost:7010/files> (JSON: `/api/files?q=…&h=filejoker`). FileJoker has no public search, so Quantum keeps a local index built from your feeds and listing pages — see [File hosts & file search](#file-hosts--file-search).
+There is also a browser file search at <http://localhost:7010/files> (JSON: `/api/files?q=…&h=filejoker`). It merges the local FileJoker index with live sources, shows quality tags and supports `sort=newest`. FileJoker has no public search, so Quantum keeps a local index built from your feeds and listing pages — see [File hosts & file search](#file-hosts--file-search).
 
 Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-dlp`) to enable direct adult-site search.
 
@@ -58,7 +60,7 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `FILE_INDEX_DORKS` | JSON array or newline list of search queries used to discover hoster links |
 | `FILE_INDEX_SEARCH` | Dork backend: `google`, `searx` or `brave` (auto-detected when unset) |
 | `FILE_INDEX_DORK_RESULTS` | Results read per dork (default `10`) |
-| `FILE_INDEX_PRESETS` | Built-in sources: `scnlog`, `rlsbb`, or `all` |
+| `FILE_INDEX_PRESETS` | Built-in sources: `scnlog`, `rlsbb`, `akiba`, or `all` |
 | `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | Google Custom Search credentials for the google backend |
 | `SEARX_URL` | SearxNG base URL for the searx backend |
 | `FILE_INDEX_TOKEN` | Enables `POST /api/files/refresh` when the `x-index-token` header matches |
@@ -75,6 +77,14 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` (default `info`) |
 
 See [`.env.example`](.env.example).
+
+### Configurator
+
+The Configure page handles: addon name, server-key fallback, debrid tokens and priority order, Newznab/Torznab/Prowlarr, torrent sources, anime, subtitles, catalog opt-ins, result filters (stream count, per-source cap, seeders, sizes, qualities, cache budget), playback (proxy mode and download streams), and the file index (pages, dorks, backend, refresh interval). It generates one link with **Install in Stremio**, **Download manifest** and **Copy** actions.
+
+### Subtitles
+
+When enabled (the default), the addon exposes a native Stremio subtitles resource proxied from OpenSubtitles v3. Disable it with `subtitles: false` in the config or the Configure checkbox if you use your own subtitle addon.
 
 ### Debrid notes
 
@@ -110,7 +120,7 @@ Dorks find FileJoker pages through a search engine instead of crawling the host 
 - **searx** — any SearxNG instance with JSON output (`SEARX_URL`); `SEARX_ENGINES` restricts it to reliable engines such as `searchrockit,luxxle`.
 - **brave** — keyless Brave Search HTML, best-effort and rate-limited.
 
-Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, or `all`. Nothing is enabled by default.
+Set `FILE_INDEX_DORKS` (JSON array, one per line, or `auto` for the starter list) and `FILE_INDEX_SEARCH` to automate it, or paste dorks in Configure. `FILE_INDEX_PRESETS` accepts `scnlog`, `rlsbb`, `akiba`, or `all`. Nothing is enabled by default.
 
 Keyless Brave requests are frequently rate-limited (HTTP 429) when sent from a server; the Google CSE backend is the reliable path, and the free tier is 100 queries/day.
 

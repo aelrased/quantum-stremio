@@ -90,7 +90,7 @@ function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
 }
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
-const MAX_ARTICLE_FETCHES = 12;
+const MAX_ARTICLE_FETCHES = 25;
 
 function cleanAnchorText(value: string): string {
   return decodeHtmlEntities(value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
@@ -128,8 +128,12 @@ function absoluteUrl(href: string, base: string): string | undefined {
 export function extractPageEntries(html: string, pageUrl: string, source: string, now = Date.now()): FileIndexEntry[] {
   const out: FileIndexEntry[] = [];
   const seen = new Set<string>();
+  const ogTitle =
+    html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1] ??
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:title["']/i)?.[1];
+  const pageTitle = cleanAnchorText(ogTitle ?? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
   const push = (url: string, title: string) => {
-    const entry = entryFromLink(url, title, source, now);
+    const entry = entryFromLink(url, title || pageTitle, source, now);
     if (!entry || seen.has(entry.url)) return;
     seen.add(entry.url);
     out.push(entry);
@@ -143,10 +147,8 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
   }
 
   // Links that only appear in scripts, JSON blobs or plain text.
-  const pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const fallbackTitle = pageTitle ? cleanAnchorText(pageTitle) : "";
   for (const link of extractHosterLinks(html)) {
-    push(link.url, fallbackTitle);
+    push(link.url, pageTitle);
   }
   return out;
 }

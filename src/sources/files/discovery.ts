@@ -30,12 +30,16 @@ export interface DorkContext {
 
 export const DEFAULT_DORKS = [
   "site:filejoker.net 1080p",
-  "site:filejoker.net 2160p",
   '"filejoker" 1080p',
   '"filejoker" 2160p',
   '"filejoker" 720p',
   '"filejoker" mkv',
+  '"filejoker" mp4',
+  '"filejoker" x265',
+  '"filejoker" HEVC',
   '"filejoker exclusive"',
+  '"filejoker" JAV',
+  '"filejoker" S01',
   '"filejoker.net" 1080p',
 ];
 

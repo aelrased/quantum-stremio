@@ -260,11 +260,15 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
         types: ["movie", "series"],
         idPrefixes: ["tt", "anilist:", "quantum:"],
       },
-      {
-        name: "subtitles",
-        types: ["movie", "series"],
-        idPrefixes: ["tt"],
-      },
+      ...(config.subtitles === false
+        ? []
+        : [
+            {
+              name: "subtitles",
+              types: ["movie", "series"],
+              idPrefixes: ["tt"],
+            },
+          ]),
     ],
     catalogs,
     idPrefixes: ["tt", "anilist:", "quantum:"],
