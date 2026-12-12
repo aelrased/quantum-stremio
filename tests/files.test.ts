@@ -603,3 +603,126 @@ test("the brave api backend reads web results", async () => {
     delete process.env.BRAVE_SEARCH_KEY;
   }
 });
+
+function keyAwareHttp(): HttpClient {
+  // Answers RD unrestrict calls with a link that names the account that asked.
+  const answer = (url: string, opts?: HttpOptions) => {
+    const auth = new Headers(opts?.headers as HeadersInit | undefined).get("authorization") ?? "";
+    if (url.includes("/unrestrict/link")) {
+      const account = auth.replace(/^Bearer\s+/i, "") || "anonymous";
+      return { download: `https://cdn.real-debrid.example/${account}/Scene.mp4`, filename: "Scene.mp4" };
+    }
+    return undefined;
+  };
+  return {
+    json: async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+      const result = answer(url, opts);
+      if (result === undefined) throw new Error(`unexpected json: ${url}`);
+      return result as T;
+    },
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "<html></html>", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("<html></html>", { status: 200 }),
+  };
+}
+
+test("unlocked hoster links are cached per account, never shared between users", async () => {
+  const http = keyAwareHttp();
+  const page = "https://filejoker.net/percache1/Scene.mp4";
+  const alice = await resolveHoster(page, {
+    http,
+    logger,
+    config: normalizeConfig({ debrid: { realdebrid: "alice" } }),
+  });
+  const bob = await resolveHoster(page, { http, logger, config: normalizeConfig({ debrid: { realdebrid: "bob" } }) });
+  assert.equal(alice?.url, "https://cdn.real-debrid.example/alice/Scene.mp4");
+  assert.equal(bob?.url, "https://cdn.real-debrid.example/bob/Scene.mp4");
+});
+
+test("file search opens links through the visitor's own keys and stays browsable for everyone", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { seal } = await import("../src/core/tokens.js");
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+
+  const path = join(tmpdir(), `quantum-index-browse-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: Array.from({ length: 60 }, (_, i) => ({
+        url: `https://filejoker.net/brw${String(i).padStart(4, "0")}/Show.S01E${String(i + 1).padStart(2, "0")}.1080p.mkv`,
+        title: `Show.S01E${String(i + 1).padStart(2, "0")}.1080p.WEB.x264-GRP`,
+        hoster: "filejoker" as const,
+        source: "Feed",
+        addedAt: now - i * 1000,
+      })),
+      updatedAt: now,
+    },
+    path,
+  );
+  const app = buildServer({
+    http: keyAwareHttp(),
+    logger,
+    envConfig: normalizeConfig({ debrid: { realdebrid: "operator" } }),
+  });
+  try {
+    // Browsing without a query: newest first, paginated, with a public overview.
+    const page1 = await app.inject({ url: "/files" });
+    assert.equal(page1.statusCode, 200);
+    assert.ok(page1.body.includes("Newest in the index"));
+    assert.ok(page1.body.includes("Show.S01E01.1080p"));
+    assert.ok(page1.body.includes('rel="next"'));
+    assert.ok(page1.body.includes("About this index"));
+    assert.ok(page1.body.includes("files.js"));
+    const page2 = await app.inject({ url: "/files?p=2" });
+    assert.ok(page2.body.includes("Show.S01E60.1080p"));
+    assert.ok(!page2.body.includes("Show.S01E01.1080p.WEB"));
+
+    const api = (await app.inject({ url: "/api/files?limit=5" })).json();
+    assert.equal(api.results.length, 5);
+    const status = (await app.inject({ url: "/api/files/status" })).json();
+    assert.equal(status.hosts.filejoker, 60);
+    assert.equal(status.sourceCount, 1);
+
+    // Without settings, the operator's account is not used: the hoster page opens instead.
+    const token = seal({ u: "https://filejoker.net/brw0000/Scene.mp4", h: "filejoker" });
+    const anonymous = await app.inject({ url: `/l/${token}` });
+    assert.equal(anonymous.statusCode, 302);
+    assert.equal(anonymous.headers.location, "https://filejoker.net/brw0000/Scene.mp4");
+
+    // With the visitor's own settings in the path, their own account unlocks it.
+    const cfg = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "visitor" } })).toString("base64url");
+    const mine = await app.inject({ url: `/${cfg}/l/${token}` });
+    assert.equal(mine.statusCode, 302);
+    assert.equal(mine.headers.location, "https://cdn.real-debrid.example/visitor/Scene.mp4");
+    assert.equal(mine.headers["referrer-policy"], "no-referrer");
+    assert.equal(mine.headers["cache-control"], "no-store");
+
+    assert.equal((await app.inject({ url: `/not-a-config/l/${token}` })).statusCode, 400);
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+  }
+});
+
+test("privacy page and adult age confirmation are served", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const privacy = await app.inject({ url: "/privacy" });
+    assert.equal(privacy.statusCode, 200);
+    assert.ok(privacy.body.includes("qntm_mode=adult"));
+    assert.ok(privacy.body.includes("18 years old"));
+    const configure = await app.inject({ url: "/configure" });
+    assert.ok(configure.body.includes('id="adultAge"'));
+    assert.ok(configure.body.includes("I confirm I am 18 or older"));
+    const home = await app.inject({ url: "/" });
+    assert.ok(home.body.includes("/privacy"));
+  } finally {
+    await app.close();
+  }
+});

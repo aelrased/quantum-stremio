@@ -16,6 +16,7 @@ const TYPES: Record<string, string> = {
   "site.css": "text/css; charset=utf-8",
   "site.js": "text/javascript; charset=utf-8",
   "configure.js": "text/javascript; charset=utf-8",
+  "files.js": "text/javascript; charset=utf-8",
 };
 
 function load(name: string): StaticAsset | undefined {

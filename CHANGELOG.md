@@ -9,6 +9,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Public, browsable file index: `/files` without a query lists the newest links (paginated), host
+  filters show counts, and an "About this index" panel shows totals, sources and refresh time.
+  `/api/files` without `q` pages through the newest links; `/api/files/status` adds `hosts` and
+  `sourceCount`.
+- `/files` opens hoster links through the visitor's *own* accounts when they saved their settings on
+  the device (`/<cfg>/l/<token>`, `no-store`, `no-referrer`); copy buttons keep the key-free link.
+- Adult catalogs in Configure require an explicit "I confirm I am 18 or older"; new `/privacy` page
+  listing exactly what is stored (settings link, optional localStorage, one opt-in cookie).
 - Configurator: opt-in "Remember my settings on this device" (browser `localStorage` only) with a
   "Forget saved settings" button; the shared-keys toggle appears only when the operator shares keys.
 - Safe file search by default, with an explicit 18+ mode. Safe mode skips adult sources and shows
@@ -17,8 +25,15 @@ All notable changes to this project are documented here. The format is based on
   cookie, searches adult forums too and keeps more results. The adult-only PornDD filter appears
   only in 18+ mode.
 
+### Fixed
+
+- The hoster-resolution cache was keyed by provider name, so one user's unlocked link could be
+  served to another user of the same provider for 20 minutes. It is now keyed per account.
+
 ### Changed
 
+- The reference Traefik deployment turns access logs off for Quantum and SearxNG routers: addon
+  URLs carry users' encoded settings and search URLs carry queries.
 - **Users bring their own keys.** Operator credentials from environment variables (debrid,
   Newznab/Torznab/Prowlarr, ThePornDB/StashDB, hoster logins, forum cookies) are no longer applied
   to users' requests, the bare manifest or `/files` links unless `SHARE_SERVER_KEYS=true`. Play

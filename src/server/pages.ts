@@ -361,6 +361,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <header><div><h2 id="catalogs-h">Catalogs</h2><p>Movie, series, anime and public-domain catalogs are always included. These extras stay hidden unless you opt in.</p></div></header>
       ${toggle("fileCatalogs", "File-host catalogs", "File search and New files in Stremio. Safe results unless adult catalogs are also on")}
       ${toggle("adultCatalogs", "Adult catalogs", "18+ only. Also marks the addon as adult in Stremio")}
+      <div id="adultAgeRow" hidden>${toggle("adultAge", "I confirm I am 18 or older", "Required before adult catalogs, metadata or sources can be added to your link.")}</div>
     </section>
 
     <section class="glass config-section optin" id="files" aria-labelledby="files-h">
@@ -515,6 +516,10 @@ export function filesPage(
     mode?: "safe" | "adult";
     /** Index matches withheld by safe search. */
     hidden?: number;
+    /** Browsing the index without a query. */
+    browse?: { page: number; hasMore: boolean };
+    /** Public index overview for the current mode. */
+    overview?: { total: number; hosts: Record<string, number>; sources: number; refreshHours: number; all: number };
   } = {},
 ): string {
   const sort = opts.sort === "newest" ? "newest" : "relevance";
@@ -528,18 +533,23 @@ export function filesPage(
     }).toString();
     return `/files${search ? `?${search}` : ""}`;
   })();
-  const href = (params: { h?: string; sort?: string }) => {
+  const href = (params: { h?: string; sort?: string; p?: number }) => {
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
       ...(params.h ? { h: params.h } : {}),
       ...(params.sort === "newest" ? { sort: "newest" } : {}),
+      ...(params.p && params.p > 1 ? { p: String(params.p) } : {}),
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
   };
   const chips = FILE_HOSTS.filter((h) => adult || !h.adultOnly)
     .map(
       (h) =>
-        `<a class="chip" href="${esc(href({ h: h.id, sort }))}"${hoster === h.id ? ' aria-current="true"' : ""}>${esc(h.label)}</a>`,
+        `<a class="chip" href="${esc(href({ h: h.id, sort }))}"${hoster === h.id ? ' aria-current="true"' : ""}>${esc(h.label)}${
+          opts.overview
+            ? `<span class="count">${(h.id ? (opts.overview.hosts[h.id] ?? 0) : opts.overview.total).toLocaleString("en")}</span>`
+            : ""
+        }</a>`,
     )
     .join("");
 
@@ -554,7 +564,7 @@ export function filesPage(
     ${r.source ? `<span class="tag">${esc(r.source)}</span>` : ""}
   </div>
   <div class="actions">
-    ${r.playUrl ? `<a class="btn small" href="${esc(r.playUrl)}">${icon("play")}Open</a>` : ""}
+    ${r.playUrl ? `<a class="btn small" href="${esc(r.playUrl)}" data-open rel="noreferrer">${icon("play")}Open</a>` : ""}
     ${r.playUrl ? `<button class="icon-btn" type="button" data-copy="${esc(r.playUrl)}" aria-label="Copy link to ${esc(r.title.slice(0, 80))}">${icon("copy")}</button>` : ""}
     ${r.pageUrl ? `<a class="icon-btn" href="${esc(r.pageUrl)}" target="_blank" rel="noreferrer nofollow" aria-label="Open source page">${icon("external")}</a>` : ""}
   </div>
@@ -568,7 +578,35 @@ export function filesPage(
       : "The index is empty — it fills as the background crawler runs.";
   const status = query
     ? `${results.length ? `${results.length} result${results.length === 1 ? "" : "s"}` : "No results"} for “${esc(query)}” · ${esc(opts.note ?? indexed)}`
-    : esc(opts.note ?? indexed);
+    : opts.browse
+      ? `Newest in the index · page ${opts.browse.page} · ${esc(indexed)}`
+      : esc(opts.note ?? indexed);
+  const pager =
+    opts.browse && (opts.browse.page > 1 || opts.browse.hasMore)
+      ? `<nav class="pager row" aria-label="Pages">${
+          opts.browse.page > 1
+            ? `<a class="btn small secondary" href="${esc(href({ h: hoster, p: opts.browse.page - 1 }))}" rel="prev">${icon("up")}Newer</a>`
+            : ""
+        }<span class="hint m0">Page ${opts.browse.page}</span>${
+          opts.browse.hasMore
+            ? `<a class="btn small secondary" href="${esc(href({ h: hoster, p: opts.browse.page + 1 }))}" rel="next">Older${icon("down")}</a>`
+            : ""
+        }</nav>`
+      : "";
+  const ov = opts.overview;
+  const overviewPanel = ov
+    ? `<section class="glass panel mt-lg" aria-labelledby="ov-h">
+  <h2 id="ov-h" class="h-sm">About this index</h2>
+  <div class="stats">
+    <div><strong>${ov.total.toLocaleString("en")}</strong><span>links ${adult ? "in the index" : "visible in safe search"}</span></div>
+    <div><strong>${ov.all.toLocaleString("en")}</strong><span>links indexed in total</span></div>
+    <div><strong>${ov.sources.toLocaleString("en")}</strong><span>sources contributed</span></div>
+    <div><strong>${opts.index?.updatedAt ? esc(relativeTime(opts.index.updatedAt)) : "—"}</strong><span>last refresh${ov.refreshHours > 0 ? ` · every ${ov.refreshHours} h` : ""}</span></div>
+  </div>
+  <p class="hint">Open to everyone, no account needed. Links come from public forums, RSS feeds and search engines; FileJoker itself is never crawled. Quantum stores links only, never files. Machine-readable: <a href="${esc(baseUrl)}/api/files">/api/files</a> · <a href="${esc(baseUrl)}/api/files/status">/api/files/status</a>.</p>
+</section>`
+    : "";
+  const unlock = `<div class="notice" id="unlock">${icon("lock")}<p><span data-unlock-text>Anyone can search and open keyless hosts. To unlock FileJoker, K2S and TezFiles through <em>your own</em> debrid account, add your key in <a href="${esc(baseUrl)}/configure#debrid">Configure</a> and switch on “Remember my settings on this device”.</span></p></div>`;
 
   const hiddenNote =
     !adult && opts.hidden
@@ -582,18 +620,30 @@ export function filesPage(
 
   const empty = query
     ? `<div class="glass empty-state">${icon("search")}<h2>Nothing found for “${esc(query)}”</h2><p>Try fewer or different words, a release-name fragment, or ${hoster ? `<a href="${esc(href({ sort }))}">all hosts</a>` : "another host"}.</p>${hiddenNote}</div>`
-    : `<div class="glass empty-state">${icon("folder")}<h2>Search the file index</h2><p>Type a title, release name or filename. Press <kbd>/</kbd> to jump to the search box.</p></div>`;
+    : `<div class="glass empty-state">${icon("folder")}<h2>Nothing to show yet</h2><p>${hoster ? `No ${esc(hoster)} links ${adult ? "" : "visible in safe search "}yet.` : "The index fills as the background crawler runs."} Type a title, release name or filename to search live sources.</p></div>`;
+
+  const sortForm = `<form method="get" action="${esc(baseUrl)}/files">
+    <input type="hidden" name="q" value="${esc(query)}"/>
+    ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
+    <label class="hint m0" for="sort">Sort</label>
+    <select id="sort" name="sort" data-autosubmit>
+      <option value="relevance"${sort === "relevance" ? " selected" : ""}>Relevance</option>
+      <option value="newest"${sort === "newest" ? " selected" : ""}>Newest</option>
+    </select>
+    <noscript><button class="btn small secondary" type="submit">Apply</button></noscript>
+  </form>`;
 
   return shell({
     title: query ? `${query} · Quantum file search` : "File search · Quantum",
     baseUrl,
     active: "files",
     noindex: true,
+    scripts: ["files.js"],
     body: `
 <section class="search-hero">
   <span class="eyebrow">File search</span>
   <h1>Find it on a file host</h1>
-  <p>Search FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links collected from public feeds and forums — resolved through your debrid account when you open them.</p>
+  <p>A public index of FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links collected from public feeds, forums and search engines. Browse the newest links or search; open them through your own debrid account.</p>
 </section>
 <form class="glass searchbar" method="get" action="${esc(baseUrl)}/files" role="search">
   <label class="sr-only" for="q">Search file links</label>
@@ -606,19 +656,12 @@ ${modeBar}
 <nav class="chips" aria-label="Filter by host">${chips}</nav>
 <div class="toolbar">
   <p class="hint m0" role="status">${status}</p>
-  <form method="get" action="${esc(baseUrl)}/files">
-    ${query ? `<input type="hidden" name="q" value="${esc(query)}"/>` : ""}
-    ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
-    <label class="hint m0" for="sort">Sort</label>
-    <select id="sort" name="sort" data-autosubmit>
-      <option value="relevance"${sort === "relevance" ? " selected" : ""}>Relevance</option>
-      <option value="newest"${sort === "newest" ? " selected" : ""}>Newest</option>
-    </select>
-    <noscript><button class="btn small secondary" type="submit">Apply</button></noscript>
-  </form>
+  ${query ? sortForm : ""}
 </div>
-${results.length ? `<div class="results">${cards}</div>${hiddenNote}` : empty}
-<div class="notice mt-lg">${icon("info")}<p>The same search is available inside Stremio as the <strong>Quantum · File search</strong> catalog — enable <em>File-host catalogs</em> in <a href="${esc(baseUrl)}/configure#catalogs">Configure</a>.</p></div>`,
+${unlock}
+${results.length ? `<div class="results">${cards}</div>${hiddenNote}${pager}` : empty}
+${overviewPanel}
+<div class="notice mt">${icon("info")}<p>The same search is available inside Stremio as the <strong>Quantum · File search</strong> catalog — enable <em>File-host catalogs</em> in <a href="${esc(baseUrl)}/configure#catalogs">Configure</a>.</p></div>`,
   });
 }
 
@@ -642,6 +685,33 @@ export function adultConfirmPage(baseUrl: string, next: string): string {
     <a class="btn secondary" href="${esc(baseUrl)}${esc(next)}">Stay in safe search</a>
   </form>
 </div>`,
+  });
+}
+
+/** What Quantum stores (almost nothing) and the 18+ rules, in plain words. */
+export function privacyPage(baseUrl: string): string {
+  const row = (title: string, text: string) => `<div class="card"><h3>${title}</h3><p>${text}</p></div>`;
+  return shell({
+    title: "Privacy & age policy · Quantum",
+    description: "What Quantum stores (no accounts, no analytics) and how adult content is kept behind an 18+ opt-in.",
+    baseUrl,
+    body: `<div class="page-head"><div><span class="eyebrow">Privacy &amp; age policy</span><h1>We keep (almost) nothing</h1>
+<p>No accounts, no analytics, no tracking pixels, no third-party scripts or fonts. This page lists everything that is stored, and where.</p></div></div>
+<div class="grid">
+  ${row("Your settings", "Live in your personal install link. The server decodes it for each request and keeps no copy. Treat the link like a password: it contains your keys.")}
+  ${row("This browser, if you choose", "“Remember my settings on this device” saves the same link in your browser's local storage so you can edit it later. “Forget saved settings” or “Reset to defaults” removes it. It is never sent anywhere else.")}
+  ${row("One cookie, if you choose", "<code>qntm_mode=adult</code> is set only after you confirm you are 18 or older on the file-search 18+ page, so the choice survives a reload. “Back to safe search” deletes it. There are no other cookies.")}
+  ${row("Your own keys only", "Every user brings their own debrid and indexer keys. This instance never lends the operator's accounts to visitors.")}
+  ${row("Server logs", "Quantum logs errors by route pattern only, never full addon URLs. Access logging at the proxy is switched off for Quantum, so request paths (which carry your settings) are not written to disk.")}
+  ${row("The file index", "A public, server-wide list of hoster links found on public forums, feeds and search engines. It records links and titles, never who searched for what.")}
+</div>
+<section class="section"><div class="section-head"><div><span class="eyebrow">18+</span><h2>Adult content is opt-in and age-confirmed</h2></div></div>
+<div class="glass panel stack">
+  <p>Everything is safe by default. File search runs in safe mode, which skips adult sources and hides anything that is not clearly a mainstream release. Adult catalogs in Stremio are off unless you switch them on.</p>
+  <p>Both require you to confirm that you are at least 18 years old and that adult content is legal where you are: the 18+ page for file search, and an explicit confirmation in Configure for adult catalogs. Do not use these features if that is not true for you.</p>
+  <p>Quantum hosts no files. It lists links third parties already published and resolves them through your own accounts. You are responsible for complying with the law where you live and with the terms of the services you use.</p>
+</div></section>
+<p class="hint mt-lg">Self-hosting? The source is public: <a href="https://github.com/wckdboy/quantum-stremio" rel="noreferrer">github.com/wckdboy/quantum-stremio</a>. Operators of other instances set their own policies.</p>`,
   });
 }
 

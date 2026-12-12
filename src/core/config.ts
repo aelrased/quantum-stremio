@@ -706,8 +706,8 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
 }
 
 /**
- * The server config with every credential removed: debrid keys, Newznab/Torznab/Prowlarr
- * indexers (they carry API keys), adult-metadata keys, hoster logins and forum cookies.
+ * Strip every secret from the server config. That means the debrid tokens, all indexer entries
+ * (each embeds a token), adult-metadata tokens, hoster logins and the forum cookie.
  * What remains (public URL, public feeds, index settings) is safe to apply to anyone's request.
  */
 export function withoutCredentials(config: Config): Config {

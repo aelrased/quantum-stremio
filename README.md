@@ -124,7 +124,9 @@ FileJoker has no public search, so Quantum keeps a **local index** of file-host 
 the third-party RSS feeds, forum listings and search-engine dorks you configure. FileJoker's
 `robots.txt` is `Disallow: /`, so **Quantum never crawls FileJoker itself**.
 
-- Browser search at `/files` (`?q=…&h=filejoker`, `sort=newest`) and JSON at `/api/files?q=…`.
+- **Public:** anyone can browse the newest links at `/files` or search (`?q=…&h=filejoker`,
+  `sort=newest`); JSON at `/api/files`. Visitors who saved their settings on the device open links
+  through their own debrid account.
 - **Safe by default.** Safe search skips adult sources and shows only links that look like
   mainstream releases (a year, `S01E02` or a fansub name) with no adult markers. Visitors opt into
   **18+ mode** on `/files/adult` (stored in an `HttpOnly` cookie for that browser); it searches adult
@@ -172,11 +174,12 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/p/:token` · `/d/:token` | Play · download (resolve + redirect/proxy) |
 | `/x/:token` | Stream proxy (HLS-aware) |
 | `/img/:token` | Poster/image proxy (sealed source URL) |
-| `/l/:token` | Resolve a file-hoster link and redirect |
+| `/l/:token` · `/:config/l/:token` | Resolve a file-hoster link and redirect (the second form unlocks through the visitor's own accounts) |
 | `/files` · `/api/files` | Browser · JSON file search (safe by default; `nsfw=1` or 18+ mode for adult) |
 | `/files/adult` · `POST /files/mode` | 18+ confirmation · set or clear the file-search mode cookie |
 | `/api/files/status` · `/api/files/refresh` | Index status · refresh (`x-index-token`) |
 | `/configure` · `/:config/configure` | Configurator (the second form reloads an existing link's settings) |
+| `/privacy` | What is stored (no accounts, no analytics) and the 18+ policy |
 | `/health` | Readiness and configured-provider summary |
 
 ## Development

@@ -80,6 +80,7 @@ function footer(baseUrl: string): string {
       <a href="${esc(baseUrl)}/manifest.json">Manifest</a>
       <a href="${esc(baseUrl)}/health">Status</a>
       <a href="${REPO_URL}" rel="noreferrer">Source</a>
+      <a href="${esc(baseUrl)}/privacy">Privacy</a>
       <a href="${REPO_URL}/issues" rel="noreferrer">Report an issue</a>
     </nav>
   </div>

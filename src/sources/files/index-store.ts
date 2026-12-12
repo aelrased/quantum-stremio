@@ -249,3 +249,45 @@ export async function saveFileIndex(state: FileIndexState, path = fileIndexPath(
   await writeFile(tmp, JSON.stringify(payload), "utf8");
   await rename(tmp, path);
 }
+
+export interface FileIndexOverview {
+  total: number;
+  /** Links per hoster id. */
+  hosts: Record<string, number>;
+  /** Distinct source labels (feeds, pages, dork queries) that contributed links. */
+  sources: number;
+}
+
+const overviewCache = new WeakMap<FileIndexEntry[], FileIndexOverview>();
+
+/** Counts for the public index overview, memoised per loaded entries array. */
+export function fileIndexOverview(entries: FileIndexEntry[]): FileIndexOverview {
+  const cached = overviewCache.get(entries);
+  if (cached) return cached;
+  const hosts: Record<string, number> = {};
+  const sources = new Set<string>();
+  for (const entry of entries) {
+    hosts[entry.hoster] = (hosts[entry.hoster] ?? 0) + 1;
+    for (const label of entry.source.split(",")) {
+      const trimmed = label.trim();
+      if (trimmed) sources.add(trimmed);
+    }
+  }
+  const overview = { total: entries.length, hosts, sources: sources.size };
+  overviewCache.set(entries, overview);
+  return overview;
+}
+
+/** Newest-first slice of the index for browsing without a query. */
+export function browseFileIndex(
+  entries: FileIndexEntry[],
+  opts: { hoster?: string; page?: number; perPage?: number } = {},
+): { entries: FileIndexEntry[]; hasMore: boolean; page: number } {
+  const perPage = Math.max(1, Math.min(120, opts.perPage ?? 48));
+  const page = Math.max(1, Math.min(500, Math.floor(opts.page ?? 1)));
+  const filtered = (opts.hoster ? entries.filter((e) => e.hoster === opts.hoster) : entries)
+    .slice()
+    .sort((a, b) => b.addedAt - a.addedAt);
+  const start = (page - 1) * perPage;
+  return { entries: filtered.slice(start, start + perPage), hasMore: filtered.length > start + perPage, page };
+}

@@ -22,7 +22,15 @@ import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
-import { adultConfirmPage, configurePage, errorPage, filesPage, landingPage, type FileResultView } from "./pages.js";
+import {
+  adultConfirmPage,
+  configurePage,
+  errorPage,
+  filesPage,
+  landingPage,
+  privacyPage,
+  type FileResultView,
+} from "./pages.js";
 import {
   type ContentMode,
   entriesForMode,
@@ -33,7 +41,14 @@ import {
 import { ASSETS } from "./assets.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
-import { fileIndexPath, loadFileIndex, searchFileIndex, type FileIndexState } from "../sources/files/index-store.js";
+import {
+  browseFileIndex,
+  fileIndexOverview,
+  fileIndexPath,
+  loadFileIndex,
+  searchFileIndex,
+  type FileIndexState,
+} from "../sources/files/index-store.js";
 import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { selectPresets } from "../sources/files/presets.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
@@ -192,7 +207,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/sitemap.xml", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
-    const urls = [`${base}/`, `${base}/configure`];
+    const urls = [`${base}/`, `${base}/configure`, `${base}/privacy`];
     const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((url) => `  <url><loc>${url}</loc></url>`)
       .join("\n")}\n</urlset>\n`;
@@ -270,6 +285,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     );
   };
   app.get("/configure", configureHandler);
+  app.get("/privacy", async (req, reply) => {
+    sendHtml(reply, privacyPage(requestBaseUrl(envConfig, req)));
+  });
   app.get("/:cfg/configure", configureHandler);
 
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {
@@ -485,7 +503,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
     const state = await getIndex();
     const searchOpts = { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) };
-    const indexedEntries = q ? searchFileIndex(entriesForMode(state.entries, mode), q, searchOpts) : [];
+    const visible = entriesForMode(state.entries, mode);
+    const page = Math.max(1, Number((req.query as { p?: string }).p ?? 1) || 1);
+    const browse = q
+      ? undefined
+      : browseFileIndex(visible, { ...(hosterFilter ? { hoster: hosterFilter } : {}), page });
+    const indexedEntries = q ? searchFileIndex(visible, q, searchOpts) : (browse?.entries ?? []);
     // Tell safe-mode visitors that more exists, without showing any of it.
     const hidden =
       q && !adult ? Math.max(0, searchFileIndex(state.entries, q, searchOpts).length - indexedEntries.length) : 0;
@@ -502,6 +525,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         sort,
         mode,
         hidden,
+        ...(browse ? { browse: { page: browse.page, hasMore: browse.hasMore } } : {}),
+        overview: {
+          ...fileIndexOverview(visible),
+          refreshHours: envConfig.files?.index?.refreshHours ?? 6,
+          all: state.entries.length,
+        },
         index: { total: state.entries.length, updatedAt: state.updatedAt },
       }),
     );
@@ -584,12 +613,17 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       }));
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
+      const apiPage = Math.max(1, Number((req.query as { page?: string }).page ?? 1) || 1);
       const indexedEntries = q
         ? searchFileIndex(entriesForMode(state.entries, mode), q, {
             limit,
             ...(hosterFilter ? { hoster: hosterFilter } : {}),
           })
-        : [];
+        : browseFileIndex(entriesForMode(state.entries, mode), {
+            ...(hosterFilter ? { hoster: hosterFilter } : {}),
+            page: apiPage,
+            perPage: limit,
+          }).entries;
       if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
       const indexed = indexedEntries
         .filter((entry) => !seen.has(entry.url))
@@ -625,6 +659,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     sendJson(reply, {
       entries: state.entries.length,
       updatedAt: state.updatedAt,
+      hosts: fileIndexOverview(state.entries).hosts,
+      sourceCount: fileIndexOverview(state.entries).sources,
       sources: {
         feeds: envConfig.files?.feeds?.map((feed) => feed.name) ?? [],
         pages: envConfig.files?.index?.pages?.map((page) => page.name) ?? [],
@@ -672,10 +708,22 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
   });
 
-  app.get("/l/:token", async (req, reply) => {
+  // Hoster links from file search. `/l/<token>` uses no credentials (keyless hosts open directly,
+  // others open the hoster page); `/<cfg>/l/<token>` unlocks through the visitor's own accounts.
+  const hosterLinkHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    const params = req.params as { token?: string; cfg?: string };
+    let config = publicConfig;
+    if (params.cfg) {
+      try {
+        config = effectiveConfig(decodeConfig(params.cfg), publicConfig);
+      } catch {
+        return reply.code(400).send("Invalid addon settings in link");
+      }
+    }
     let payload: { u?: string; h?: string };
     try {
-      payload = open<{ u?: string; h?: string }>((req.params as { token?: string }).token ?? "");
+      payload = open<{ u?: string; h?: string }>(params.token ?? "");
     } catch {
       return reply.code(400).send("Invalid link");
     }
@@ -685,7 +733,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       try {
         const resolved = await resolveHoster(target, {
           http,
-          config: publicConfig,
+          config,
           logger: logger.child({ route: "hoster" }),
         });
         if (resolved?.url) return reply.redirect(resolved.url);
@@ -694,7 +742,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       }
     }
     return reply.redirect(target);
-  });
+  };
+  app.get("/l/:token", hosterLinkHandler);
+  app.get("/:cfg/l/:token", hosterLinkHandler);
 
   app.setNotFoundHandler((req, reply) => {
     reply.code(404);

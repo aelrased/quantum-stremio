@@ -62,6 +62,13 @@ curl -sS http://localhost:7010/manifest.json | head -c 200
 
 Then open `http://localhost:7010/configure`, copy the install link and add it to Stremio.
 
+## Logging and privacy
+
+Addon URLs contain users' encoded settings, including their keys. Do not keep request-path access
+logs for Quantum. The reference deployment sets
+`traefik.http.routers.<router>.observability.accesslogs: "false"` on every Quantum and SearxNG
+router (Traefik ≥ 3.1). Quantum itself logs errors by route pattern only.
+
 ## Environment variables
 
 Every variable is optional. Credential variables (`RD_KEY`, `TB_KEY`, `AD_KEY`, `DL_KEY`,

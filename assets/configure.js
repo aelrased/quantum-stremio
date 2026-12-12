@@ -221,6 +221,8 @@
         Boolean(adult.tpdb) ||
         Boolean(adult.stashdb?.key));
     setChecked("adultCatalogs", adultOn);
+    // An existing link with adult content on was already confirmed when it was made.
+    setChecked("adultAge", adultOn);
     setChecked(
       "fileCatalogs",
       files.enabled !== false && (files.catalogs !== undefined ? files.catalogs : files.enabled === true),
@@ -383,6 +385,12 @@
     if (checked("showInMain")) adult.showInMain = true;
     else delete adult.showInMain;
     delete adult.enabled;
+    if (checked("adultCatalogs") && !checked("adultAge")) {
+      errors.push("Confirm you are 18 or older to turn on adult catalogs.");
+      markInvalid($("adultAge"), true);
+    } else markInvalid($("adultAge"), false);
+    const ageRow = $("adultAgeRow");
+    if (ageRow) ageRow.hidden = !checked("adultCatalogs");
     if (checked("adultCatalogs")) adult.enabled = true;
     else if (Object.keys(prune(clone(adult))).length) adult.enabled = false;
     if (adult.web && adult.web.enabled === false && !adult.web.sites && !adult.web.maxPerSite) delete adult.web;

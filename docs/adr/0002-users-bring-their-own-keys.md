@@ -26,6 +26,9 @@ Decision:
   old stream links stop drawing on the operator's accounts.
 - Server credentials remain available to the server's own background jobs (the file indexer and
   its dork backends).
+- `/files` unlocks hoster links with the visitor's own saved settings (`/<cfg>/l/<token>`), and
+  the hoster-resolution cache is keyed per account so unlocked links are never shared.
+- Proxy access logs are disabled for Quantum routers, since request paths carry users' settings.
 - The configurator offers an opt-in "Remember my settings on this device" that stores the encoded
   config in the visitor's `localStorage` only. The server still stores nothing per user.
 - `useServerKeys` keeps its meaning but only has an effect when sharing is on; the toggle is only

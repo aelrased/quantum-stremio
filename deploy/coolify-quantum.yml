@@ -1,6 +1,8 @@
 # Quantum behind the existing Coolify Traefik proxy (ultra).
 # On the host: cd /opt/quantum && docker compose -f deploy/coolify-quantum.yml up -d
 # The app publishes no host port; Traefik reaches it over the external "coolify" network.
+# Access logs are off for these routers: addon URLs carry users' encoded settings (their keys)
+# and search URLs carry queries. Quantum keeps no per-user data, so neither should the proxy.
 name: quantum
 
 services:
@@ -35,21 +37,25 @@ services:
       traefik.enable: "true"
       traefik.docker.network: coolify
       traefik.http.routers.quantum.rule: "Host(`qntm.okaycha.mp`)"
+      traefik.http.routers.quantum.observability.accesslogs: "false"
       traefik.http.routers.quantum.entrypoints: https
       traefik.http.routers.quantum.tls: "true"
       traefik.http.routers.quantum.tls.certresolver: letsencrypt
       traefik.http.routers.quantum.service: quantum
       traefik.http.routers.quantum.middlewares: quantum-secure,quantum-compress
       traefik.http.routers.quantum-http.rule: "Host(`qntm.okaycha.mp`)"
+      traefik.http.routers.quantum-http.observability.accesslogs: "false"
       traefik.http.routers.quantum-http.entrypoints: http
       traefik.http.routers.quantum-http.middlewares: quantum-redirect
       traefik.http.routers.quantum-sh.rule: "Host(`qntm.sh`)"
+      traefik.http.routers.quantum-sh.observability.accesslogs: "false"
       traefik.http.routers.quantum-sh.entrypoints: https
       traefik.http.routers.quantum-sh.tls: "true"
       traefik.http.routers.quantum-sh.tls.certresolver: letsencrypt
       traefik.http.routers.quantum-sh.service: quantum
       traefik.http.routers.quantum-sh.middlewares: quantum-secure,quantum-compress
       traefik.http.routers.quantum-sh-http.rule: "Host(`qntm.sh`)"
+      traefik.http.routers.quantum-sh-http.observability.accesslogs: "false"
       traefik.http.routers.quantum-sh-http.entrypoints: http
       traefik.http.routers.quantum-sh-http.middlewares: quantum-redirect
       traefik.http.middlewares.quantum-redirect.redirectscheme.scheme: https
@@ -86,21 +92,25 @@ services:
       traefik.enable: "true"
       traefik.docker.network: coolify
       traefik.http.routers.qntm-search.rule: "Host(`search.qntm.sh`)"
+      traefik.http.routers.qntm-search.observability.accesslogs: "false"
       traefik.http.routers.qntm-search.entrypoints: https
       traefik.http.routers.qntm-search.tls: "true"
       traefik.http.routers.qntm-search.tls.certresolver: letsencrypt
       traefik.http.routers.qntm-search.service: qntm-search
       traefik.http.routers.qntm-search.middlewares: qntm-search-secure,qntm-search-compress,qntm-search-ratelimit
       traefik.http.routers.qntm-search-alias.rule: "Host(`search.qntm.okaycha.mp`)"
+      traefik.http.routers.qntm-search-alias.observability.accesslogs: "false"
       traefik.http.routers.qntm-search-alias.entrypoints: https
       traefik.http.routers.qntm-search-alias.tls: "true"
       traefik.http.routers.qntm-search-alias.tls.certresolver: letsencrypt
       traefik.http.routers.qntm-search-alias.service: qntm-search
       traefik.http.routers.qntm-search-alias.middlewares: qntm-search-secure,qntm-search-compress,qntm-search-ratelimit
       traefik.http.routers.qntm-search-http.rule: "Host(`search.qntm.sh`)"
+      traefik.http.routers.qntm-search-http.observability.accesslogs: "false"
       traefik.http.routers.qntm-search-http.entrypoints: http
       traefik.http.routers.qntm-search-http.middlewares: qntm-search-redirect
       traefik.http.routers.qntm-search-alias-http.rule: "Host(`search.qntm.okaycha.mp`)"
+      traefik.http.routers.qntm-search-alias-http.observability.accesslogs: "false"
       traefik.http.routers.qntm-search-alias-http.entrypoints: http
       traefik.http.routers.qntm-search-alias-http.middlewares: qntm-search-redirect
       traefik.http.middlewares.qntm-search-redirect.redirectscheme.scheme: https

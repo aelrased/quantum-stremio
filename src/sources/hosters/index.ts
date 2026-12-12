@@ -1,3 +1,4 @@
+import { shortHash } from "../../core/tokens.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Config, Logger } from "../../core/types.js";
 import { createCache, cacheKey } from "../../core/cache.js";
@@ -200,7 +201,16 @@ async function viaDebrid(pageUrl: string, ctx: HosterResolveContext): Promise<Ho
 export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
   const hoster = hosterIdForUrl(pageUrl);
   if (!hoster) return undefined;
-  const cacheId = cacheKey(["hoster", hoster, pageUrl, configuredDebrids(ctx.config).join(",")]);
+  // Unlocked links are bound to the account that unlocked them, so the cache is per account:
+  // keyed by a hash of every credential that can take part, never shared between users.
+  const account = shortHash(
+    JSON.stringify([
+      configuredDebrids(ctx.config).map((id) => [id, ctx.config.debrid[id]]),
+      ctx.config.files?.hosters ?? {},
+    ]),
+    16,
+  );
+  const cacheId = cacheKey(["hoster", hoster, pageUrl, account]);
   return resolveCache.getOrSet(cacheId, 20 * 60_000, async () => {
     let url: URL;
     try {

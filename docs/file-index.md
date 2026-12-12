@@ -175,6 +175,16 @@ Where it is used:
 - `/files?q=…&h=filejoker` (browser) and `/api/files?q=…` (JSON), which merge the index with live
   file sources and support `sort=newest`.
 
+### Browsing and unlocking
+
+- `/files` without a query lists the newest visible links (48 per page, `?p=2…`) with per-host
+  counts and an overview (totals, contributing sources, last refresh). `/api/files` without `q`
+  pages the same way (`page`, `limit`).
+- "Open" links are `/l/<token>` (no credentials: keyless hosts resolve, others open the hoster
+  page). If the visitor saved their settings on the device, `assets/files.js` rewrites them to
+  `/<cfg>/l/<token>` so FileJoker, K2S and TezFiles unlock through the visitor's own accounts. The
+  hoster cache is keyed per account, so unlocked links are never served to someone else.
+
 ### Safe search and 18+ mode
 
 Most hoster links are unlabelled, so content safety is decided at query time by
