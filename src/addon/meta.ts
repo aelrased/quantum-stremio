@@ -5,6 +5,7 @@ import { buildAdultProviders } from "../sources/index.js";
 import { sceneToMeta } from "./catalog.js";
 import { unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
+import { proxyAddonImage } from "../core/images.js";
 
 export interface MetaDeps {
   http: HttpClient;
@@ -13,7 +14,7 @@ export interface MetaDeps {
   signal?: AbortSignal;
 }
 
-export async function handleMeta(
+async function handleMetaInner(
   config: Config,
   type: MediaType,
   id: string,
@@ -72,4 +73,15 @@ export async function handleMeta(
 
   const meta = await fetchCinemetaMeta(deps.http, type, id, deps.signal);
   return meta ? { meta } : {};
+}
+
+/** Meta handler that routes posters through the image proxy. */
+export async function handleMeta(
+  config: Config,
+  type: MediaType,
+  id: string,
+  deps: MetaDeps,
+): Promise<{ meta?: AddonMeta }> {
+  const result = await handleMetaInner(config, type, id, deps);
+  return result.meta ? { meta: proxyAddonImage(deps.baseUrl, result.meta) } : result;
 }

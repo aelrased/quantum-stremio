@@ -8,6 +8,13 @@ import { hosterIdForUrl, extractHosterLinks, resolveHoster } from "../src/source
 import { unrestrictWithDebrid } from "../src/debrid/index.js";
 import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
 import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
+import { extractPageEntries } from "../src/sources/files/indexer.js";
+import {
+  mergeFileIndex,
+  normalizeFileUrl,
+  parseFileIndex,
+  searchFileIndex,
+} from "../src/sources/files/index-store.js";
 import type { SourceContext } from "../src/sources/types.js";
 
 const logger = createLogger({ module: "test" });
@@ -214,4 +221,93 @@ test("resolveHoster falls back to debrid for FileJoker", async () => {
   });
   assert.equal(resolved?.url, "https://cdn.real-debrid.example/Scene.mp4");
   assert.equal(resolved?.filename, "Scene.mp4");
+});
+
+test("file index normalises, merges and searches FileJoker links", () => {
+  const a = normalizeFileUrl("https://FileJoker.net/abc1234/Scene.1080p.mp4?utm_source=x#top");
+  assert.equal(a, "https://filejoker.net/abc1234/Scene.1080p.mp4");
+  assert.equal(normalizeFileUrl("javascript:alert(1)"), undefined);
+
+  const entries = mergeFileIndex(
+    [
+      { url: "https://filejoker.net/abc1234/Scene.1080p.mp4", title: "Scene", hoster: "filejoker", source: "feed", addedAt: 1 },
+    ],
+    [
+      { url: "https://filejoker.net/abc1234/Scene.1080p.mp4", title: "Lena Paul - Scene 1080p", hoster: "filejoker", source: "page", addedAt: 2 },
+      { url: "https://k2s.cc/file/xyz/Other.720p.mkv", title: "Other", hoster: "keep2share", source: "feed", addedAt: 3 },
+    ],
+  );
+  assert.equal(entries.length, 2);
+  const merged = entries.find((entry) => entry.hoster === "filejoker");
+  assert.equal(merged?.title, "Lena Paul - Scene 1080p");
+  assert.equal(merged?.addedAt, 1);
+
+  assert.equal(searchFileIndex(entries, "lena paul 1080p", { limit: 5 }).length, 1);
+  assert.equal(searchFileIndex(entries, "lena paul", { hoster: "keep2share" }).length, 0);
+  assert.equal(searchFileIndex(entries, "other 720p", { hoster: "keep2share" }).length, 1);
+
+  const parsed = parseFileIndex(JSON.stringify({ v: 1, updatedAt: 42, entries: [{ ...merged }] }));
+  assert.equal(parsed.updatedAt, 42);
+  assert.equal(parsed.entries.length, 1);
+});
+
+test("index pages expose only hoster links with usable titles", () => {
+  const html = `<html><head><title>Latest releases</title></head><body>
+    <a href="https://filejoker.net/abc1234/Lena.Paul.OnlyFans.1080p.mp4">Lena.Paul.OnlyFans.1080p.mp4</a>
+    <a href="https://example.com/not-a-hoster">Ignore me</a>
+    <a href="/relative">Download</a>
+    <script>fetch("https://k2s.cc/file/xyz/Other.720p.mkv")</script>
+  </body></html>`;
+  const entries = extractPageEntries(html, "https://example.com/list", "Example");
+  const filejoker = entries.find((entry) => entry.hoster === "filejoker");
+  assert.ok(filejoker);
+  assert.match(filejoker.title, /Lena/);
+  assert.ok(entries.some((entry) => entry.hoster === "keep2share"));
+  assert.ok(entries.every((entry) => entry.url.startsWith("https://")));
+});
+
+test("file search merges the local index into the API and page", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+
+  const path = join(tmpdir(), `quantum-index-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/abc123/Lena.Paul.1080p.mp4",
+          title: "Lena Paul 1080p",
+          hoster: "filejoker",
+          source: "feed",
+          addedAt: Date.now(),
+        },
+      ],
+      updatedAt: Date.now(),
+    },
+    path,
+  );
+  const app = buildServer({
+    http: fakeHttp(() => ({ text: "<html><title>no results</title></html>" })),
+    logger,
+    envConfig: normalizeConfig({}),
+  });
+  try {
+    const api = await app.inject({ url: "/api/files?q=lena%20paul" });
+    assert.equal(api.statusCode, 200);
+    const body = api.json();
+    assert.ok(body.results.some((result: { indexed?: boolean }) => result.indexed === true));
+
+    const page = await app.inject({ url: "/files?q=lena%20paul" });
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, /Lena Paul 1080p/);
+    assert.ok(!page.body.includes("background-image"));
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+  }
 });

@@ -1,9 +1,16 @@
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Source, SourceContext } from "../types.js";
+import { parseReleaseName } from "../../core/title.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
+import {
+  loadFileIndex,
+  normalizeFileUrl,
+  searchFileIndex,
+  type FileIndexEntry,
+} from "./index-store.js";
 
 export function filesEnabled(config: Config): boolean {
   return config.files?.enabled !== false;
@@ -88,3 +95,80 @@ export async function searchFiles(
 
 export { pornddRecent } from "./porndd.js";
 export { createRssSource, itemCandidates, parseFeed } from "./rss.js";
+
+let cachedIndex: { at: number; entries: FileIndexEntry[] } | undefined;
+const INDEX_CACHE_MS = 60_000;
+
+async function currentIndexEntries(): Promise<FileIndexEntry[]> {
+  if (cachedIndex && Date.now() - cachedIndex.at < INDEX_CACHE_MS) return cachedIndex.entries;
+  const state = await loadFileIndex();
+  cachedIndex = { at: Date.now(), entries: state.entries };
+  return state.entries;
+}
+
+function entryToCandidate(entry: FileIndexEntry): Candidate {
+  return {
+    key: `web:${entry.url}`,
+    title: entry.title,
+    parsed: parseReleaseName(entry.title),
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: entry.url,
+    hoster: entry.hoster,
+    webExtractor: entry.hoster,
+  };
+}
+
+/** Newest indexed links, for the "New files" catalog. */
+export async function indexedRecent(limit = 30): Promise<Candidate[]> {
+  try {
+    const entries = await currentIndexEntries();
+    return entries
+      .slice()
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, Math.max(1, Math.min(100, limit)))
+      .map(entryToCandidate);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Live file-host search merged with the local index. The index supplies
+ * FileJoker links instantly; live sources add anything newer.
+ */
+export async function searchFilesWithIndex(
+  config: Config,
+  query: SearchQuery,
+  ctx: FileSearchContext,
+  limit = 30,
+): Promise<Candidate[]> {
+  const live = await searchFiles(config, query, ctx, limit);
+  let indexed: Candidate[] = [];
+  try {
+    const entries = await currentIndexEntries();
+    indexed = searchFileIndex(entries, query.title, { limit, minCoverage: 0.5 }).map(entryToCandidate);
+  } catch {
+    indexed = [];
+  }
+  const seen = new Set<string>();
+  for (const candidate of live) {
+    if (!candidate.webUrl) continue;
+    const url = normalizeFileUrl(candidate.webUrl);
+    if (url) seen.add(url);
+  }
+  const merged = [
+    ...indexed.filter((candidate) => {
+      const url = candidate.webUrl ? normalizeFileUrl(candidate.webUrl) : undefined;
+      return Boolean(url) && !seen.has(url as string);
+    }),
+    ...live,
+  ];
+  merged.sort((a, b) => {
+    const rankA = HOSTER_PRIORITY[a.hoster ?? "generic"] ?? 9;
+    const rankB = HOSTER_PRIORITY[b.hoster ?? "generic"] ?? 9;
+    return rankA - rankB;
+  });
+  return merged.slice(0, limit);
+}

@@ -10,6 +10,7 @@ services:
     environment:
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:7010}
       - SECRET_FILE=/data/quantum-secret
+      - FILE_INDEX_FILE=/data/file-index.json
     volumes:
       - quantum-data:/data
 

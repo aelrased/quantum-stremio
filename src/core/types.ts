@@ -55,6 +55,8 @@ export interface WebAdultConfig {
 }
 
 export interface AdultConfig {
+  /** Advertise adult catalogues in the manifest. Opt-in. */
+  enabled?: boolean;
   tpdb?: string;
   stashdb?: {
     url?: string;
@@ -80,9 +82,27 @@ export interface FileHosterConfig {
   gofile?: { token?: string };
 }
 
+export interface FileIndexPage {
+  name: string;
+  /** `{page}` is replaced with the page number when `pages` > 1. */
+  url: string;
+  pages?: number;
+}
+
+export interface FileIndexConfig {
+  /** Keep the local FileJoker/hoster index refreshed in the background. */
+  enabled?: boolean;
+  /** Refresh interval in hours. 0 disables automatic refreshes. */
+  refreshHours?: number;
+  /** Extra HTML listing pages to crawl for hoster links. */
+  pages?: FileIndexPage[];
+}
+
 export interface FilesConfig {
   /** File-sharing forums, RSS feeds and file-hoster link resolution. */
   enabled?: boolean;
+  /** Advertise the file-host catalogs in the manifest. Opt-in. */
+  catalogs?: boolean;
   porndd?: boolean;
   smg?: boolean;
   /** forums.socialmediagirls.com session cookie (for hidden links). */
@@ -92,6 +112,8 @@ export interface FilesConfig {
   /** Arbitrary RSS feeds, adult or not. */
   feeds?: RssFeedConfig[];
   hosters?: FileHosterConfig;
+  /** Local searchable index of hoster links. */
+  index?: FileIndexConfig;
   /** Maximum file links returned per thread/item. */
   maxLinks?: number;
 }

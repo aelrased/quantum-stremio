@@ -1,0 +1,128 @@
+import type { HttpClient } from "./http.js";
+import type { Logger } from "./types.js";
+import { createCache } from "./cache.js";
+import { seal, open } from "./tokens.js";
+
+/**
+ * Posters from adult sites, file hosts and RSS feeds are inconsistent about
+ * hotlink protection, referer checks and CORS. Serving them through our own
+ * endpoint gives Stremio and the browser one stable, cacheable image URL and
+ * lets us supply the referer the origin expects.
+ */
+
+const imageCache = createCache<{ data: Buffer; type: string }>({ max: 400, ttlMs: 24 * 60 * 60_000 });
+const MAX_BYTES = 8 * 1024 * 1024;
+
+const IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+  "image/svg+xml",
+]);
+
+function isPublicHost(host: string): boolean {
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (host.includes(":")) return false; // IPv6 literal; not needed for posters
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    if (/^(?:0|10|127)\./.test(host)) return false;
+    if (/^169\.254\./.test(host)) return false;
+    if (/^192\.168\./.test(host)) return false;
+    if (/^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) return false;
+    if (/^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return false;
+    return true;
+  }
+  return true;
+}
+
+export function isValidImageUrl(raw: string | undefined): raw is string {
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (url.username || url.password) return false;
+    if (url.port && url.port !== "80" && url.port !== "443") return false;
+    return isPublicHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A stable image URL on this addon, or the original if it is already ours. */
+export function imageProxyUrl(baseUrl: string, raw: string | undefined): string | undefined {
+  if (!isValidImageUrl(raw)) return undefined;
+  if (raw.startsWith(`${baseUrl}/`)) return raw;
+  return `${baseUrl}/img/${seal({ u: raw })}`;
+}
+
+/** Decode an `/img/:token` path into its source URL. */
+export function imageSourceFromToken(token: string): string | undefined {
+  try {
+    const payload = open<{ u?: string }>(token);
+    return isValidImageUrl(payload.u) ? payload.u : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface ImageFields {
+  poster?: string;
+  background?: string;
+  logo?: string;
+}
+
+/**
+ * Rewrite the image fields of a Stremio meta object through `/img/:token`.
+ * Invalid or already-local URLs are left as they are so a bad poster can never
+ * make a result disappear.
+ */
+export function proxyAddonImage<T extends ImageFields>(baseUrl: string, item: T): T {
+  return {
+    ...item,
+    ...(item.poster ? { poster: imageProxyUrl(baseUrl, item.poster) ?? item.poster } : {}),
+    ...(item.background ? { background: imageProxyUrl(baseUrl, item.background) ?? item.background } : {}),
+    ...(item.logo ? { logo: imageProxyUrl(baseUrl, item.logo) ?? item.logo } : {}),
+  };
+}
+
+export interface ImageFetchContext {
+  http: HttpClient;
+  logger: Logger;
+  signal?: AbortSignal;
+}
+
+export async function fetchProxiedImage(
+  source: string,
+  ctx: ImageFetchContext,
+): Promise<{ data: Buffer; type: string } | undefined> {
+  const cached = imageCache.get(source);
+  if (cached) return cached;
+  try {
+    const url = new URL(source);
+    const response = await ctx.http.raw(source, {
+      timeoutMs: 12_000,
+      signal: ctx.signal,
+      headers: {
+        accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
+        referer: `${url.origin}/`,
+      },
+    });
+    if (!response.ok) return undefined;
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > MAX_BYTES) return undefined;
+    const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!IMAGE_TYPES.has(type)) return undefined;
+    const data = Buffer.from(await response.arrayBuffer());
+    if (!data.length || data.length > MAX_BYTES) return undefined;
+    const result = { data, type };
+    imageCache.set(source, result);
+    return result;
+  } catch (error) {
+    ctx.logger.debug(
+      { err: error instanceof Error ? error.message : String(error), source: source.slice(0, 160) },
+      "image proxy failed",
+    );
+    return undefined;
+  }
+}

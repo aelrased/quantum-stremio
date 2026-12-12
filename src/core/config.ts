@@ -5,6 +5,8 @@ import {
   type DebridId,
   type DebridKeys,
   type FileHosterConfig,
+  type FileIndexConfig,
+  type FileIndexPage,
   type FiltersConfig,
   type FilesConfig,
   type NewznabIndexerConfig,
@@ -258,6 +260,7 @@ function normalizeWeb(raw: unknown): WebAdultConfig | undefined {
 
 function normalizeAdult(raw: unknown): AdultConfig | undefined {
   if (!isRecord(raw)) return undefined;
+  const enabled = cleanBool(raw.enabled);
   const tpdb = cleanKey(raw.tpdb);
   const showInMain = cleanBool(raw.showInMain);
   let stashdb: AdultConfig["stashdb"];
@@ -267,8 +270,9 @@ function normalizeAdult(raw: unknown): AdultConfig | undefined {
     if (url || key) stashdb = { ...(url ? { url } : {}), ...(key ? { key } : {}) };
   }
   const web = normalizeWeb(raw.web);
-  if (!tpdb && !stashdb && !web && showInMain === undefined) return undefined;
+  if (!tpdb && !stashdb && !web && showInMain === undefined && enabled === undefined) return undefined;
   return {
+    ...(enabled !== undefined ? { enabled } : {}),
     ...(tpdb ? { tpdb } : {}),
     ...(stashdb ? { stashdb } : {}),
     ...(web ? { web } : {}),
@@ -279,6 +283,7 @@ function normalizeAdult(raw: unknown): AdultConfig | undefined {
 function normalizeFiles(raw: unknown): FilesConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const enabled = cleanBool(raw.enabled);
+  const catalogs = cleanBool(raw.catalogs);
   const porndd = cleanBool(raw.porndd);
   const smg = cleanBool(raw.smg);
   const smgCookie = cleanString(raw.smgCookie, 4096);
@@ -336,26 +341,59 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     }
   }
 
+  let index: FileIndexConfig | undefined;
+  if (isRecord(raw.index)) {
+    const idxEnabled = cleanBool(raw.index.enabled);
+    const refreshHours = cleanNumber(raw.index.refreshHours, 0, 168);
+    let pages: FileIndexPage[] | undefined;
+    if (Array.isArray(raw.index.pages)) {
+      const out: FileIndexPage[] = [];
+      for (const entry of raw.index.pages.slice(0, 20)) {
+        if (!isRecord(entry)) continue;
+        const url = cleanUrl(entry.url, "Index page URL");
+        if (!url) continue;
+        const count = cleanNumber(entry.pages, 1, 50);
+        out.push({
+          name: cleanString(entry.name, 48) ?? new URL(url).hostname,
+          url,
+          ...(count && count > 1 ? { pages: count } : {}),
+        });
+      }
+      if (out.length) pages = out;
+    }
+    if (idxEnabled !== undefined || refreshHours !== undefined || pages) {
+      index = {
+        ...(idxEnabled !== undefined ? { enabled: idxEnabled } : {}),
+        ...(refreshHours !== undefined ? { refreshHours } : {}),
+        ...(pages ? { pages } : {}),
+      };
+    }
+  }
+
   if (
     enabled === undefined &&
+    catalogs === undefined &&
     porndd === undefined &&
     smg === undefined &&
     !smgCookie &&
     !smgForums?.length &&
     !feeds &&
     !hosters &&
+    !index &&
     maxLinks === undefined
   ) {
     return undefined;
   }
   return {
     ...(enabled !== undefined ? { enabled } : {}),
+    ...(catalogs !== undefined ? { catalogs } : {}),
     ...(porndd !== undefined ? { porndd } : {}),
     ...(smg !== undefined ? { smg } : {}),
     ...(smgCookie ? { smgCookie } : {}),
     ...(smgForums?.length ? { smgForums } : {}),
     ...(feeds ? { feeds } : {}),
     ...(hosters ? { hosters } : {}),
+    ...(index ? { index } : {}),
     ...(maxLinks !== undefined ? { maxLinks } : {}),
   };
 }
@@ -523,6 +561,12 @@ export interface ServerEnv {
   TEZFILES_PASS?: string;
   GOFILE_TOKEN?: string;
   SMG_COOKIE?: string;
+  /** "false" disables the local file index. */
+  FILE_INDEX_ENABLED?: string;
+  /** Refresh interval in hours (0 disables the timer). */
+  FILE_INDEX_REFRESH_HOURS?: string;
+  /** JSON array of { name, url, pages? } listing pages to crawl. */
+  FILE_INDEX_PAGES?: string;
 }
 
 /** Keys and indexers the operator configured once, server-side. */
@@ -583,6 +627,18 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   if (env.TEZFILES_USER && env.TEZFILES_PASS) hosters.tezfiles = { user: env.TEZFILES_USER, password: env.TEZFILES_PASS };
   if (env.GOFILE_TOKEN) hosters.gofile = { token: env.GOFILE_TOKEN };
   if (Object.keys(hosters).length) files.hosters = hosters;
+  const index: Record<string, unknown> = {};
+  if (env.FILE_INDEX_ENABLED) index.enabled = !/^(?:0|false|no|off)$/i.test(env.FILE_INDEX_ENABLED);
+  if (env.FILE_INDEX_REFRESH_HOURS) index.refreshHours = Number(env.FILE_INDEX_REFRESH_HOURS);
+  if (env.FILE_INDEX_PAGES) {
+    try {
+      const parsed = JSON.parse(env.FILE_INDEX_PAGES);
+      if (Array.isArray(parsed)) index.pages = parsed;
+    } catch {
+      // Ignore malformed optional env JSON; surfacing it happens at startup.
+    }
+  }
+  if (Object.keys(index).length) files.index = index;
   if (Object.keys(files).length) raw.files = files;
   try {
     return normalizeConfig(raw);
@@ -659,4 +715,26 @@ export function adultSites(config: Config): string[] {
 
 export function animeEnabled(config: Config): boolean {
   return config.anime?.enabled !== false;
+}
+
+/**
+ * Adult catalogues are opt-in: a bare config must never advertise them.
+ * Supplying a TPDB/StashDB key or explicitly turning adult on counts as consent.
+ */
+export function adultEnabled(config: Config): boolean {
+  if (config.adult?.enabled === false) return false;
+  return (
+    config.adult?.enabled === true ||
+    config.adult?.showInMain === true ||
+    config.adult?.web?.enabled === true ||
+    Boolean(config.adult?.tpdb) ||
+    Boolean(config.adult?.stashdb?.key)
+  );
+}
+
+/** File-host catalogues are advertised only when the user opted in. */
+export function fileCatalogsEnabled(config: Config): boolean {
+  if (config.files?.enabled === false) return false;
+  if (config.files?.catalogs !== undefined) return config.files.catalogs;
+  return config.files?.enabled === true;
 }

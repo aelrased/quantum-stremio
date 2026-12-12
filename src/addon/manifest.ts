@@ -1,4 +1,5 @@
-import type { Manifest } from "../core/types.js";
+import { adultEnabled, fileCatalogsEnabled } from "../core/config.js";
+import type { Config, Manifest } from "../core/types.js";
 import { VERSION } from "../version.js";
 
 export const ADDON_ID = "community.quantum";
@@ -106,15 +107,141 @@ const FILE_GENRES = [
   "Turbo.cr",
 ];
 
-export function buildManifest(baseUrl: string, name?: string): Manifest {
-  const logo = `${baseUrl}/assets/icon.svg`;
+export function buildManifest(baseUrl: string, config: Config, name?: string): Manifest {
+  const logo = `${baseUrl}/assets/icon.png`;
+  const adult = adultEnabled(config);
+  const files = fileCatalogsEnabled(config);
+  const catalogs: Manifest["catalogs"] = [
+    {
+      type: "movie",
+      id: "quantum-movies",
+      name: "Quantum · Search movies",
+      extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+    },
+    {
+      type: "series",
+      id: "quantum-series",
+      name: "Quantum · Search series",
+      extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+    },
+    {
+      type: "movie",
+      id: "quantum-movies-discover",
+      name: "Quantum · Movies",
+      extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
+      genres: MOVIE_GENRES,
+    },
+    {
+      type: "series",
+      id: "quantum-series-discover",
+      name: "Quantum · Series",
+      extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
+      genres: SERIES_GENRES,
+    },
+    {
+      type: "movie",
+      id: "quantum-movies-rating",
+      name: "Quantum · Top rated",
+      extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
+      genres: MOVIE_GENRES,
+    },
+    {
+      type: "series",
+      id: "quantum-series-rating",
+      name: "Quantum · Top rated series",
+      extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
+      genres: SERIES_GENRES,
+    },
+    {
+      type: "series",
+      id: "quantum-anime",
+      name: "Quantum · Anime",
+      extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+      genres: ANIME_GENRES,
+    },
+    {
+      type: "series",
+      id: "quantum-anime-trending",
+      name: "Quantum · Anime trending",
+      extra: [{ name: "skip" }],
+      genres: ANIME_GENRES,
+    },
+    {
+      type: "series",
+      id: "quantum-anime-season",
+      name: "Quantum · This season",
+      extra: [{ name: "skip" }],
+      genres: ANIME_GENRES,
+    },
+    {
+      type: "movie",
+      id: "quantum-anime-movies",
+      name: "Quantum · Anime films",
+      extra: [{ name: "search" }, { name: "skip" }],
+      genres: ANIME_GENRES,
+    },
+    {
+      type: "movie",
+      id: "quantum-archive",
+      name: "Quantum · Public domain",
+      extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+    },
+  ];
+
+  if (adult) {
+    catalogs.push(
+      {
+        type: "movie",
+        id: "quantum-adult",
+        name: "Quantum · Adult",
+        extra: [
+          { name: "search", isRequired: true },
+          { name: "genre", options: ADULT_GENRES },
+          { name: "skip" },
+        ],
+        genres: ADULT_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-adult-recent",
+        name: "Quantum · Adult new",
+        extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
+        genres: ADULT_GENRES,
+      },
+    );
+  }
+
+  if (files) {
+    catalogs.push(
+      {
+        type: "movie",
+        id: "quantum-files",
+        name: "Quantum · File search",
+        extra: [
+          { name: "search", isRequired: true },
+          { name: "genre", options: FILE_GENRES },
+          { name: "skip" },
+        ],
+        genres: FILE_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-files-recent",
+        name: "Quantum · New files",
+        extra: [{ name: "genre", options: FILE_GENRES }, { name: "skip" }],
+        genres: FILE_GENRES,
+      },
+    );
+  }
+
   return {
     id: ADDON_ID,
     version: VERSION,
     name: name?.trim() || "Quantum",
     description:
-      "Quantum — one orbit for everything: torrents, Usenet, anime, public-domain film and adult, " +
-      "resolved through every debrid account you own. Smart search, cached-first streams, subtitles.",
+      "Quantum — every source you already use, in one Stremio addon: torrents, Usenet, anime, " +
+      "public-domain film and your own file feeds, resolved through the debrid accounts you pay for. " +
+      "Relevance-ranked, deduplicated, cached-first.",
     logo,
     background: `${baseUrl}/assets/background.svg`,
     types: ["movie", "series"],
@@ -139,122 +266,11 @@ export function buildManifest(baseUrl: string, name?: string): Manifest {
         idPrefixes: ["tt"],
       },
     ],
-    catalogs: [
-      {
-        type: "movie",
-        id: "quantum-movies",
-        name: "Quantum · Search movies",
-        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
-      },
-      {
-        type: "series",
-        id: "quantum-series",
-        name: "Quantum · Search series",
-        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
-      },
-      {
-        type: "movie",
-        id: "quantum-movies-discover",
-        name: "Quantum · Movies",
-        extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
-        genres: MOVIE_GENRES,
-      },
-      {
-        type: "series",
-        id: "quantum-series-discover",
-        name: "Quantum · Series",
-        extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
-        genres: SERIES_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-movies-rating",
-        name: "Quantum · Top rated",
-        extra: [{ name: "genre", options: MOVIE_GENRES }, { name: "skip" }],
-        genres: MOVIE_GENRES,
-      },
-      {
-        type: "series",
-        id: "quantum-series-rating",
-        name: "Quantum · Top rated series",
-        extra: [{ name: "genre", options: SERIES_GENRES }, { name: "skip" }],
-        genres: SERIES_GENRES,
-      },
-      {
-        type: "series",
-        id: "quantum-anime",
-        name: "Quantum · Anime",
-        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
-        genres: ANIME_GENRES,
-      },
-      {
-        type: "series",
-        id: "quantum-anime-trending",
-        name: "Quantum · Anime trending",
-        extra: [{ name: "skip" }],
-        genres: ANIME_GENRES,
-      },
-      {
-        type: "series",
-        id: "quantum-anime-season",
-        name: "Quantum · This season",
-        extra: [{ name: "skip" }],
-        genres: ANIME_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-anime-movies",
-        name: "Quantum · Anime films",
-        extra: [{ name: "search" }, { name: "skip" }],
-        genres: ANIME_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-archive",
-        name: "Quantum · Public domain",
-        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
-      },
-      {
-        type: "movie",
-        id: "quantum-adult",
-        name: "Quantum · Adult",
-        extra: [
-          { name: "search", isRequired: true },
-          { name: "genre", options: ADULT_GENRES },
-          { name: "skip" },
-        ],
-        genres: ADULT_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-adult-recent",
-        name: "Quantum · Adult new",
-        extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
-        genres: ADULT_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-files",
-        name: "Quantum · File search (FileJoker)",
-        extra: [
-          { name: "search", isRequired: true },
-          { name: "genre", options: FILE_GENRES },
-          { name: "skip" },
-        ],
-        genres: FILE_GENRES,
-      },
-      {
-        type: "movie",
-        id: "quantum-files-recent",
-        name: "Quantum · New files",
-        extra: [{ name: "genre", options: FILE_GENRES }, { name: "skip" }],
-        genres: FILE_GENRES,
-      },
-    ],
+    catalogs,
     idPrefixes: ["tt", "anilist:", "quantum:"],
     behaviorHints: {
       configurable: { url: `${baseUrl}/configure` },
-      adult: true,
+      ...(adult ? { adult: true } : {}),
     },
   };
 }

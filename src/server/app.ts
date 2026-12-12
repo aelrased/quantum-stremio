@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import {
@@ -17,9 +18,17 @@ import { handleMeta } from "../addon/meta.js";
 import { handleStream, type PlayToken } from "../addon/stream.js";
 import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
+import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
 import { configurePage, landingPage, filesPage, type FileResultView } from "./pages.js";
-import { pornddRecent, searchFiles } from "../sources/files/index.js";
+import { searchFiles } from "../sources/files/index.js";
+import {
+  fileIndexPath,
+  loadFileIndex,
+  searchFileIndex,
+  type FileIndexState,
+} from "../sources/files/index-store.js";
+import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
 import { formatBytes } from "../core/util.js";
 
@@ -28,11 +37,13 @@ export interface ServerOptions {
   logger?: Logger;
   envConfig?: Config;
   trustProxy?: boolean;
+  /** Refresh the local hoster index on a timer (production entry point). */
+  scheduleIndexRefresh?: boolean;
 }
 
-function asset(name: string): string {
+function asset(name: string): Buffer {
   const url = new URL(`../../assets/${name}`, import.meta.url);
-  return readFileSync(fileURLToPath(url), "utf8");
+  return readFileSync(fileURLToPath(url));
 }
 
 function requestBaseUrl(config: Config, req: FastifyRequest): string {
@@ -92,14 +103,33 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     routerOptions: { maxParamLength: 20_000 },
   });
 
-  let icon = "";
-  let background = "";
+  let icon: Buffer | "" = "";
+  let background: Buffer | "" = "";
   try {
-    icon = asset("icon.svg");
+    icon = asset("icon.png");
     background = asset("background.svg");
   } catch {
     // Assets are optional in constrained deployments.
   }
+
+  const indexFile = fileIndexPath();
+  let indexState: FileIndexState | undefined;
+  let indexLoadedAt = 0;
+  let indexTimer: ReturnType<typeof setInterval> | undefined;
+  let initialRefresh: ReturnType<typeof setTimeout> | undefined;
+  // Re-read periodically so an index built by `npm run index:files` in another
+  // process shows up without restarting the server.
+  const getIndex = async (): Promise<FileIndexState> => {
+    if (indexState && Date.now() - indexLoadedAt < 30_000) return indexState;
+    indexState = await loadFileIndex(indexFile);
+    indexLoadedAt = Date.now();
+    return indexState;
+  };
+
+  app.addHook("onClose", async () => {
+    if (indexTimer) clearInterval(indexTimer);
+    if (initialRefresh) clearTimeout(initialRefresh);
+  });
 
   app.get("/health", async (_req, reply) => {
     const providers = Object.keys(envConfig.debrid);
@@ -121,8 +151,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     });
   });
 
-  app.get("/assets/icon.svg", async (_req, reply) => {
-    reply.header("content-type", "image/svg+xml").header("cache-control", "public, max-age=86400").send(icon);
+  app.get("/assets/icon.png", async (_req, reply) => {
+    reply.header("content-type", "image/png").header("cache-control", "public, max-age=86400").send(icon);
   });
 
   app.get("/assets/background.svg", async (_req, reply) => {
@@ -130,6 +160,20 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .header("content-type", "image/svg+xml")
       .header("cache-control", "public, max-age=86400")
       .send(background);
+  });
+
+  app.get("/img/:token", async (req, reply) => {
+    const source = imageSourceFromToken((req.params as { token?: string }).token ?? "");
+    if (!source) return reply.code(400).send("Invalid image");
+    const image = await fetchProxiedImage(source, {
+      http,
+      logger: logger.child({ route: "img" }),
+    });
+    if (!image) return reply.code(404).send("Image unavailable");
+    return reply
+      .header("content-type", image.type)
+      .header("cache-control", "public, max-age=86400, stale-while-revalidate=604800")
+      .send(image.data);
   });
 
   app.get("/", async (req, reply) => {
@@ -145,7 +189,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {
     const config = resolveConfig(cfg, envConfig);
     const base = requestBaseUrl(config, req);
-    sendJson(reply, buildManifest(base, config.name));
+    sendJson(reply, buildManifest(base, config, config.name));
   };
 
   app.get("/manifest.json", manifestHandler(undefined));
@@ -284,6 +328,15 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   });
 
 
+  const entryToView = (base: string, entry: { url: string; title: string; hoster: string }): FileResultView => ({
+    title: entry.title,
+    hoster: entry.hoster,
+    hosterLabel: hosterLabel(entry.hoster),
+    source: "Index",
+    pageUrl: entry.url,
+    playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+  });
+
   const filesPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
     const q = String((req.query as { q?: string }).q ?? "").trim().slice(0, 200);
@@ -293,14 +346,17 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     try {
       candidates = q
         ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, 60)
-        : await pornddRecent({ config: envConfig, ...ctx }, 24);
+        : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
-    const filtered = hosterFilter
-      ? candidates.filter((candidate) => (candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "")) === hosterFilter)
-      : candidates;
-    const results: FileResultView[] = filtered
+    const filtered = candidates.filter((candidate) => {
+      const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
+      if (hosterFilter) return hoster === hosterFilter;
+      // Default view is file-host links; direct video sources are a chip away.
+      return hoster !== "porndd";
+    });
+    const live: FileResultView[] = filtered
       .filter((candidate) => Boolean(candidate.webUrl))
       .map((candidate) => {
         const webUrl = candidate.webUrl as string;
@@ -310,17 +366,31 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           hoster,
           hosterLabel: hosterLabel(hoster),
           source: candidate.sourceLabel,
-          ...(candidate.poster ? { poster: candidate.poster } : {}),
           ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
           playUrl: `${base}/l/${seal({ u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
         } satisfies FileResultView;
       });
-    reply.header("content-type", "text/html; charset=utf-8").send(filesPage(base, q, results, { hoster: hosterFilter }));
+
+    const state = await getIndex();
+    const indexed = q
+      ? searchFileIndex(state.entries, q, {
+          limit: 60,
+          ...(hosterFilter ? { hoster: hosterFilter } : {}),
+        }).map((entry) => entryToView(base, entry))
+      : [];
+    const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
+    const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, 80);
+
+    reply.header("content-type", "text/html; charset=utf-8").send(
+      filesPage(base, q, results, {
+        hoster: hosterFilter,
+        index: { total: state.entries.length, updatedAt: state.updatedAt },
+      }),
+    );
   };
   app.get("/files", filesPageHandler);
-  app.get("/leaks", filesPageHandler);
 
   const filesApiHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
@@ -332,24 +402,43 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     try {
       const found = q
         ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, limit)
-        : await pornddRecent({ config: envConfig, ...ctx }, limit);
-      const candidates = hosterFilter
-        ? found.filter((candidate) => (candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "")) === hosterFilter)
-        : found;
+        : [];
+      const candidates = found.filter((candidate) => {
+        const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
+        if (hosterFilter) return hoster === hosterFilter;
+        return hoster !== "porndd";
+      });
+      const live = candidates.map((candidate) => ({
+        title: candidate.title,
+        hoster: candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? null,
+        source: candidate.sourceLabel,
+        url: candidate.webUrl ?? null,
+        play: candidate.webUrl ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}` : null,
+        direct: candidate.direct === true,
+        ...(candidate.size ? { size: candidate.size } : {}),
+      }));
+      const state = await getIndex();
+      const seen = new Set(live.map((item) => item.url).filter(Boolean));
+      const indexed = q
+        ? searchFileIndex(state.entries, q, { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) })
+            .filter((entry) => !seen.has(entry.url))
+            .map((entry) => ({
+              title: entry.title,
+              hoster: entry.hoster,
+              source: "Index",
+              url: entry.url,
+              play: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+              direct: false,
+              indexed: true,
+              addedAt: entry.addedAt,
+            }))
+        : [];
       sendJson(reply, {
         query: q || null,
         hoster: hosterFilter || null,
-        count: candidates.length,
-        results: candidates.map((candidate) => ({
-          title: candidate.title,
-          hoster: candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? null,
-          source: candidate.sourceLabel,
-          url: candidate.webUrl ?? null,
-          play: candidate.webUrl ? `${base}/l/${seal({ u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}` : null,
-          direct: candidate.direct === true,
-          ...(candidate.poster ? { poster: candidate.poster } : {}),
-          ...(candidate.size ? { size: candidate.size } : {}),
-        })),
+        count: indexed.length + live.length,
+        index: { entries: state.entries.length, updatedAt: state.updatedAt },
+        results: [...indexed, ...live],
       });
     } catch (error) {
       reply.code(500);
@@ -357,7 +446,53 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
   };
   app.get("/api/files", filesApiHandler);
-  app.get("/api/leaks", filesApiHandler);
+
+  app.get("/api/files/status", async (_req, reply) => {
+    const state = await getIndex();
+    sendJson(reply, {
+      entries: state.entries.length,
+      updatedAt: state.updatedAt,
+      sources: {
+        feeds: envConfig.files?.feeds?.map((feed) => feed.name) ?? [],
+        pages: envConfig.files?.index?.pages?.map((page) => page.name) ?? [],
+      },
+      refreshHours: envConfig.files?.index?.refreshHours ?? 6,
+    });
+  });
+
+  const indexAuthorized = (req: FastifyRequest): boolean => {
+    const expected = process.env.FILE_INDEX_TOKEN;
+    if (!expected) return false;
+    const provided = req.headers["x-index-token"];
+    if (typeof provided !== "string") return false;
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
+  app.post("/api/files/refresh", async (req, reply) => {
+    if (!process.env.FILE_INDEX_TOKEN) {
+      return reply.code(404).send({ error: "File index refresh is disabled" });
+    }
+    if (!indexAuthorized(req)) {
+      return reply.code(401).send({ error: "Invalid index token" });
+    }
+    if (!hasIndexSources(envConfig)) {
+      return reply.code(400).send({ error: "No feeds or index pages configured" });
+    }
+    try {
+      const report = await refreshFileIndex(
+        envConfig,
+        { http, logger: logger.child({ route: "file-index" }) },
+        indexFile,
+      );
+      indexState = await loadFileIndex(indexFile);
+      sendJson(reply, report);
+    } catch (error) {
+      reply.code(500);
+      sendJson(reply, { error: String(error) });
+    }
+  });
 
   app.get("/l/:token", async (req, reply) => {
     let payload: { u?: string; h?: string };
@@ -382,6 +517,32 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
     return reply.redirect(target);
   });
+
+  if (opts.scheduleIndexRefresh && envConfig.files?.index?.enabled !== false && hasIndexSources(envConfig)) {
+    const hours = envConfig.files?.index?.refreshHours ?? 6;
+    const refresh = async (): Promise<void> => {
+      try {
+        const report = await refreshFileIndex(
+          envConfig,
+          { http, logger: logger.child({ route: "file-index" }) },
+          indexFile,
+        );
+        indexState = await loadFileIndex(indexFile);
+        logger.info(
+          { total: report.total, added: report.added, sources: report.sources.length },
+          "file index refreshed",
+        );
+      } catch (error) {
+        logger.warn({ err: String(error) }, "file index refresh failed");
+      }
+    };
+    initialRefresh = setTimeout(() => void refresh(), 5_000);
+    initialRefresh.unref?.();
+    if (hours > 0) {
+      indexTimer = setInterval(() => void refresh(), hours * 3_600_000);
+      indexTimer.unref?.();
+    }
+  }
 
   return app;
 }

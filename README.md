@@ -1,14 +1,14 @@
 # Quantum
 
-**The everything Stremio addon.** Quantum searches torrents, Usenet, anime, public-domain film and adult file hosts in parallel, checks which results are already cached on your debrid accounts, and plays them through a stable, encrypted link.
+**The everything Stremio addon.** Quantum searches torrents, Usenet, anime, public-domain film and your own file feeds in parallel, checks which results are already cached on your debrid accounts, and plays them through a stable, encrypted link.
 
 - **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV, Nyaa
 - **Anime:** AniList metadata, episode lists, seasonal and trending catalogs
 - **Public domain:** Internet Archive feature films, streamed directly
 - **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …), generic Torznab and Prowlarr
 - **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud
-- **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr and more — searched across PornDD, Social Media Girls and your own RSS feeds
-- **Adult:** ThePornDB (scenes, movies, JAV), StashDB, and direct search on eleven sites via `yt-dlp`
+- **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr — searchable through a local index of the feeds and pages you add
+- **Adult sources (opt-in):** ThePornDB, StashDB and direct site search; catalogues are only advertised when enabled
 - **Playback:** cached results first, on-demand resolution for the rest, encrypted play tokens that survive restarts, and a built-in proxy for HLS/web sources
 
 ## Quick start
@@ -20,7 +20,7 @@ npm run dev          # http://localhost:7010
 
 Open <http://localhost:7010/configure>, fill in your keys, generate the install link, and add it to Stremio. The plain <http://localhost:7010/manifest.json> works with no configuration and falls back to P2P torrents.
 
-There is also a browser file search at <http://localhost:7010/files> (JSON: `/api/files?q=…&h=filejoker`).
+There is also a browser file search at <http://localhost:7010/files> (JSON: `/api/files?q=…&h=filejoker`). FileJoker has no public search, so Quantum keeps a local index built from your feeds and listing pages — see [File hosts & file search](#file-hosts--file-search).
 
 Requires **Node.js 20.6+**. `yt-dlp` is optional; install it (`pipx install yt-dlp`) to enable direct adult-site search.
 
@@ -51,6 +51,11 @@ Server-side defaults can be set with environment variables. A user config fills 
 | `TORZNAB_INDEXERS` | JSON array for Jackett/Torznab endpoints (same shape) |
 | `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server |
 | `RSS_FEEDS` | JSON array of `{ "name", "url", "adult"? }` file feeds |
+| `FILE_INDEX_FILE` | Path to the persistent hoster index (default `.quantum-file-index.json`) |
+| `FILE_INDEX_ENABLED` | `false` disables the local index and its refresh timer |
+| `FILE_INDEX_REFRESH_HOURS` | Background refresh interval (default `6`, `0` disables the timer) |
+| `FILE_INDEX_PAGES` | JSON array of `{ "name", "url", "pages"? }` listing pages to crawl (`{page}` placeholder supported) |
+| `FILE_INDEX_TOKEN` | Enables `POST /api/files/refresh` when the `x-index-token` header matches |
 | `SMG_COOKIE` | `forums.socialmediagirls.com` session cookie (hidden file links) |
 | `FILEJOKER_API_KEY` | FileJoker API key (`api.filejoker.net`) |
 | `K2S_USER` / `K2S_PASS` | Keep2Share premium login |
@@ -75,19 +80,31 @@ See [`.env.example`](.env.example).
 
 ### Adult
 
-The `Quantum · Adult` catalogue searches ThePornDB/StashDB when keys are present, and falls back to adult torrents plus direct site search. `Quantum · Adult new` lists recent scenes. Web scenes are resolved with `yt-dlp` on playback and proxied with the right `Referer`.
+Adult catalogues are opt-in: they are only advertised in the manifest when `adult.enabled` is true, a ThePornDB/StashDB key is present, or you enable them in Configure. `Quantum · Adult` searches ThePornDB/StashDB when keys are present, and falls back to adult torrents plus direct site search. `Quantum · Adult new` lists recent scenes. Web scenes are resolved with `yt-dlp` on playback and proxied with the right `Referer`.
 
 ### File hosts & file search
 
-`Quantum · File search (FileJoker)` and `Quantum · New files` surface file-hoster links instead of torrents. Sources:
+`Quantum · File search` and `Quantum · New files` surface file-hoster links instead of torrents. They are opt-in catalogs (enable them in Configure or set `files.catalogs: true`). Sources:
 
+- **Local index** — the main path. FileJoker has no public search API, so Quantum crawls the RSS feeds and listing pages you configure, extracts FileJoker/K2S/TezFiles/GoFile/Bunkr/Turbo.cr links, and stores them in `.quantum-file-index.json` (or `FILE_INDEX_FILE`). Searches match indexed titles and filenames instantly, with no network round-trip.
 - **PornDD** — keyless search and RSS, resolved straight to MP4.
 - **Social Media Girls** — RSS/forum search; add `SMG_COOKIE` to reveal hidden links.
 - **RSS feeds** — any feed you add in Configure or `RSS_FEEDS`.
 
+Build the index once:
+
+```bash
+npm run index:files
+```
+
+The server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6 hours) and exposes:
+
+- `GET /api/files/status` — entry count, last update and configured sources.
+- `POST /api/files/refresh` — with `x-index-token: $FILE_INDEX_TOKEN`, crawl now.
+
 Links are recognised for **FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr**, streamable hosts (StreamTape, DoodStream, MixDrop, VOE) and direct MP4/M3U8. FileJoker results are ranked first. Keyless hosts resolve automatically. FileJoker, Keep2Share and TezFiles are unlocked by any configured debrid service (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud); a premium hoster API key/login also works.
 
-The browser tool is at `/files` (or `/leaks`), with a host filter and a JSON API at `/api/files`.
+The browser tool is at `/files`, with a host filter and a JSON API at `/api/files`.
 
 ### Anime & public domain
 
@@ -105,9 +122,12 @@ AniList supplies metadata, episode lists and the trending/season/film catalogs; 
 | `/p/:token` | Play (resolve + redirect/proxy) |
 | `/d/:token` | Download |
 | `/x/:token` | Proxy (HLS-aware) |
+| `/img/:token` | Poster/image proxy (sealed source URL) |
 | `/l/:token` | Resolve a file-hoster link and redirect |
 | `/files?q=…&h=filejoker` | Browser file search |
 | `/api/files?q=…` | JSON file search |
+| `/api/files/status` | Local index status |
+| `/api/files/refresh` | Refresh the local index (`x-index-token`) |
 | `/configure` | Web configuration |
 | `/health` | Readiness/config summary |
 

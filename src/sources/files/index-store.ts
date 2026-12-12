@@ -1,0 +1,214 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { normalizeText, significantTokens } from "../../core/title.js";
+import type { HosterId } from "../hosters/index.js";
+
+/**
+ * A local, persistent index of file-hoster links discovered in the feeds and
+ * listing pages an operator configures. FileJoker has no public search API, so
+ * this is the honest way to make it searchable: crawl once, search instantly,
+ * refresh in the background.
+ */
+
+export interface FileIndexEntry {
+  /** Normalised http(s) link. */
+  url: string;
+  /** Release/scene title as published by the source. */
+  title: string;
+  hoster: HosterId;
+  /** Human label of the feed or page the link came from. */
+  source: string;
+  /** Epoch milliseconds. */
+  addedAt: number;
+}
+
+export interface FileIndexState {
+  entries: FileIndexEntry[];
+  updatedAt: number;
+}
+
+export interface FileIndexFile extends FileIndexState {
+  v: number;
+}
+
+export const FILE_INDEX_VERSION = 1;
+export const FILE_INDEX_MAX_ENTRIES = 100_000;
+
+export function fileIndexPath(): string {
+  return resolve(process.env.FILE_INDEX_FILE ?? ".quantum-file-index.json");
+}
+
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Canonical form used for deduplication; undefined when not a usable link. */
+export function normalizeFileUrl(raw: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  if (!url.hostname.includes(".")) return undefined;
+  url.hash = "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(?:utm_|ref$|aff|affiliate|source$|src$)/i.test(key)) url.searchParams.delete(key);
+  }
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+  return url.toString();
+}
+
+/** The filename part of a hoster URL, used as a fallback title and match text. */
+export function fileIndexFilename(url: string): string {
+  try {
+    const name = decodeSegment(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
+    return name.replace(/[_+]+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+
+function mergeSourceLabels(a: string, b: string): string {
+  if (a === b) return a;
+  const labels = new Set<string>();
+  for (const label of `${a}, ${b}`.split(",")) {
+    const trimmed = label.trim();
+    if (trimmed) labels.add(trimmed);
+  }
+  return [...labels].join(", ").slice(0, 160);
+}
+
+/**
+ * Merge incoming entries into an existing index. Deduplicates by normalised
+ * URL, keeps the more descriptive title and the earliest discovery time, and
+ * caps the total so the file stays manageable.
+ */
+export function mergeFileIndex(
+  existing: FileIndexEntry[],
+  incoming: FileIndexEntry[],
+  max = FILE_INDEX_MAX_ENTRIES,
+): FileIndexEntry[] {
+  const byUrl = new Map<string, FileIndexEntry>();
+  for (const entry of existing) {
+    const url = normalizeFileUrl(entry.url);
+    if (url) byUrl.set(url, { ...entry, url });
+  }
+  for (const entry of incoming) {
+    const url = normalizeFileUrl(entry.url);
+    if (!url) continue;
+    const current = byUrl.get(url);
+    if (!current) {
+      byUrl.set(url, { ...entry, url });
+      continue;
+    }
+    const title =
+      entry.title.length > current.title.length ? entry.title : current.title;
+    byUrl.set(url, {
+      ...current,
+      title,
+      addedAt: Math.min(current.addedAt, entry.addedAt),
+      source: mergeSourceLabels(current.source, entry.source),
+    });
+  }
+  const merged = [...byUrl.values()].sort((a, b) => b.addedAt - a.addedAt);
+  return merged.length > max ? merged.slice(0, max) : merged;
+}
+
+export interface FileIndexSearchOptions {
+  limit?: number;
+  hoster?: string;
+  minCoverage?: number;
+}
+
+/**
+ * Rank index entries against a free-text query. Coverage of the query's
+ * significant tokens decides; recency breaks ties. No fuzzy noise.
+ */
+export function searchFileIndex(
+  entries: FileIndexEntry[],
+  query: string,
+  opts: FileIndexSearchOptions = {},
+): FileIndexEntry[] {
+  const tokens = significantTokens(query);
+  if (!tokens.length) return [];
+  const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
+  const minCoverage = opts.minCoverage ?? 0.6;
+  const scored: Array<{ entry: FileIndexEntry; coverage: number }> = [];
+  for (const entry of entries) {
+    if (opts.hoster && entry.hoster !== opts.hoster) continue;
+    const text = normalizeText(`${entry.title} ${fileIndexFilename(entry.url)}`);
+    const haystack = new Set(significantTokens(text));
+    let hits = 0;
+    for (const token of tokens) {
+      if (haystack.has(token)) hits += 1;
+      else if (token.length >= 4 && text.includes(token)) hits += 1;
+    }
+    const coverage = hits / tokens.length;
+    if (coverage < minCoverage) continue;
+    scored.push({ entry, coverage });
+  }
+  scored.sort((a, b) => b.coverage - a.coverage || b.entry.addedAt - a.entry.addedAt);
+  return scored.slice(0, limit).map((hit) => hit.entry);
+}
+
+/** Parse a stored index file, tolerating old or partial files. */
+export function parseFileIndex(text: string): FileIndexState {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { entries: [], updatedAt: 0 };
+  }
+  if (Array.isArray(raw)) {
+    return { entries: sanitizeEntries(raw), updatedAt: 0 };
+  }
+  if (!raw || typeof raw !== "object") return { entries: [], updatedAt: 0 };
+  const record = raw as Record<string, unknown>;
+  const updatedAt = typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt) ? record.updatedAt : 0;
+  return {
+    entries: sanitizeEntries(Array.isArray(record.entries) ? record.entries : []),
+    updatedAt,
+  };
+}
+
+function sanitizeEntries(raw: unknown[]): FileIndexEntry[] {
+  const out: FileIndexEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const url = typeof record.url === "string" ? normalizeFileUrl(record.url) : undefined;
+    if (!url) continue;
+    const hoster = typeof record.hoster === "string" ? (record.hoster as HosterId) : "generic";
+    out.push({
+      url,
+      title: typeof record.title === "string" ? record.title.slice(0, 400) : fileIndexFilename(url),
+      hoster,
+      source: typeof record.source === "string" ? record.source.slice(0, 120) : "index",
+      addedAt: typeof record.addedAt === "number" && Number.isFinite(record.addedAt) ? record.addedAt : 0,
+    });
+  }
+  return out;
+}
+
+export async function loadFileIndex(path = fileIndexPath()): Promise<FileIndexState> {
+  try {
+    return parseFileIndex(await readFile(path, "utf8"));
+  } catch {
+    return { entries: [], updatedAt: 0 };
+  }
+}
+
+/** Write atomically so a crash cannot truncate the index. */
+export async function saveFileIndex(state: FileIndexState, path = fileIndexPath()): Promise<void> {
+  const payload: FileIndexFile = { v: FILE_INDEX_VERSION, ...state };
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(payload), "utf8");
+  await rename(tmp, path);
+}

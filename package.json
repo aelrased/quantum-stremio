@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test tests/**/*.test.ts",
+    "index:files": "tsx src/scripts/index-files.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {

@@ -160,3 +160,48 @@ test("adult site defaults and filters apply", () => {
   ]);
   assert.equal(configuredDebrids(config).length, 0);
 });
+
+test("ranking drops results without a usable link", () => {
+  const broken: Candidate = {
+    key: "broken",
+    title: "The Matrix 1999 1080p BluRay",
+    protocol: "torrent",
+    sourceId: "test",
+    sourceLabel: "Test",
+    parsed: parseReleaseName("The Matrix 1999 1080p BluRay"),
+  };
+  const ranked = rankCandidates([broken], movieQuery, normalizeConfig({}));
+  assert.equal(ranked.length, 0);
+});
+
+test("adult and file catalogs are opt-in", async () => {
+  const { adultEnabled, fileCatalogsEnabled } = await import("../src/core/config.js");
+  assert.equal(adultEnabled(normalizeConfig({})), false);
+  assert.equal(adultEnabled(normalizeConfig({ adult: { enabled: true } })), true);
+  assert.equal(adultEnabled(normalizeConfig({ adult: { tpdb: "key" } })), true);
+  assert.equal(adultEnabled(normalizeConfig({ adult: { enabled: false, tpdb: "key" } })), false);
+
+  assert.equal(fileCatalogsEnabled(normalizeConfig({})), false);
+  assert.equal(fileCatalogsEnabled(normalizeConfig({ files: { enabled: true } })), true);
+  assert.equal(fileCatalogsEnabled(normalizeConfig({ files: { catalogs: true } })), true);
+  assert.equal(
+    fileCatalogsEnabled(normalizeConfig({ files: { feeds: [{ name: "f", url: "https://example.com/feed" }] } })),
+    false,
+  );
+});
+
+test("image proxy only accepts public http(s) images and round-trips", async () => {
+  const { isValidImageUrl, imageProxyUrl, imageSourceFromToken } = await import("../src/core/images.js");
+  assert.equal(isValidImageUrl("https://cdn.example.com/poster.jpg"), true);
+  assert.equal(isValidImageUrl("http://127.0.0.1/poster.png"), false);
+  assert.equal(isValidImageUrl("http://192.168.1.4/poster.png"), false);
+  assert.equal(isValidImageUrl("http://localhost/poster.png"), false);
+  assert.equal(isValidImageUrl("file:///etc/passwd"), false);
+  assert.equal(isValidImageUrl(undefined), false);
+
+  const proxied = imageProxyUrl("https://q.example", "https://cdn.example.com/poster.jpg");
+  assert.ok(proxied);
+  const token = proxied.split("/img/")[1] ?? "";
+  assert.equal(imageSourceFromToken(token), "https://cdn.example.com/poster.jpg");
+  assert.equal(imageSourceFromToken("garbage"), undefined);
+});

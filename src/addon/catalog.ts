@@ -6,9 +6,10 @@ import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/an
 import { animeEnabled } from "../core/config.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
-import { pornddRecent, searchFiles } from "../sources/files/index.js";
+import { indexedRecent, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
 import { archiveSource } from "../sources/torrent/archive.js";
 import { runSearch } from "../pipeline/search.js";
+import { proxyAddonImage } from "../core/images.js";
 import { packReleaseMeta } from "./ids.js";
 
 export interface CatalogDeps {
@@ -105,7 +106,7 @@ async function archiveMetas(
   }
 }
 
-export async function handleCatalog(
+async function handleCatalogInner(
   config: Config,
   type: MediaType,
   id: string,
@@ -255,7 +256,7 @@ export async function handleCatalog(
     return { metas: metas.slice(skip, skip + 60) };
   }
 
-  if (id === "quantum-files" || id === "quantum-files-recent" || id === "quantum-leaks" || id === "quantum-leaks-recent") {
+  if (id === "quantum-files" || id === "quantum-files-recent") {
     const ctx = {
       http: deps.http,
       logger: deps.logger,
@@ -265,20 +266,26 @@ export async function handleCatalog(
     const genre = extra.genre?.trim();
     let candidates: Candidate[];
     try {
-      candidates =
-        (id === "quantum-files-recent" || id === "quantum-leaks-recent") && !search
-          ? await pornddRecent({ config, ...ctx }, 30)
-          : await searchFiles(
-              config,
-              {
-                type: "movie",
-                title: search || genre || "onlyfans",
-                adult: true,
-                ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
-              },
-              ctx,
-              40,
-            );
+      if (id === "quantum-files-recent" && !search) {
+        candidates = await indexedRecent(40);
+        try {
+          candidates.push(...(await pornddRecent({ config, ...ctx }, 20)));
+        } catch (error) {
+          deps.logger.debug({ err: String(error) }, "recent file source failed");
+        }
+      } else {
+        candidates = await searchFilesWithIndex(
+          config,
+          {
+            type: "movie",
+            title: search || genre || "onlyfans",
+            adult: true,
+            ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
+          },
+          ctx,
+          40,
+        );
+      }
     } catch (error) {
       deps.logger.debug({ err: String(error) }, "file catalog failed");
       candidates = [];
@@ -287,6 +294,18 @@ export async function handleCatalog(
   }
 
   return { metas: [] };
+}
+
+/** Catalog handler that routes every poster/background through the image proxy. */
+export async function handleCatalog(
+  config: Config,
+  type: MediaType,
+  id: string,
+  extra: CatalogExtra,
+  deps: CatalogDeps,
+): Promise<{ metas: AddonMeta[] }> {
+  const result = await handleCatalogInner(config, type, id, extra, deps);
+  return { metas: result.metas.map((meta) => proxyAddonImage(deps.baseUrl, meta)) };
 }
 
 async function adultRecent(

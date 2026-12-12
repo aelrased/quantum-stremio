@@ -1,4 +1,5 @@
 import { keyHint } from "../core/logger.js";
+import { adultEnabled, fileCatalogsEnabled } from "../core/config.js";
 import type { Config } from "../core/types.js";
 
 function esc(value: string): string {
@@ -45,6 +46,9 @@ textarea{min-height:78px;resize:vertical;font-family:ui-monospace,SFMono-Regular
 #manifest-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 code{background:#0b101c;border:1px solid var(--line);border-radius:8px;padding:2px 6px;font-size:12.5px}
 nav{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 28px}
+details.adv{margin:0 0 16px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02);padding:10px 16px}
+details.adv>summary{cursor:pointer;color:#cfd6e6;font-weight:650;font-size:14px;padding:6px 0}
+details.adv fieldset{border:0;padding:6px 0 10px;background:none}
 .navlink{padding:7px 12px;border-radius:999px;color:var(--muted);font-size:13.5px;font-weight:550}
 .navlink:hover{background:rgba(255,255,255,.04);color:var(--text);text-decoration:none}
 .navlink.on{background:rgba(124,92,255,.14);color:#d5ccff;border:1px solid rgba(124,92,255,.3)}
@@ -87,7 +91,7 @@ function nav(baseUrl: string, active: "home" | "configure" | "files"): string {
     `<a class="navlink${active === key ? " on" : ""}" href="${esc(href)}">${esc(label)}</a>`;
   return `<nav>${item(baseUrl, "Overview", "home")}${item(`${baseUrl}/configure`, "Configure", "configure")}${item(
     `${baseUrl}/files`,
-    "Files",
+    "File search",
     "files",
   )}<a class="navlink" href="${esc(baseUrl)}/manifest.json" target="_blank" rel="noreferrer">Manifest</a></nav>`;
 }
@@ -109,27 +113,35 @@ export function landingPage(config: Config, baseUrl: string): string {
     "Quantum · Stremio addon",
     `${nav(baseUrl, "home")}
     <header class="hero">
-      <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
-      <div><h1>Quantum</h1><p class="tagline">One orbit for everything: torrents, Usenet, anime, public-domain cinema and adult file hosts — resolved through every debrid account you own.</p></div>
+      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
+      <div><h1>Quantum</h1><p class="tagline">One addon for every source you already use — torrents, Usenet, anime, public-domain film and your own feeds — streamed through the debrid accounts you already pay for.</p></div>
     </header>
     <div class="row">
       <a class="btn" href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">Install in Stremio</a>
       <a class="btn secondary" href="${esc(configure)}">Configure</a>
       <a class="btn secondary" href="${esc(filesUrl)}">File search</a>
     </div>
-    <div>${badges || '<span class="pill">No server keys configured — use Configure</span>'}</div>
-    <h2>What it does</h2>
+    <div>${badges || '<span class="pill">No debrid account configured yet — add one in Configure</span>'}</div>
+    <h2>One search, every service</h2>
     <div class="grid">
-      <div class="card"><h3>Everything, in parallel</h3><p>TPB, Knaben, YTS, EZTV, Torrents-CSV, Nyaa, Internet Archive, any Newznab or Torznab indexer and Prowlarr — fanned out at once and ranked by relevance.</p></div>
-      <div class="card"><h3>Anime done properly</h3><p>AniList metadata, episode lists and seasonal catalogs, paired with Nyaa torrents so new episodes appear as they air.</p></div>
-      <div class="card"><h3>File hosts</h3><p>Search PornDD, Social Media Girls and RSS feeds, then play FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links — unlocked by your debrid account.</p></div>
-      <div class="card"><h3>Adult + fetish</h3><p>ThePornDB and StashDB metadata, performer and JAV catalogs, plus direct search across eleven porn sites via yt-dlp.</p></div>
-      <div class="card"><h3>Play instantly</h3><p>Batched cache checks across TorBox, AllDebrid, Debrid-Link, Offcloud and Real-Debrid. Uncached torrents are materialised only on play.</p></div>
-      <div class="card"><h3>Private by design</h3><p>Configuration lives in the addon URL, play tokens are AES-256-GCM sealed, and the server stores nothing about what you watch.</p></div>
+      <div class="card"><h3>All the indexers at once</h3><p>The Pirate Bay, Knaben, YTS, EZTV, Torrents-CSV, Nyaa, Internet Archive, plus any Newznab or Torznab indexer and Prowlarr — queried in parallel and ranked by relevance.</p></div>
+      <div class="card"><h3>Torrents and Usenet</h3><p>NZBs are resolved through TorBox or Offcloud, so Usenet sits next to torrents in the same stream list.</p></div>
+      <div class="card"><h3>Anime, properly</h3><p>AniList metadata, episode lists and seasonal catalogs, paired with Nyaa releases so new episodes show up as they air.</p></div>
+      <div class="card"><h3>Your debrid accounts do the work</h3><p>Cache checks are batched across every provider you own. Cached releases are listed first; uncached ones are only materialised when you press play.</p></div>
+      <div class="card"><h3>File hosts, when you set them up</h3><p>FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links from the feeds and sources you add. The catalogs stay out of your Stremio board unless you enable them.</p></div>
+      <div class="card"><h3>Private by design</h3><p>No accounts. Configuration travels in the addon URL, play tokens are AES-256-GCM sealed, and the server stores nothing about what you watch.</p></div>
+    </div>
+    <h2>Safe by default</h2>
+    <p>Quantum is built to give you fewer, better results rather than a wall of noise:</p>
+    <div class="grid">
+      <div class="card"><h3>Only playable results</h3><p>Anything without a usable info hash, NZB or HTTP link is dropped before ranking. Dead entries never make it to Stremio.</p></div>
+      <div class="card"><h3>Duplicates merged</h3><p>The same release from five trackers becomes one stream with the best seeders and cache status, labelled with every source that had it.</p></div>
+      <div class="card"><h3>Junk filtered out</h3><p>CAM/TS rips are excluded, samples and absurd sizes are dropped, and a minimum seeder count is enforced by default.</p></div>
+      <div class="card"><h3>Adult is opt-in</h3><p>Adult and file-host catalogs are not advertised unless you enable them, and adult sources never run for ordinary movie or series searches unless you ask.</p></div>
     </div>
     <h2>Use it</h2>
     <p>Install the default manifest: <a href="${esc(manifest)}">${esc(manifest)}</a></p>
-    <p>Open <a href="${esc(configure)}">Configure</a> for your own debrid keys, indexers and filters, or try the <a href="${esc(filesUrl)}">FileJoker &amp; file-host search</a>.</p>
+    <p>Open <a href="${esc(configure)}">Configure</a> for your own debrid keys, indexers and filters, or try the <a href="${esc(filesUrl)}">file-host search</a>.</p>
     <p class="hint">Tip: set <code>PUBLIC_URL</code> behind a reverse proxy so generated links point at the right host.</p>`,
   );
 }
@@ -154,7 +166,7 @@ export function configurePage(config: Config, baseUrl: string): string {
     "Configure Quantum",
     `${nav(baseUrl, "configure")}
     <header>
-      <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
+      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
       <div><h1>Configure Quantum</h1><p>Everything is stored in the addon URL. Nothing is saved on the server.</p></div>
     </header>
     <p class="hint">${esc(hintText)}</p>
@@ -177,6 +189,14 @@ export function configurePage(config: Config, baseUrl: string): string {
         </div>
       </fieldset>
 
+      <fieldset><legend>Catalogs</legend>
+        <p class="hint">Quantum only advertises these in Stremio when you enable them. Ordinary movie, series, anime and public-domain catalogs are always included.</p>
+        <label class="check"><input type="checkbox" id="adultCatalogs" ${adultEnabled(config) ? "checked" : ""}/>
+          Show adult catalogs (opt-in)</label>
+        <label class="check"><input type="checkbox" id="fileCatalogs" ${fileCatalogsEnabled(config) ? "checked" : ""}/>
+          Show file-host catalogs (opt-in)</label>
+      </fieldset>
+
       <fieldset><legend>Usenet (Newznab) &amp; Prowlarr</legend>
         <label for="newznab">Newznab indexers — one per line: <code>Name | URL | API key | categories</code></label>
         <textarea id="newznab" placeholder="nzb.life | https://nzb.life/api | YOUR_KEY | 2000,5000">${esc(nzbValue)}</textarea>
@@ -186,14 +206,17 @@ export function configurePage(config: Config, baseUrl: string): string {
         </div>
       </fieldset>
 
-      <fieldset><legend>Adult metadata &amp; sites</legend>
+      <details class="adv">
+        <summary>Optional sources — adult metadata and file hosts</summary>
+        <p class="hint">These are off by default. Configure them only if you want those catalogs and searches.</p>
+        <fieldset><legend>Adult metadata &amp; sites</legend>
         <div class="two">
           <div><label for="tpdb">ThePornDB API key</label><input id="tpdb" type="password" autocomplete="off" value=""/></div>
           <div><label for="stashKey">StashDB API key</label><input id="stashKey" type="password" autocomplete="off" value=""/></div>
           <div><label for="stashUrl">StashDB GraphQL URL</label><input id="stashUrl" placeholder="https://stashdb.org/graphql" value="${esc(config.adult?.stashdb?.url ?? "")}"/></div>
         </div>
-        <label class="check"><input type="checkbox" id="webAdult" ${config.adult?.web?.enabled === false ? "" : "checked"}/>
-          Direct site search via yt-dlp (PornHub, XVideos, xHamster, Eporner, SpankBang)</label>
+        <label class="check"><input type="checkbox" id="webAdult" ${config.adult?.web?.enabled === true ? "checked" : ""}/>
+          Direct site search via yt-dlp (opt-in)</label>
         <label class="check"><input type="checkbox" id="showInMain" ${config.adult?.showInMain ? "checked" : ""}/>
           Also include adult sources in ordinary movie searches</label>
       </fieldset>
@@ -215,6 +238,7 @@ export function configurePage(config: Config, baseUrl: string): string {
         <label class="check"><input type="checkbox" id="pornddEnabled" ${config.files?.porndd === false ? "" : "checked"}/> PornDD search and newest files</label>
         <label class="check"><input type="checkbox" id="smgEnabled" ${config.files?.smg === false ? "" : "checked"}/> Social Media Girls forum search (FileJoker, K2S, TezFiles)</label>
       </fieldset>
+      </details>
 
       <fieldset><legend>Results &amp; playback</legend>
         <div class="two">
@@ -272,12 +296,14 @@ function build(){
   const pu=$("prowlarrUrl").value.trim(), pk=$("prowlarrKey").value.trim();
   if(pu&&pk)cfg.prowlarr={url:pu,key:pk};
   const adult={};
+  adult.enabled=$("adultCatalogs").checked;
   const tpdb=$("tpdb").value.trim(); if(tpdb)adult.tpdb=tpdb;
   const sk=$("stashKey").value.trim(); if(sk)adult.stashdb={...( $("stashUrl").value.trim()?{url:$("stashUrl").value.trim()}:{}),key:sk};
-  if(!$("webAdult").checked)adult.web={enabled:false};
+  adult.web={enabled:$("webAdult").checked};
   if($("showInMain").checked)adult.showInMain=true;
   if(Object.keys(adult).length)cfg.adult=adult;
   const files={};
+  files.catalogs=$("fileCatalogs").checked;
   const smg=$("smgCookie").value.trim(); if(smg)files.smgCookie=smg;
   if(!$("pornddEnabled").checked)files.porndd=false;
   if(!$("smgEnabled").checked)files.smg=false;
@@ -338,7 +364,7 @@ export function filesPage(
   baseUrl: string,
   query: string,
   results: FileResultView[],
-  opts: { note?: string; hoster?: string } = {},
+  opts: { note?: string; hoster?: string; index?: { total: number; updatedAt: number } } = {},
 ): string {
   const hosts: Array<{ id: string; label: string }> = [
     { id: "", label: "All hosts" },
@@ -359,37 +385,53 @@ export function filesPage(
     )
     .join("");
   const cards = results
-    .map((result) => {
-      const thumb = result.poster
-        ? `<div class="thumb" style="background-image:linear-gradient(180deg,rgba(6,8,14,.1),rgba(6,8,14,.55)),url('${esc(result.poster)}')">`
-        : `<div class="thumb">`;
-      return `${thumb}<span class="tag hoster">${esc(result.hosterLabel)}</span></div>
+    .map(
+      (result) => `
         <div class="body">
           <div class="title">${esc(result.title)}</div>
-          <div class="meta"><span class="tag">${esc(result.source)}</span>${result.size ? `<span class="tag">${esc(result.size)}</span>` : ""}</div>
+          <div class="meta">
+            <span class="tag hoster">${esc(result.hosterLabel)}</span>
+            ${result.source ? `<span class="tag">${esc(result.source)}</span>` : ""}
+            ${result.size ? `<span class="tag">${esc(result.size)}</span>` : ""}
+          </div>
           <div class="actions">
             ${result.playUrl ? `<a href="${esc(result.playUrl)}">Open file</a>` : ""}
             ${result.pageUrl ? `<a class="alt" href="${esc(result.pageUrl)}" target="_blank" rel="noreferrer">Page</a>` : ""}
           </div>
-        </div>`;
-    })
+        </div>`,
+    )
     .join("");
+
+  const indexed = opts.index && opts.index.total > 0
+    ? `${opts.index.total.toLocaleString("en")} links indexed${opts.index.updatedAt ? ` · updated ${relativeTime(opts.index.updatedAt)}` : ""}`
+    : "No links indexed yet — add RSS feeds or index pages in Configure, then refresh the index.";
 
   return shell(
     query ? `${query} · Quantum files` : "Quantum · File search",
     `${nav(baseUrl, "files")}
     <header class="hero">
-      <img class="logo" src="${baseUrl}/assets/icon.svg" alt="Quantum"/>
-      <div><h1>File search</h1><p class="tagline">Search FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr files across PornDD, Social Media Girls and your RSS feeds — FileJoker results come first, unlocked by your debrid account.</p></div>
+      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
+      <div><h1>File search</h1><p class="tagline">Search FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links from your own feeds and indexed pages — resolved through the debrid account you already have.</p></div>
     </header>
     <form class="searchbar" method="get" action="${esc(baseUrl)}/files">
-      <input name="q" value="${esc(query)}" placeholder="Performer, studio or scene — e.g. Lena Paul" autofocus/>
+      <input name="q" value="${esc(query)}" placeholder="Title, release name or filename" autofocus/>
       <button class="btn" type="submit">Search</button>
     </form>
     <nav>${chips}</nav>
-    <p class="hint">${esc(opts.note ?? "Tip: add a Social Media Girls cookie in Configure to unlock hidden forum links. FileJoker and K2S play directly with a premium login or any configured debrid account.")}</p>
-    ${results.length ? `<div class="results">${cards}</div>` : query ? `<p class="empty">No file links found for “${esc(query)}”. Try a performer name, or add feeds in Configure.</p>` : `<p class="empty">Search for a performer or scene to find file-host links.</p>`}
+    <p class="hint">${esc(opts.note ?? indexed)}</p>
+    ${results.length ? `<div class="results">${cards}</div>` : query ? `<p class="empty">No file links found for “${esc(query)}”. Try fewer words, or add feeds in Configure.</p>` : `<p class="empty">Search for a title to find file-host links.</p>`}
     <div class="sectionhead"><h2>Use it in Stremio</h2><a href="${esc(baseUrl)}/configure">Add keys</a></div>
-    <p class="hint">The same search is available as the <code>Quantum · File search (FileJoker)</code> catalog. Install: <a href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">stremio://manifest</a></p>`,
+    <p class="hint">The same search is available as the <code>Quantum · File search</code> catalog. Install: <a href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">stremio://manifest</a></p>`,
   );
+}
+
+function relativeTime(timestamp: number): string {
+  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
+  if (seconds < 90) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `${days}d ago`;
 }

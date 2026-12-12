@@ -180,6 +180,8 @@ export function rankCandidates(
 
   const scored: Candidate[] = [];
   for (const candidate of candidates) {
+    // Never surface a result we cannot turn into a playable link.
+    if (!candidateLooksPlayable(candidate)) continue;
     if (candidate.protocol === "torrent") {
       if (candidate.seeders !== undefined && candidate.seeders < (filters.minSeeders ?? 0)) continue;
       if (!candidate.infoHash && !candidate.magnet) continue;

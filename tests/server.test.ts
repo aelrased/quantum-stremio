@@ -96,3 +96,69 @@ test("a config-prefixed manifest round-trips the config name", async () => {
     await app.close();
   }
 });
+
+test("adult and file catalogs stay out of the default manifest", async () => {
+  const http = fakeHttp(() => ({}));
+  const plain = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  const optedIn = buildServer({ http, logger, envConfig: normalizeConfig({ adult: { enabled: true } }) });
+  try {
+    const manifesto = (await plain.inject({ url: "/manifest.json" })).json();
+    assert.ok(!manifesto.catalogs.some((catalog: { id: string }) => catalog.id.startsWith("quantum-adult")));
+    assert.ok(!manifesto.catalogs.some((catalog: { id: string }) => catalog.id.startsWith("quantum-files")));
+    assert.equal(manifesto.behaviorHints.adult, undefined);
+
+    const withAdult = (await optedIn.inject({ url: "/manifest.json" })).json();
+    assert.ok(withAdult.catalogs.some((catalog: { id: string }) => catalog.id === "quantum-adult"));
+    assert.equal(withAdult.behaviorHints.adult, true);
+
+    assert.equal((await plain.inject({ url: "/leaks" })).statusCode, 404);
+    assert.equal((await plain.inject({ url: "/api/leaks" })).statusCode, 404);
+
+    const status = await plain.inject({ url: "/api/files/status" });
+    assert.equal(status.statusCode, 200);
+    assert.equal(typeof status.json().entries, "number");
+
+    const icon = await plain.inject({ url: "/assets/icon.png" });
+    assert.equal(icon.statusCode, 200);
+    assert.equal(icon.headers["content-type"], "image/png");
+  } finally {
+    await plain.close();
+    await optedIn.close();
+  }
+});
+
+test("posters are rewritten through the image proxy", async () => {
+  const base = fakeHttp((url) => {
+    if (url.includes("cinemeta")) {
+      return {
+        metas: [
+          { id: "tt0133093", type: "movie", name: "The Matrix", year: "1999", poster: "https://example.com/poster.jpg" },
+        ],
+      };
+    }
+    return {};
+  });
+  const http: HttpClient = {
+    ...base,
+    raw: async () =>
+      new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+  };
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const { seal } = await import("../src/core/tokens.js");
+    const token = seal({ u: "https://example.com/poster.jpg" });
+    const image = await app.inject({ url: `/img/${token}` });
+    assert.equal(image.statusCode, 200);
+    assert.equal(image.headers["content-type"], "image/png");
+    assert.equal((await app.inject({ url: "/img/broken" })).statusCode, 400);
+
+    const catalog = await app.inject({ url: "/catalog/movie/quantum-movies/search=matrix.json" });
+    assert.equal(catalog.statusCode, 200);
+    assert.match(catalog.json().metas[0].poster, /\/img\//);
+  } finally {
+    await app.close();
+  }
+});

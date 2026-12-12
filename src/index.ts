@@ -8,7 +8,7 @@ const envConfig = configFromEnv();
 const port = Number(process.env.PORT ?? 7010);
 const host = process.env.HOST ?? "0.0.0.0";
 
-const app = buildServer({ logger, envConfig });
+const app = buildServer({ logger, envConfig, scheduleIndexRefresh: true });
 
 async function main(): Promise<void> {
   await app.listen({ port, host });
