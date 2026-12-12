@@ -29,6 +29,7 @@ import {
   imageSourceFromToken,
   previewFromToken,
   previewProxyUrl,
+  thumbnailVariant,
 } from "../core/images.js";
 import { hasHostPreview, hostPreview } from "../sources/hosters/previews.js";
 import { findPoster, findTitle, posterQueryFor } from "./posters.js";
@@ -841,7 +842,11 @@ ${items
     if (!preview) return reply.code(400).send("Invalid preview");
     const ctx = { http, logger: logger.child({ route: "preview" }) };
     const source = preview.image ?? (await hostPreview(preview.link, ctx));
-    const image = source ? await fetchProxiedImage(source, { ...ctx, store: false }) : undefined;
+    // Prefer the host's thumbnail size when it has a predictable one; fall back to the original.
+    const smaller = source ? thumbnailVariant(source) : undefined;
+    const image =
+      (smaller ? await fetchProxiedImage(smaller, { ...ctx, store: false }) : undefined) ??
+      (source ? await fetchProxiedImage(source, { ...ctx, store: false }) : undefined);
     if (!image) return reply.code(404).header("cache-control", "public, max-age=3600").send("No preview");
     return reply.header("content-type", image.type).header("cache-control", "public, max-age=86400").send(image.data);
   });

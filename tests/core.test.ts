@@ -442,3 +442,62 @@ test("next episode prefetch adds the top uncached release once, and only with a 
   // Once per episode per account.
   assert.equal(await prefetchNextEpisode(withDebrid, query, { http, logger, baseUrl: "http://x" }), "skipped");
 });
+
+test("image proxy: private DNS answers, private redirects and gone placeholders are refused", async () => {
+  const { fetchProxiedImage, isPrivateAddress, setImageHostResolverForTests, thumbnailVariant } = await import(
+    "../src/core/images.js"
+  );
+  for (const ip of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.20.0.5",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "::1",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:127.0.0.1",
+    "0.0.0.0",
+  ]) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ["8.8.8.8", "104.16.0.1", "2606:4700::1111"]) assert.equal(isPrivateAddress(ip), false, ip);
+
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const fetched: string[] = [];
+  const http = {
+    json: async () => ({}),
+    text: async () => ({ status: 200, headers: new Headers(), body: "", url: "" }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => {
+      fetched.push(url);
+      if (url === "https://bounce.example/a.jpg") {
+        return new Response(null, { status: 302, headers: { location: "http://inside.example/secret.jpg" } });
+      }
+      if (url === "https://gone.example/a.jpg") {
+        return new Response(null, { status: 302, headers: { location: "https://gone.example/image/removed.png" } });
+      }
+      return new Response(png, { status: 200, headers: { "content-type": "image/png" } });
+    },
+  } as unknown as import("../src/core/http.js").HttpClient;
+  const { createLogger } = await import("../src/core/logger.js");
+  const logger = createLogger({ module: "test" });
+  setImageHostResolverForTests(async (host) =>
+    host.startsWith("inside.") || host.startsWith("rebind.") ? ["10.0.0.8"] : ["203.0.113.10"],
+  );
+  try {
+    const ok = await fetchProxiedImage("https://public.example/p.jpg", { http, logger, store: false });
+    assert.equal(ok?.type, "image/png");
+    assert.equal(await fetchProxiedImage("https://rebind.example/p.jpg", { http, logger, store: false }), undefined);
+    assert.equal(await fetchProxiedImage("https://bounce.example/a.jpg", { http, logger, store: false }), undefined);
+    assert.ok(!fetched.includes("http://inside.example/secret.jpg"), "a private redirect target is never requested");
+    assert.equal(await fetchProxiedImage("https://gone.example/a.jpg", { http, logger, store: false }), undefined);
+    assert.ok(!fetched.some((u) => u.endsWith("removed.png")), "placeholder pictures are not fetched");
+  } finally {
+    setImageHostResolverForTests();
+  }
+
+  assert.equal(thumbnailVariant("https://iili.io/oTlLZ0P.jpg"), "https://iili.io/oTlLZ0P.md.jpg");
+  assert.equal(thumbnailVariant("https://picimg.net/a.png"), undefined);
+});

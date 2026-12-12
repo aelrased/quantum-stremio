@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-13
+
 ### Added
 
 - File search previews: results show the cover or screenshot from the post that shared the link,
@@ -35,11 +37,17 @@ All notable changes to this project are documented here. The format is based on
   anything posted in idol forums. Existing index entries that match are dropped when the index is
   read; live results are filtered too. Some adult roleplay titles are dropped as a result.
 
+- The image proxy resolves each host name and refuses private, loopback and link-local answers,
+  and follows redirects one hop at a time with the same check, so a public-looking name or a
+  redirect cannot reach the server's private network.
+
 ### Changed
 
 - Bunkr links are adult-only: hidden in safe search, shown in 18+ mode.
 - Posters and previews count against the image rate limit instead of the search limit, so a page
   of results no longer uses up the search budget.
+- Previews ask image hosts for their thumbnail size where the address is predictable
+  (freeimage.host), skip pixhost entirely, and treat "removed" placeholder pictures as no preview.
 
 ## [1.4.0] - 2026-12-12
 
@@ -290,7 +298,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/wckdboy/quantum-stremio/compare/efc7027...v1.3.0
 [1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...efc7027

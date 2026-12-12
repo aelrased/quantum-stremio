@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setImageHostResolverForTests } from "../src/core/images.js";
 import { test } from "node:test";
 import { buildServer } from "../src/server/app.js";
 import { normalizeConfig } from "../src/core/config.js";
@@ -6,6 +7,9 @@ import { createLogger } from "../src/core/logger.js";
 import type { HttpClient, HttpOptions } from "../src/core/http.js";
 
 const logger = createLogger({ module: "test" });
+
+// Image fetches never touch real DNS in tests: every host resolves to a public documentation address.
+setImageHostResolverForTests(async () => ["203.0.113.10"]);
 
 function fakeHttp(handler: (url: string, opts?: HttpOptions) => unknown): HttpClient {
   const make = (url: string, opts?: HttpOptions) => handler(url, opts);

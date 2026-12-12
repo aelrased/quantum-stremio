@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import type { HttpClient } from "./http.js";
 import type { Logger } from "./types.js";
 import { createCache } from "./cache.js";
@@ -30,6 +32,72 @@ function isPublicHost(host: string): boolean {
     return true;
   }
   return true;
+}
+
+/** Loopback, private, link-local, carrier-grade NAT, benchmark, multicast and reserved addresses. */
+export function isPrivateAddress(ip: string): boolean {
+  const mapped = ip.toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  const v4 = mapped?.[1] ?? (isIP(ip) === 4 ? ip : undefined);
+  if (v4) {
+    const [a = 0, b = 0] = v4.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+  if (isIP(ip) !== 6) return true;
+  const v6 = ip.toLowerCase();
+  return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || /^ff/.test(v6);
+}
+
+type HostResolver = (host: string) => Promise<string[]>;
+const systemResolver: HostResolver = async (host) =>
+  (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+let resolveHost: HostResolver = systemResolver;
+
+/** Test hook: replace DNS resolution for the image proxy (omit to restore the system resolver). */
+export function setImageHostResolverForTests(resolver?: HostResolver): void {
+  resolveHost = resolver ?? systemResolver;
+}
+
+/**
+ * The host name resolves only to public addresses. Checked before every request and redirect, so a
+ * public-looking name that points into the private network (DNS rebinding) is refused.
+ */
+async function resolvesPublic(host: string): Promise<boolean> {
+  if (isIP(host)) return !isPrivateAddress(host);
+  try {
+    const addresses = await resolveHost(host);
+    return addresses.length > 0 && addresses.every((address) => !isPrivateAddress(address));
+  } catch {
+    return false;
+  }
+}
+
+/** Placeholder pictures image hosts redirect to once a file is gone ("…/removed.png"). */
+const GONE_PICTURE = /\/(?:removed|deleted|not[-_]?found|no[-_]?image|unavailable|404)[^/]*\.(?:png|jpe?g|gif|webp)$/i;
+
+/**
+ * A smaller version of a picture on hosts with predictable thumbnail addresses (freeimage.host's
+ * medium size), so previews don't pull multi-megabyte screenshots.
+ */
+export function thumbnailVariant(raw: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  const iili = url.pathname.match(/^\/([A-Za-z0-9]+)\.(jpe?g|png|webp)$/i);
+  if (/^(?:www\.)?iili\.io$/i.test(url.hostname) && iili) return `https://iili.io/${iili[1]}.md.${iili[2]}`;
+  return undefined;
 }
 
 export function isValidImageUrl(raw: string | undefined): raw is string {
@@ -118,19 +186,38 @@ export async function fetchProxiedImage(
   const cached = store ? imageCache.get(source) : undefined;
   if (cached) return cached;
   try {
-    const url = new URL(source);
-    const response = await ctx.http.raw(source, {
-      timeoutMs: 12_000,
-      signal: ctx.signal,
-      headers: {
-        accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
-        referer: `${url.origin}/`,
-      },
-    });
-    if (!response.ok) return undefined;
-    // fetch follows redirects: re-validate the final URL so a public host
-    // cannot bounce us into the private network.
-    if (response.url && !isValidImageUrl(response.url)) return undefined;
+    const origin = new URL(source).origin;
+    // Redirects are followed by hand so every hop is checked: a public host must not be able to
+    // bounce us into the private network.
+    let target = source;
+    let response: Response | undefined;
+    for (let hop = 0; hop < 5; hop++) {
+      const url = new URL(target);
+      if (!isValidImageUrl(target) || GONE_PICTURE.test(url.pathname)) return undefined;
+      if (!(await resolvesPublic(url.hostname))) return undefined;
+      const current = await ctx.http.raw(target, {
+        timeoutMs: 12_000,
+        signal: ctx.signal,
+        redirect: "manual",
+        throwOnError: false,
+        headers: {
+          accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
+          referer: `${origin}/`,
+        },
+      });
+      const location = current.headers.get("location");
+      if (current.status >= 300 && current.status < 400 && location) {
+        await current.body?.cancel().catch(() => undefined);
+        target = new URL(location, target).toString();
+        continue;
+      }
+      response = current;
+      break;
+    }
+    if (!response?.ok) {
+      await response?.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
     const declared = Number(response.headers.get("content-length") ?? 0);
     if (declared > MAX_BYTES) return undefined;
     const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";

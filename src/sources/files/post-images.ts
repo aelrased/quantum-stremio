@@ -39,13 +39,25 @@ export function cleanImageUrl(raw: string | undefined, base: string): string | u
     return undefined;
   if (CHROME.test(`${url.hostname}${url.pathname}${url.search}`)) return undefined;
   // A picture hosted on a file host is its branding, never the release.
-  if (hosterIdForUrl(href)) return undefined;
+  if (hosterIdForUrl(href) || isSkippedImageHost(url.hostname)) return undefined;
   return href;
 }
 
 /** An image URL read back from the index file: only well-formed public raster URLs survive. */
+/** Image hosts never used for previews (operator choice): pixhost. Matched on the host name. */
+const SKIPPED_IMAGE_HOSTS = /(?:^|\.)pixhost\.(?:to|cc)$/i;
+
+function isSkippedImageHost(host: string): boolean {
+  return SKIPPED_IMAGE_HOSTS.test(host);
+}
+
 export function storedImageUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string" || raw.length > MAX_URL_LENGTH || !isValidImageUrl(raw)) return undefined;
+  try {
+    if (isSkippedImageHost(new URL(raw).hostname)) return undefined;
+  } catch {
+    return undefined;
+  }
   return raw;
 }
 

@@ -195,7 +195,7 @@ Location: `FILE_INDEX_FILE` (default `.quantum-file-index.json` in the working d
 | `entries[].hoster` | string | Hoster id (`filejoker`, `keep2share`, `tezfiles`, `gofile`, `pixeldrain`, `bunkr`, `turbo`, `porndd`, `streamtape`, `doodstream`, `mixdrop`, `voe`, …). |
 | `entries[].source` | string | Feed/page/dork label(s) the link came from. |
 | `entries[].addedAt` | number | Epoch milliseconds when first seen (feed items use their `pubDate`). |
-| `entries[].image` | string, optional | Address of a preview picture from the post that shared the link (public `http(s)` raster URL, ≤ 500 characters). Added after v1.4.0; older readers ignore it. |
+| `entries[].image` | string, optional | Address of a preview picture from the post that shared the link (public `http(s)` raster URL, ≤ 500 characters). Added in v1.5.0; older readers ignore it. |
 
 The file is written atomically (`<path>.<pid>.tmp`, then `rename`), so a crash cannot truncate it.
 The reader is tolerant: a bare array of entries (older format), unknown fields or invalid entries

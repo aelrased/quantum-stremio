@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setImageHostResolverForTests } from "../src/core/images.js";
 import { test } from "node:test";
 import type { HttpClient, HttpOptions } from "../src/core/http.js";
 import { createLogger } from "../src/core/logger.js";
@@ -20,6 +21,9 @@ import {
 import type { SourceContext } from "../src/sources/types.js";
 
 const logger = createLogger({ module: "test" });
+
+// Image fetches never touch real DNS in tests: every host resolves to a public documentation address.
+setImageHostResolverForTests(async () => ["203.0.113.10"]);
 
 function fakeHttp(handler: (url: string) => { json?: unknown; text?: string }): HttpClient {
   const text = async (url: string) => ({
@@ -1161,6 +1165,12 @@ test("preview pictures: each link keeps the first content image of its own post"
     ["https://picimg.net/cover-one.jpg", "https://picimg.net/screens-one.png", "https://picimg.net/cover-two.jpg"],
   );
   assert.equal(cleanImageUrl("https://rapidgator.net/images/file.jpg", "https://x.example/"), undefined);
+  assert.equal(
+    cleanImageUrl("https://img3.pixhost.cc/images/7482/a.jpg", "https://x.example/"),
+    undefined,
+    "no pixhost",
+  );
+  assert.equal(cleanImageUrl("https://t1.pixhost.to/thumbs/1/a.jpg", "https://x.example/"), undefined, "no pixhost");
   assert.equal(cleanImageUrl("http://192.168.1.10/a.jpg", "https://x.example/"), undefined);
   assert.equal(cleanImageUrl("https://cdn.example/page.html", "https://x.example/"), undefined);
   // An image repeated across the page is a banner, not a release picture.
@@ -1202,12 +1212,20 @@ test("index entries store only a valid preview address and keep the first one fo
           addedAt: 1,
           image: 42,
         },
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa4/d.mkv",
+          title: "D",
+          hoster: "rapidgator",
+          source: "S",
+          addedAt: 1,
+          image: "https://img1.pixhost.cc/images/1/d.jpg",
+        },
       ],
     }),
   );
   assert.deepEqual(
     state.entries.map((e) => e.image),
-    ["https://picimg.net/a.jpg", undefined, undefined],
+    ["https://picimg.net/a.jpg", undefined, undefined, undefined],
   );
   const merged = mergeFileIndex(state.entries, [
     {
