@@ -120,6 +120,18 @@ if (deep) {
       },
     },
     {
+      name: "no public source fails every request",
+      run: async () => {
+        // A TV episode exercises EZTV; the film above covered YTS and the rest.
+        await (await get("/stream/series/tt0386676:2:1.json")).arrayBuffer();
+        const { body } = await json<{ sources?: Array<{ id: string; requests: number; errorRate: number }> }>(
+          "/health",
+        );
+        const dead = (body.sources ?? []).filter((s) => s.requests >= 1 && s.errorRate >= 1).map((s) => s.id);
+        assert(!dead.length, `failing: ${dead.join(", ")}`);
+      },
+    },
+    {
       name: "a file preview loads",
       run: async () => {
         for (const mode of ["safe", "adult"]) {

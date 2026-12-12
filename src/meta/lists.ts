@@ -35,7 +35,16 @@ export function parseListRef(source: ListCatalogConfig["source"], input: string)
   } catch {
     // Not a URL: a bare reference.
   }
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const parts = path
+    .split("/")
+    .filter(Boolean)
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part; // A stray "%" is just an invalid reference, not a server error.
+      }
+    });
   if (source === "trakt") {
     // trakt.tv/users/<user>/lists/<slug> or /users/<user>/watchlist, or "<user>/<slug>".
     const users = parts.indexOf("users");
@@ -81,7 +90,8 @@ async function traktItems(http: HttpClient, ref: string, clientId: string, signa
   const path =
     slug === "watchlist"
       ? `/users/${encodeURIComponent(user ?? "")}/watchlist/movies,shows`
-      : `/users/${encodeURIComponent(user ?? "")}/lists/${encodeURIComponent(slug ?? "")}/items/movies,shows`;
+      : // List items take singular types; the watchlist endpoint takes plural ones.
+        `/users/${encodeURIComponent(user ?? "")}/lists/${encodeURIComponent(slug ?? "")}/items/movie,show`;
   const entries = await http.json<TraktEntry[]>(`${TRAKT}${path}`, {
     headers: { "trakt-api-version": "2", "trakt-api-key": clientId, "content-type": "application/json" },
     timeoutMs: 12_000,

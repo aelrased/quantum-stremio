@@ -326,7 +326,7 @@ test("Trakt and MDBList lists become catalogs with the user's own keys", async (
 
   let traktHeaders: Record<string, string> = {};
   const http = fakeHttp((url, opts) => {
-    if (url.startsWith("https://api.trakt.tv/users/sean/lists/weekend-picks/items")) {
+    if (url.startsWith("https://api.trakt.tv/users/sean/lists/weekend-picks/items/movie,show")) {
       traktHeaders = opts?.headers as Record<string, string>;
       return {
         json: [
@@ -456,4 +456,28 @@ test("EZTV asks its new home first and falls back to the old domain", async () =
   assert.equal(found.length, 1);
   assert.deepEqual(asked, ["eztvx.to", "eztv.re"]);
   resetEztvBaseForTests();
+});
+
+test("audit follow-ups: bad list escapes, bounded pacer, Offcloud key check sends the key", async () => {
+  const { parseListRef } = await import("../src/meta/lists.js");
+  assert.equal(parseListRef("trakt", "sean/%E0%A4%A"), undefined, "a stray % is an invalid list, not a crash");
+  assert.doesNotThrow(() => normalizeConfig({ v: 1, lists: [{ source: "trakt", id: "a/%zz" }] }));
+
+  const { pace, pacerSizeForTests, resetPacersForTests } = await import("../src/core/pacer.js");
+  resetPacersForTests();
+  for (let i = 0; i < 5_100; i++) await pace(`key-${i}`, 0);
+  assert.ok(pacerSizeForTests() <= 5_000, `pacer holds ${pacerSizeForTests()} accounts`);
+  resetPacersForTests();
+
+  const { checkDebridKeys } = await import("../src/debrid/account.js");
+  let offcloudUrl = "";
+  const http = {
+    raw: async (url: string) => {
+      offcloudUrl = url;
+      return new Response("[]", { status: 200 });
+    },
+  } as unknown as HttpClient;
+  const result = await checkDebridKeys({ offcloud: "oc-key" }, http);
+  assert.equal(result.offcloud?.ok, true);
+  assert.equal(new URL(offcloudUrl).searchParams.get("key"), "oc-key");
 });

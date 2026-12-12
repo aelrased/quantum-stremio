@@ -141,7 +141,7 @@ export function createStashdbProvider(key: string | undefined, url: string | und
   return {
     id: "stashdb",
     label: "StashDB",
-    enabled(config) {
+    enabled(_config) {
       return Boolean(key);
     },
     async search(query, ctx, limit): Promise<AdultScene[]> {

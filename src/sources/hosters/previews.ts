@@ -74,14 +74,17 @@ export async function hostPreview(link: string, ctx: PreviewContext): Promise<st
   const cached = found.get(link);
   if (cached !== undefined) return cached ?? undefined;
   let result: string | undefined;
+  let failed = false;
   try {
     const url = new URL(link);
     if (hoster === "pixeldrain") result = await pixeldrainPreview(url, ctx);
     else if (hoster === "bunkr") result = await bunkrPreview(url, ctx);
   } catch (error) {
+    failed = true;
     ctx.logger.debug({ err: String(error), hoster }, "host preview failed");
   }
-  found.set(link, result ?? null);
+  // A missing preview is remembered for hours; a lookup that failed is retried after a few minutes.
+  found.set(link, result ?? null, result || !failed ? undefined : 10 * 60_000);
   return result;
 }
 

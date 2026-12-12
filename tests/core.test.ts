@@ -107,7 +107,10 @@ test("effectiveConfig fills gaps from the server but keeps user keys", () => {
 test("seal/open round-trips and rejects tampering", () => {
   const token = seal({ hello: "world", n: 42 });
   assert.deepEqual(open(token), { hello: "world", n: 42 });
-  const tampered = `${token.slice(0, -2)}AA`;
+  // Flip a character in the middle of the ciphertext (never a no-op, unlike overwriting the end).
+  const at = Math.floor(token.length / 2);
+  const tampered = `${token.slice(0, at)}${token[at] === "A" ? "B" : "A"}${token.slice(at + 1)}`;
+  assert.notEqual(tampered, token);
   assert.throws(() => open(tampered));
   assert.deepEqual(unpackId(packId({ a: [1, 2] })), { a: [1, 2] });
 });
@@ -261,6 +264,13 @@ test("release names carry language tags, but titles are not mistaken for them", 
   // The film's title says "French", the release is English.
   assert.equal(parseReleaseName("The.French.Dispatch.2021.1080p.BluRay.x264-GRP").languages, undefined);
   assert.equal(parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GROUP").multi, undefined);
+  // Episode titles and release groups are not language tags.
+  assert.equal(parseReleaseName("Hells.Kitchen.S22E05.The.Italian.Job.1080p.WEB.h264-GRP").languages, undefined);
+  assert.equal(parseReleaseName("Some.Show.S01E01.1080p.WEB.h264-KOR").languages, undefined);
+  assert.equal(parseReleaseName("Movie.Title.2021.1080p.WEB-DL.DDP5.1.H.264-ITA").languages, undefined);
+  // …while tags after the year or episode still count, even with the year in between.
+  assert.deepEqual(parseReleaseName("Movie.Title.FRENCH.2021.1080p.WEB.x264-GRP").languages, ["fr"]);
+  assert.deepEqual(parseReleaseName("Movie.Title.2021.1080p.WEB-DL.GERMAN.x264-GRP").languages, ["de"]);
 });
 
 test("preferred languages outrank the cache bonus and languagesOnly filters", () => {

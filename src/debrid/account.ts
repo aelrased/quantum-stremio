@@ -104,7 +104,9 @@ async function checkOne(id: DebridId, key: string, http: HttpClient, signal?: Ab
     }
     case "offcloud": {
       // The adapter's own read-only call: it fails with 401/403 for a bad key.
-      const { status } = await getJson(http, "https://offcloud.com/api/cloud/history", bearer, signal);
+      const url = new URL("https://offcloud.com/api/cloud/history");
+      url.searchParams.set("key", key);
+      const { status } = await getJson(http, url.toString(), bearer, signal);
       return status === 200 ? { ok: true } : rejected(status);
     }
     default:

@@ -967,7 +967,13 @@ test("operator TPDB/StashDB keys never reach users or a user-chosen StashDB URL"
   try {
     const userConfig = normalizeConfig({
       v: 1,
-      adult: { enabled: true, confirmed: true, stashdb: { url: "https://attacker.example/graphql" } },
+      adult: {
+        enabled: true,
+        confirmed: true,
+        web: { enabled: false },
+        torrents: false,
+        stashdb: { url: "https://attacker.example/graphql" },
+      },
     });
     const ids = buildAdultProviders(userConfig).map((p) => p.id);
     assert.ok(!ids.includes("tpdb") && !ids.includes("stashdb"), `providers: ${ids.join(",")}`);

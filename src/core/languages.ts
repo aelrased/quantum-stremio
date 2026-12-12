@@ -58,14 +58,32 @@ function isLanguageWord(word: string): boolean {
   return MULTI.test(word) || NORDIC.test(word) || LANGUAGES.some((language) => language.pattern.test(word));
 }
 
-/** The tag part of a release name: from the first structural tag, plus language words right before it. */
+/** Quality and source tags: where the technical part of a release name reliably starts. */
+const QUALITY_START = /\b(?:\d{3,4}p|4k|uhd|web(?:-?dl|rip)?|blu-?ray|bdrip|brrip|hdtv|dvdrip|hdrip|remux)\b/i;
+/** Year, episode and dual/sub markers: skipped (not counted) while walking back over language words. */
+const MARKER = /^(?:(?:19|20)\d{2}|S\d{1,2}(?:E\d{1,3})?|\d{1,2}x\d{2,3}|DL|DUAL|DUBBED|SUBBED|SUBS?|AUDIO)$/i;
+
+/**
+ * The tag part of a release name, where language tags live: from the first quality/source tag,
+ * plus language words right before it (years and episode numbers in between are skipped). Episode
+ * titles ("…S22E05.The.Italian.Job.1080p…") and the trailing release group ("-KOR") are left out,
+ * so they can't pass for language tags. Names without a quality tag fall back to the first year
+ * or episode marker.
+ */
 function tagTail(spacedName: string): string {
-  const start = spacedName.search(TAGS_START);
-  if (start <= 0) return spacedName;
-  const words = spacedName.slice(0, start).trim().split(/\s+/);
-  let keep = 0;
-  while (keep < words.length - 1 && isLanguageWord(words[words.length - 1 - keep] ?? "")) keep++;
-  return [...words.slice(words.length - keep), spacedName.slice(start)].join(" ");
+  const name = spacedName.replace(/-[A-Za-z0-9]{2,12}$/, "");
+  let start = name.search(QUALITY_START);
+  if (start < 0) start = name.search(TAGS_START);
+  if (start <= 0) return name;
+  const words = name.slice(0, start).trim().split(/\s+/);
+  const kept: string[] = [];
+  for (let i = words.length - 1; i > 0; i--) {
+    const word = words[i] ?? "";
+    if (MARKER.test(word)) continue;
+    if (!isLanguageWord(word)) break;
+    kept.unshift(word);
+  }
+  return [...kept, name.slice(start)].join(" ");
 }
 
 export function isLanguageCode(value: string): boolean {
