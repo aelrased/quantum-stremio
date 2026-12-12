@@ -1,6 +1,7 @@
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { buildMagnet, normalizeHash, parseDate, parseSize } from "../../core/util.js";
+import type { SourceContext } from "../types.js";
 
 export function searchPhrase(query: SearchQuery): string {
   let phrase = query.title.trim();
@@ -114,4 +115,44 @@ export function firstNumber(...values: unknown[]): number | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Public torrent APIs move between domains. A failover tries each base in order, remembers the
+ * first that answers for 30 minutes, and only fails when every base does.
+ */
+export function createBaseFailover(bases: readonly string[]) {
+  let preferred = 0;
+  let until = 0;
+  return {
+    bases,
+    async json<T>(
+      ctx: { http: SourceContext["http"]; signal?: AbortSignal },
+      path: string,
+      params: Record<string, string>,
+      timeoutMs = 7_000,
+    ): Promise<T> {
+      const now = Date.now();
+      const order = [...new Set(now < until ? [preferred, ...bases.keys()] : [...bases.keys()])];
+      let lastError: unknown;
+      for (const i of order) {
+        const url = new URL(`${bases[i]}${path}`);
+        for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+        try {
+          const body = await ctx.http.json<T>(url.toString(), { timeoutMs, retries: 0, signal: ctx.signal });
+          preferred = i;
+          until = now + 30 * 60_000;
+          return body;
+        } catch (error) {
+          lastError = error;
+          if (ctx.signal?.aborted) break;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("All API bases failed");
+    },
+    reset(): void {
+      preferred = 0;
+      until = 0;
+    },
+  };
 }

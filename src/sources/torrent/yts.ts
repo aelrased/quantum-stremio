@@ -1,6 +1,6 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import type { Source, SourceContext } from "../types.js";
-import { makeTorrentCandidate, titleOnly } from "./common.js";
+import { createBaseFailover, makeTorrentCandidate, titleOnly } from "./common.js";
 
 interface YtsTorrent {
   url?: string;
@@ -35,39 +35,19 @@ interface YtsResponse {
  * The first base that answers is remembered for a while so a dead one doesn't cost every search.
  */
 export const YTS_BASES = ["https://movies-api.accel.li", "https://yts.pw"];
-let preferredBase = 0;
-let preferredUntil = 0;
+const yts = createBaseFailover(YTS_BASES);
 
 async function ytsList(ctx: SourceContext, term: string, limit: number): Promise<YtsResponse> {
-  const now = Date.now();
-  const order = now < preferredUntil ? [preferredBase, ...YTS_BASES.keys()] : [...YTS_BASES.keys()];
-  let lastError: unknown;
-  for (const i of [...new Set(order)]) {
-    const url = new URL(`${YTS_BASES[i]}/api/v2/list_movies.json`);
-    url.searchParams.set("query_term", term);
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("sort_by", "seeds");
-    try {
-      const response = await ctx.http.json<YtsResponse>(url.toString(), {
-        timeoutMs: 7_000,
-        retries: 0,
-        signal: ctx.signal,
-      });
-      preferredBase = i;
-      preferredUntil = now + 30 * 60_000;
-      return response;
-    } catch (error) {
-      lastError = error;
-      if (ctx.signal?.aborted) break;
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error("YTS unreachable");
+  return yts.json<YtsResponse>(ctx, "/api/v2/list_movies.json", {
+    query_term: term,
+    limit: String(limit),
+    sort_by: "seeds",
+  });
 }
 
 /** Test hook. */
 export function resetYtsBaseForTests(): void {
-  preferredBase = 0;
-  preferredUntil = 0;
+  yts.reset();
 }
 
 /** YTS is a high-quality, keyless movie source with clean metadata. */

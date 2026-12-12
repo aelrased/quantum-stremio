@@ -422,3 +422,38 @@ test("YTS uses its new API base and falls back when one is down", async () => {
   assert.deepEqual(asked, ["yts.pw"], "the working base is remembered");
   resetYtsBaseForTests();
 });
+
+test("EZTV asks its new home first and falls back to the old domain", async () => {
+  const { eztvSource, resetEztvBaseForTests, EZTV_BASES } = await import("../src/sources/torrent/eztv.js");
+  resetEztvBaseForTests();
+  assert.equal(EZTV_BASES[0], "https://eztvx.to");
+  const asked: string[] = [];
+  const http = fakeHttp((url) => {
+    asked.push(new URL(url).host);
+    if (url.startsWith("https://eztvx.to/")) throw new Error("fetch failed");
+    return {
+      json: {
+        torrents: [
+          {
+            hash: "3dfae0b4ba64205215d59168fc43e0ee738e7411",
+            title: "The Office US S02E01 720p",
+            season: "2",
+            episode: "1",
+            seeds: 9,
+          },
+        ],
+      },
+    };
+  });
+  const ctx = { config: normalizeConfig({}), http, logger, baseUrl: "https://q.example" } as unknown as Parameters<
+    typeof eztvSource.search
+  >[1];
+  const found = await eztvSource.search(
+    { type: "series", title: "The Office", imdbId: "tt0386676", season: 2, episode: 1 },
+    ctx,
+    10,
+  );
+  assert.equal(found.length, 1);
+  assert.deepEqual(asked, ["eztvx.to", "eztv.re"]);
+  resetEztvBaseForTests();
+});

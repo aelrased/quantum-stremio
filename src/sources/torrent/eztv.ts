@@ -1,6 +1,6 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import type { Source, SourceContext } from "../types.js";
-import { makeTorrentCandidate, titleOnly } from "./common.js";
+import { createBaseFailover, makeTorrentCandidate, titleOnly } from "./common.js";
 
 interface EztvTorrent {
   title?: string;
@@ -20,7 +20,14 @@ interface EztvResponse {
   torrents?: EztvTorrent[];
 }
 
-const EZTV_BASE = "https://eztv.re";
+/** eztv.re now redirects to eztvx.to; try the new home first and keep the old one as a fallback. */
+export const EZTV_BASES = ["https://eztvx.to", "https://eztv.re"];
+const eztv = createBaseFailover(EZTV_BASES);
+
+/** Test hook. */
+export function resetEztvBaseForTests(): void {
+  eztv.reset();
+}
 
 /** EZTV provides exact, well-labelled TV episode torrents by IMDb id. */
 export const eztvSource: Source = {
@@ -32,11 +39,10 @@ export const eztvSource: Source = {
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (ctx.config.torrent?.eztv === false) return [];
-    const url = new URL(`${EZTV_BASE}/api/get-torrents`);
-    url.searchParams.set("limit", String(Math.min(100, Math.max(30, limit))));
-    if (query.imdbId) url.searchParams.set("imdb_id", query.imdbId.replace(/^tt/, ""));
-    else url.searchParams.set("search", titleOnly(query));
-    const response = await ctx.http.json<EztvResponse>(url.toString(), { timeoutMs: 9_000, signal: ctx.signal });
+    const params: Record<string, string> = { limit: String(Math.min(100, Math.max(30, limit))) };
+    if (query.imdbId) params.imdb_id = query.imdbId.replace(/^tt/, "");
+    else params.search = titleOnly(query);
+    const response = await eztv.json<EztvResponse>(ctx, "/api/get-torrents", params, 9_000);
     const rows = Array.isArray(response.torrents) ? response.torrents : [];
     const out: Candidate[] = [];
     for (const row of rows) {

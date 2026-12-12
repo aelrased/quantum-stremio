@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format is based on
 - YTS returned nothing: yts.mx stopped answering. YTS now uses the API's announced new base
   (`movies-api.accel.li`) and falls back to `yts.pw`, remembering whichever answers. Found by the
   new status page, which showed YTS failing every request.
+- EZTV asks its new domain (`eztvx.to`) first instead of following eztv.re's redirect on every
+  search, with eztv.re as a fallback.
 - Status page: tables are laid out properly, the headline reports sources that are down or
   server errors instead of always saying "All systems running", and the index count is the full
   index with the safe-search subset alongside.
