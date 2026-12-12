@@ -2,7 +2,7 @@ import { createCache, cacheKey } from "../../core/cache.js";
 import { parseReleaseName, looksAdult } from "../../core/title.js";
 import type { Logger } from "../../core/types.js";
 import { packId, unpackId } from "../../core/tokens.js";
-import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
+import type { AdultProvider, AdultScene, } from "../types.js";
 
 const API = "https://api.theporndb.net";
 const TPDB_TTL = 10 * 60_000;

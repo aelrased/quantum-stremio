@@ -126,7 +126,7 @@ async function waitUntilReady(ctx: DebridContext, id: string, deadline: number):
   throw new Error(`Real-Debrid timed out (last status: ${lastStatus || "unknown"})`);
 }
 
-async function ensureTorrent(ctx: DebridContext, hash: string, magnet: string, deadline: number): Promise<string> {
+async function ensureTorrent(ctx: DebridContext, hash: string, magnet: string, _deadline: number): Promise<string> {
   const cached = materialCache.get(cacheKey(["rd-mat", ctx.key, hash]));
   if (cached) return cached.id;
 

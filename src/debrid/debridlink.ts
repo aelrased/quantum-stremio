@@ -1,7 +1,7 @@
 import { createCache, cacheKey } from "../core/cache.js";
 import { pace } from "../core/pacer.js";
 import { extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
-import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
+import type { CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
 import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
 
 const BASE = "https://debrid-link.com/api/v2";

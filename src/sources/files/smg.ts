@@ -47,7 +47,7 @@ export function parseSearchResults(html: string): ThreadHit[] {
 }
 
 /** Extract every hoster link on a thread page and turn it into a candidate. */
-export function threadCandidates(html: string, hit: ThreadHit, query: SearchQuery): Candidate[] {
+export function threadCandidates(html: string, hit: ThreadHit, _query: SearchQuery): Candidate[] {
   const parsed = parseReleaseName(hit.title);
   const links = extractHosterLinks(html);
   if (!links.length) return [];

@@ -1,8 +1,8 @@
 import { createCache, cacheKey } from "../core/cache.js";
 import { pace } from "../core/pacer.js";
 import { basename, extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
-import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
-import type { DebridContext, DebridProvider, DebridResolveOptions } from "./types.js";
+import type { CachedResult, ResolvedLink, SearchQuery } from "../core/types.js";
+import type { DebridContext, DebridProvider, } from "./types.js";
 
 const BASE = "https://offcloud.com/api";
 

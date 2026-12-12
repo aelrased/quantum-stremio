@@ -177,7 +177,7 @@ async function resolveTorrent(
   if (cached) return cached;
 
   const deadline = Date.now() + Math.max(12_000, opts.timeoutMs);
-  let item = (await myList(ctx).catch(() => [])).find(
+  const item = (await myList(ctx).catch(() => [])).find(
     (entry) => entry.hash?.toLowerCase() === hash,
   );
   let id = item?.id !== undefined ? String(item.id) : materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id;
