@@ -63,6 +63,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Phone (iOS Safari): scrolled content showed through the sticky header, Configure section strip and
+  install bar, which relied on a backdrop blur Safari does not always apply; the bars are now solid.
+- Page titles start at the same position on every page (the landing hero is top-aligned and the 18+
+  and error pages use the standard page header), and the scrollbar gutter is reserved so short and
+  long pages no longer shift sideways on desktop.
+
 - A files config containing only `streams` was dropped as empty during normalisation.
 
 - Thread budget was spent first-come, first-served, so sources listed after Akiba's archive never had

@@ -500,3 +500,21 @@ test("mainstream index releases appear as Stremio streams for users with a debri
     resetIndexSourceCache();
   }
 });
+
+test("every page starts with the same header and page-head structure", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    for (const url of ["/configure", "/files", "/privacy", "/files/adult", "/missing-page"]) {
+      const res = await app.inject({ url, headers: { accept: "text/html" } });
+      assert.ok(res.body.includes('<header class="site-header">'), `${url} has the site header`);
+      const main = res.body.slice(res.body.indexOf('<main id="main"><div class="container">'));
+      assert.match(
+        main,
+        /^<main id="main"><div class="container">\s*<div class="page-head">/,
+        `${url} opens with .page-head`,
+      );
+    }
+  } finally {
+    await app.close();
+  }
+});

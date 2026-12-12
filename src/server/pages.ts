@@ -846,10 +846,12 @@ export function adultConfirmPage(baseUrl: string, next: string): string {
     baseUrl,
     active: "files",
     noindex: true,
-    body: `<div class="glass panel confirm">
+    body: `<div class="page-head"><div>
   <span class="eyebrow">File search</span>
   <h1>Enable 18+ mode?</h1>
   <p>18+ mode searches adult forums and sites as well, keeps more results per search, and stops filtering explicit titles. It applies to file search on this browser only and is stored in a cookie for a year. Your Stremio addon is not affected; adult catalogs there are a separate opt-in in Configure.</p>
+</div></div>
+<div class="glass panel page-panel">
   <div class="notice warn">${icon("alert")}<p>Only continue if you are at least 18 years old and adult content is legal where you are.</p></div>
   <form method="post" action="${esc(baseUrl)}/files/mode" class="row mt">
     <input type="hidden" name="mode" value="adult"/>
@@ -898,14 +900,15 @@ export function errorPage(baseUrl: string, status: number, title: string, messag
     title: `${title} · Quantum`,
     baseUrl,
     noindex: true,
-    body: `<div class="glass empty-state mt-lg">${icon(status === 404 ? "search" : "alert")}
+    body: `<div class="page-head"><div>
   <span class="eyebrow">Error ${status}</span>
-  <h2>${esc(title)}</h2>
+  <h1>${esc(title)}</h1>
   <p>${esc(message)}</p>
-  <div class="row center mt">
-    <a class="btn" href="${esc(baseUrl)}/">Go to overview</a>
-    <a class="btn secondary" href="${esc(baseUrl)}/configure">Configure</a>
-  </div>
+</div></div>
+<div class="row page-actions">
+  <a class="btn" href="${esc(baseUrl)}/">Go to overview</a>
+  <a class="btn secondary" href="${esc(baseUrl)}/configure">Configure</a>
+  <a class="btn ghost" href="${esc(baseUrl)}/files">File search</a>
 </div>`,
   });
 }

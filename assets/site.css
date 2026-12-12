@@ -32,6 +32,8 @@
 }
 html {
   background: #05060a;
+  /* Reserve the scrollbar's space on every page so short and long pages line up exactly. */
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--header-h) + 16px);
@@ -271,10 +273,10 @@ main {
   top: 0;
   z-index: 40;
   padding-top: env(safe-area-inset-top);
-  background: linear-gradient(180deg, rgba(10, 12, 16, 0.82), rgba(10, 12, 16, 0.62));
+  /* Solid: scrolled content must never show through the bar (iOS Safari does not reliably blur). */
+  background: linear-gradient(180deg, #0d0f13, #0a0c10);
   border-bottom: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .site-header .container {
   display: flex;
@@ -724,8 +726,8 @@ textarea {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
   gap: clamp(24px, 4vw, 48px);
-  align-items: center;
-  padding-top: clamp(8px, 3vw, 32px);
+  /* Top-aligned like every other page header, so the title never jumps between pages. */
+  align-items: start;
 }
 .hero .lead {
   font-size: clamp(16px, 1.6vw, 18.5px);
@@ -1280,9 +1282,7 @@ textarea {
     scrollbar-width: none;
     margin: 0 calc(-1 * var(--gutter));
     padding: 10px var(--gutter);
-    background: linear-gradient(180deg, rgba(8, 9, 12, 0.92), rgba(8, 9, 12, 0.75));
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: #0a0b0e;
     border-bottom: 1px solid var(--line);
   }
   .config-nav::-webkit-scrollbar {
@@ -1322,10 +1322,8 @@ textarea {
     z-index: 45;
     gap: 8px;
     padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
-    background: linear-gradient(180deg, rgba(10, 12, 16, 0.78), rgba(10, 12, 16, 0.94));
+    background: linear-gradient(180deg, #0c0e12, #0a0c10);
     border-top: 1px solid var(--line);
-    -webkit-backdrop-filter: blur(22px);
-    backdrop-filter: blur(22px);
   }
   .mobile-bar .btn {
     flex: 1;
@@ -1377,7 +1375,9 @@ textarea {
     justify-self: end;
   }
   .hero .row .btn,
-  .install-card .row .btn {
+  .install-card .row .btn,
+  .page-panel .row .btn,
+  .page-actions .btn {
     flex: 1 1 100%;
   }
   .searchbar .btn {
@@ -1474,17 +1474,6 @@ textarea {
 .pill .dot.warn {
   background: var(--warn);
   box-shadow: 0 0 10px rgba(240, 194, 122, 0.6);
-}
-.confirm {
-  max-width: 640px;
-  margin: 24px auto 0;
-}
-.confirm h1 {
-  font-size: clamp(28px, 4vw, 40px);
-  margin-bottom: 12px;
-}
-.confirm .notice {
-  margin-top: 16px;
 }
 .config-section .notice + .toggle {
   margin-top: 10px;
@@ -1897,4 +1886,12 @@ main {
   .mockup::before {
     inset: -10% 0;
   }
+}
+
+/* Centred status panels (18+ confirmation, errors) sit below a standard page header. */
+.page-panel {
+  max-width: 640px;
+}
+.page-panel .notice {
+  margin-top: 0;
 }
