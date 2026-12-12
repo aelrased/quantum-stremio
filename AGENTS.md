@@ -50,7 +50,7 @@
 - Full check: `./.agents/bin/eng verify --profile full` (build + typecheck + lint + tests + scanners).
 - Targeted test: `npx tsx --test tests/files.test.ts`.
 - Lint: `npm run lint` (Biome, `biome.json`). Format: `npm run format` (write) /
-  `npm run format:check`. CI runs lint but not `format:check`.
+  `npm run format:check`. CI runs both lint and `format:check`.
 - Build/package: `npm run build`; container: `docker build .` or
   `docker compose -f deploy/coolify-quantum.yml build`.
 - Security: `./.agents/bin/eng security`.

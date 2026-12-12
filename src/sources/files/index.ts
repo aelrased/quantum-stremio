@@ -79,7 +79,8 @@ export async function searchFiles(
   for (const result of settled) {
     if (result.status !== "fulfilled") continue;
     for (const candidate of result.value) {
-      if (seen.has(candidate.key) || isBlockedContent(candidate.title, candidate.sourceLabel, candidate.webUrl)) continue;
+      if (seen.has(candidate.key) || isBlockedContent(candidate.title, candidate.sourceLabel, candidate.webUrl))
+        continue;
       seen.add(candidate.key);
       out.push(candidate);
     }
