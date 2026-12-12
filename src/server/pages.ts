@@ -179,6 +179,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     <details><summary>Do I need a debrid account?</summary><p>No. Without one, torrents play peer-to-peer inside Stremio. A debrid account (Real-Debrid, TorBox, AllDebrid, Debrid-Link or Offcloud) gives instant cached playback and enables Usenet and file hosts.</p></details>
     <details><summary>Where are my keys stored?</summary><p>Only in your personal addon link. The server decodes it per request and keeps nothing. Treat that link like a password — anyone with it can use your keys.</p></details>
     <details><summary>How do I change my settings later?</summary><p>In Stremio, open the addon and press <strong>Configure</strong>, or paste your link into the importer on the Configure page. Your current settings load pre-filled; reinstall the new link afterwards.</p></details>
+    <details><summary>Is file search family-friendly?</summary><p>By default, yes: file search runs in safe mode, which skips adult sources and hides anything that is not clearly a mainstream release. Adults can switch on 18+ mode from the search page; it is stored only in that browser.</p></details>
     <details><summary>Does Quantum host any content?</summary><p>No. It finds links that indexers and third-party sites already publish and resolves them through your own accounts. You are responsible for following the law and the terms of the services you use.</p></details>
     <details><summary>Can I run my own instance?</summary><p>Yes — Quantum is MIT-licensed and ships a Docker image and compose files. See the <a href="https://github.com/wckdboy/quantum-stremio#readme" rel="noreferrer">README</a> for self-hosting.</p></details>
   </div>
@@ -347,7 +348,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
 
     <section class="glass config-section" id="catalogs" aria-labelledby="catalogs-h">
       <header><div><h2 id="catalogs-h">Catalogs</h2><p>Movie, series, anime and public-domain catalogs are always included. These extras stay hidden unless you opt in.</p></div></header>
-      ${toggle("fileCatalogs", "File-host catalogs", "Quantum · File search and New files in your Stremio board")}
+      ${toggle("fileCatalogs", "File-host catalogs", "File search and New files in Stremio. Safe results unless adult catalogs are also on")}
       ${toggle("adultCatalogs", "Adult catalogs", "18+ only. Also marks the addon as adult in Stremio")}
     </section>
 
@@ -478,7 +479,7 @@ export interface FileResultView {
   quality?: string;
 }
 
-const FILE_HOSTS: Array<{ id: string; label: string }> = [
+const FILE_HOSTS: Array<{ id: string; label: string; adultOnly?: boolean }> = [
   { id: "", label: "All hosts" },
   { id: "filejoker", label: "FileJoker" },
   { id: "keep2share", label: "K2S" },
@@ -486,7 +487,7 @@ const FILE_HOSTS: Array<{ id: string; label: string }> = [
   { id: "gofile", label: "GoFile" },
   { id: "bunkr", label: "Bunkr" },
   { id: "turbo", label: "Turbo.cr" },
-  { id: "porndd", label: "PornDD" },
+  { id: "porndd", label: "PornDD", adultOnly: true },
 ];
 
 /** File-host search: the web counterpart of the quantum-files catalog. */
@@ -499,10 +500,23 @@ export function filesPage(
     hoster?: string;
     sort?: "relevance" | "newest";
     index?: { total: number; updatedAt: number };
+    /** "safe" (default) hides adult results; "adult" is the visitor's explicit 18+ opt-in. */
+    mode?: "safe" | "adult";
+    /** Index matches withheld by safe search. */
+    hidden?: number;
   } = {},
 ): string {
   const sort = opts.sort === "newest" ? "newest" : "relevance";
   const hoster = opts.hoster ?? "";
+  const adult = opts.mode === "adult";
+  const here = (() => {
+    const search = new URLSearchParams({
+      ...(query ? { q: query } : {}),
+      ...(hoster ? { h: hoster } : {}),
+      ...(sort === "newest" ? { sort } : {}),
+    }).toString();
+    return `/files${search ? `?${search}` : ""}`;
+  })();
   const href = (params: { h?: string; sort?: string }) => {
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
@@ -511,10 +525,12 @@ export function filesPage(
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
   };
-  const chips = FILE_HOSTS.map(
-    (h) =>
-      `<a class="chip" href="${esc(href({ h: h.id, sort }))}"${hoster === h.id ? ' aria-current="true"' : ""}>${esc(h.label)}</a>`,
-  ).join("");
+  const chips = FILE_HOSTS.filter((h) => adult || !h.adultOnly)
+    .map(
+      (h) =>
+        `<a class="chip" href="${esc(href({ h: h.id, sort }))}"${hoster === h.id ? ' aria-current="true"' : ""}>${esc(h.label)}</a>`,
+    )
+    .join("");
 
   const cards = results
     .map(
@@ -543,8 +559,18 @@ export function filesPage(
     ? `${results.length ? `${results.length} result${results.length === 1 ? "" : "s"}` : "No results"} for “${esc(query)}” · ${esc(opts.note ?? indexed)}`
     : esc(opts.note ?? indexed);
 
+  const hiddenNote =
+    !adult && opts.hidden
+      ? `<p class="hint">${opts.hidden.toLocaleString("en")} more match${opts.hidden === 1 ? "" : "es"} hidden by safe search.</p>`
+      : "";
+  const modeBar = adult
+    ? `<div class="mode-bar adult" role="region" aria-label="Content mode"><span class="pill"><span class="dot warn"></span>18+ mode on</span><span class="hint m0">Adult sources are searched and nothing is filtered.</span>
+  <form method="post" action="${esc(baseUrl)}/files/mode"><input type="hidden" name="mode" value="safe"/><input type="hidden" name="next" value="${esc(here)}"/><button class="btn small secondary" type="submit">${icon("shield")}Back to safe search</button></form></div>`
+    : `<div class="mode-bar" role="region" aria-label="Content mode"><span class="pill"><span class="dot ok"></span>Safe search on</span><span class="hint m0">Adult results are hidden.</span>
+  <a class="btn small ghost" href="${esc(baseUrl)}/files/adult?next=${encodeURIComponent(here)}">Enable 18+ mode</a></div>`;
+
   const empty = query
-    ? `<div class="glass empty-state">${icon("search")}<h2>Nothing found for “${esc(query)}”</h2><p>Try fewer or different words, a release-name fragment, or ${hoster ? `<a href="${esc(href({ sort }))}">all hosts</a>` : "another host"}.</p></div>`
+    ? `<div class="glass empty-state">${icon("search")}<h2>Nothing found for “${esc(query)}”</h2><p>Try fewer or different words, a release-name fragment, or ${hoster ? `<a href="${esc(href({ sort }))}">all hosts</a>` : "another host"}.</p>${hiddenNote}</div>`
     : `<div class="glass empty-state">${icon("folder")}<h2>Search the file index</h2><p>Type a title, release name or filename. Press <kbd>/</kbd> to jump to the search box.</p></div>`;
 
   return shell({
@@ -565,6 +591,7 @@ export function filesPage(
   ${sort === "newest" ? `<input type="hidden" name="sort" value="newest"/>` : ""}
   <button class="btn" type="submit">${icon("search")}<span>Search</span></button>
 </form>
+${modeBar}
 <nav class="chips" aria-label="Filter by host">${chips}</nav>
 <div class="toolbar">
   <p class="hint m0" role="status">${status}</p>
@@ -579,8 +606,31 @@ export function filesPage(
     <noscript><button class="btn small secondary" type="submit">Apply</button></noscript>
   </form>
 </div>
-${results.length ? `<div class="results">${cards}</div>` : empty}
+${results.length ? `<div class="results">${cards}</div>${hiddenNote}` : empty}
 <div class="notice mt-lg">${icon("info")}<p>The same search is available inside Stremio as the <strong>Quantum · File search</strong> catalog — enable <em>File-host catalogs</em> in <a href="${esc(baseUrl)}/configure#catalogs">Configure</a>.</p></div>`,
+  });
+}
+
+/** Explicit 18+ opt-in for file search. Nothing adult is shown on this page itself. */
+export function adultConfirmPage(baseUrl: string, next: string): string {
+  return shell({
+    title: "Enable 18+ mode · Quantum",
+    baseUrl,
+    active: "files",
+    noindex: true,
+    body: `<div class="glass panel confirm">
+  <span class="eyebrow">File search</span>
+  <h1>Enable 18+ mode?</h1>
+  <p>18+ mode searches adult forums and sites as well, keeps more results per search, and stops filtering explicit titles. It applies to file search on this browser only and is stored in a cookie for a year. Your Stremio addon is not affected; adult catalogs there are a separate opt-in in Configure.</p>
+  <div class="notice warn">${icon("alert")}<p>Only continue if you are at least 18 years old and adult content is legal where you are.</p></div>
+  <form method="post" action="${esc(baseUrl)}/files/mode" class="row mt">
+    <input type="hidden" name="mode" value="adult"/>
+    <input type="hidden" name="confirm" value="yes"/>
+    <input type="hidden" name="next" value="${esc(next)}"/>
+    <button class="btn" type="submit">I am 18 or older — enable</button>
+    <a class="btn secondary" href="${esc(baseUrl)}${esc(next)}">Stay in safe search</a>
+  </form>
+</div>`,
   });
 }
 

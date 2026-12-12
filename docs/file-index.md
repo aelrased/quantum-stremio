@@ -175,6 +175,25 @@ Where it is used:
 - `/files?q=…&h=filejoker` (browser) and `/api/files?q=…` (JSON), which merge the index with live
   file sources and support `sort=newest`.
 
+### Safe search and 18+ mode
+
+Most hoster links are unlabelled, so content safety is decided at query time by
+[`src/sources/files/safety.ts`](../src/sources/files/safety.ts):
+
+| Mode | Live sources | Index entries shown | Limit |
+| --- | --- | --- | --- |
+| **safe** (default) | Non-adult only (`supports(query)` with `adult: false`); titles with adult markers dropped | Not from an adult source label (Akiba, SMG, …), no adult title markers, **and** a structured mainstream release name (scene `Title.2019.…`, `S01E02`, season pack, `[Group] Title - 01`, `Title (2019) [1080p]`) | 60 |
+| **adult** | All, including PornDD, SMG and adult feeds | All | 120 |
+
+Safe mode errs towards hiding: an unlabelled "Name - Clip (1080p)" title is withheld even if it
+might be harmless. The page reports how many index matches were withheld, without showing them.
+
+- Web: the visitor opts in on `/files/adult`; `POST /files/mode` sets an `HttpOnly`,
+  `SameSite=Lax` cookie (`qntm_mode=adult`, one year) and refuses cross-site posts and off-site
+  redirects. "Back to safe search" clears it.
+- API: `/api/files?nsfw=1` (or the cookie); responses include `mode`.
+- Stremio catalogs: adult results only when the config enables adult catalogs (`adultEnabled`).
+
 ## Running a refresh
 
 - **Background:** with any source configured, the server refreshes 5 seconds after start and then

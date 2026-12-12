@@ -1,3 +1,4 @@
+import { type ContentMode, entriesForMode, isSafeCandidate } from "./safety.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Source, SourceContext } from "../types.js";
@@ -85,6 +86,7 @@ export async function searchFiles(
 }
 
 export { pornddRecent } from "./porndd.js";
+export { type ContentMode, isSafeCandidate, safeIndexEntries } from "./safety.js";
 export { createRssSource, itemCandidates, parseFeed } from "./rss.js";
 
 let cachedIndex: { at: number; entries: FileIndexEntry[] } | undefined;
@@ -111,10 +113,10 @@ function entryToCandidate(entry: FileIndexEntry): Candidate {
   };
 }
 
-/** Newest indexed links, for the "New files" catalog. */
-export async function indexedRecent(limit = 30): Promise<Candidate[]> {
+/** Newest indexed links, for the "New files" catalog. Safe unless `mode` is "adult". */
+export async function indexedRecent(limit = 30, mode: ContentMode = "safe"): Promise<Candidate[]> {
   try {
-    const entries = await currentIndexEntries();
+    const entries = entriesForMode(await currentIndexEntries(), mode);
     return entries
       .slice()
       .sort((a, b) => b.addedAt - a.addedAt)
@@ -135,10 +137,11 @@ export async function searchFilesWithIndex(
   ctx: FileSearchContext,
   limit = 30,
 ): Promise<Candidate[]> {
-  const live = await searchFiles(config, query, ctx, limit);
+  const adult = query.adult === true;
+  const live = (await searchFiles(config, query, ctx, limit)).filter((c) => adult || isSafeCandidate(c));
   let indexed: Candidate[] = [];
   try {
-    const entries = await currentIndexEntries();
+    const entries = entriesForMode(await currentIndexEntries(), adult ? "adult" : "safe");
     indexed = searchFileIndex(entries, query.title, { limit, minCoverage: 0.5 }).map(entryToCandidate);
   } catch {
     indexed = [];

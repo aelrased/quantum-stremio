@@ -7,6 +7,21 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Safe file search by default, with an explicit 18+ mode. Safe mode skips adult sources and shows
+  only links that look like mainstream releases with no adult markers, and says how many matches it
+  withheld. 18+ mode is opted into on a confirmation page (`/files/adult`), stored in an `HttpOnly`
+  cookie, searches adult forums too and keeps more results. The adult-only PornDD filter appears
+  only in 18+ mode.
+
+### Changed
+
+- `/api/files` is safe by default and reports `mode`; pass `nsfw=1` for adult results (previously
+  adult sources were always searched).
+- Stremio file-host catalogs return safe results unless the config also enables adult catalogs; with
+  no search term they list recent safe links instead of an adult default query.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

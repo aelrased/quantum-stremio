@@ -162,6 +162,7 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | --- | --- |
 | `/` | Landing page with install actions. |
 | `/configure`, `/<cfg>/configure` | Configurator; builds the encoded config in the browser. The `<cfg>` form prefills the visitor's own settings (`Cache-Control: no-store`); server keys are never rendered, only provider names and counts. |
+| `/files/adult`, `POST /files/mode` | 18+ confirmation and the file-search mode cookie (safe by default). |
 | `/assets/:name` | Bundled icon, stylesheet and scripts; `?v=<hash>` URLs are cached as immutable. |
 | `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |

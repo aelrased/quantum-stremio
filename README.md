@@ -123,6 +123,11 @@ the third-party RSS feeds, forum listings and search-engine dorks you configure.
 `robots.txt` is `Disallow: /`, so **Quantum never crawls FileJoker itself**.
 
 - Browser search at `/files` (`?q=…&h=filejoker`, `sort=newest`) and JSON at `/api/files?q=…`.
+- **Safe by default.** Safe search skips adult sources and shows only links that look like
+  mainstream releases (a year, `S01E02` or a fansub name) with no adult markers. Visitors opt into
+  **18+ mode** on `/files/adult` (stored in an `HttpOnly` cookie for that browser); it searches adult
+  forums too and keeps more results. The API takes `nsfw=1`. Stremio file catalogs follow the
+  config: safe unless adult catalogs are enabled as well.
 - Opt-in Stremio catalogs `Quantum · File search` and `Quantum · New files`
   (`files.catalogs: true` or the Configure checkbox).
 - Build the index with `npm run index:files` (`-- --dorks --presets` for the starter dorks and
@@ -166,7 +171,8 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/x/:token` | Stream proxy (HLS-aware) |
 | `/img/:token` | Poster/image proxy (sealed source URL) |
 | `/l/:token` | Resolve a file-hoster link and redirect |
-| `/files` · `/api/files` | Browser · JSON file search |
+| `/files` · `/api/files` | Browser · JSON file search (safe by default; `nsfw=1` or 18+ mode for adult) |
+| `/files/adult` · `POST /files/mode` | 18+ confirmation · set or clear the file-search mode cookie |
 | `/api/files/status` · `/api/files/refresh` | Index status · refresh (`x-index-token`) |
 | `/configure` · `/:config/configure` | Configurator (the second form reloads an existing link's settings) |
 | `/health` | Readiness and configured-provider summary |

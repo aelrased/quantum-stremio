@@ -13,7 +13,14 @@ import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
-import { configurePage, errorPage, filesPage, landingPage, type FileResultView } from "./pages.js";
+import { adultConfirmPage, configurePage, errorPage, filesPage, landingPage, type FileResultView } from "./pages.js";
+import {
+  type ContentMode,
+  entriesForMode,
+  isSafeCandidate,
+  MODE_COOKIE,
+  modeFromCookie,
+} from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
@@ -103,6 +110,14 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     trustProxy: opts.trustProxy ?? true,
     routerOptions: { maxParamLength: 20_000 },
   });
+  // Small HTML forms (the 18+ toggle) post urlencoded bodies; parse them without a plugin.
+  app.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string", bodyLimit: 4096 },
+    (_req, body, done) => {
+      done(null, Object.fromEntries(new URLSearchParams(String(body))));
+    },
+  );
 
   const indexFile = fileIndexPath();
   const presets = selectPresets(process.env.FILE_INDEX_PRESETS);
@@ -406,22 +421,28 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   const filesPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
+    const mode = modeFromCookie(req.headers.cookie);
+    const adult = mode === "adult";
     const q = String((req.query as { q?: string }).q ?? "")
       .trim()
       .slice(0, 200);
-    const hosterFilter = String((req.query as { h?: string }).h ?? "")
+    let hosterFilter = String((req.query as { h?: string }).h ?? "")
       .trim()
       .toLowerCase();
+    if (!adult && hosterFilter === "porndd") hosterFilter = "";
     const sort =
       String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
+    // 18+ mode searches deeper: adult forums and tubes are queried and more results are kept.
+    const limit = adult ? 120 : 60;
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
-      candidates = q ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, 60) : [];
+      candidates = q ? await searchFiles(envConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
     const filtered = candidates.filter((candidate) => {
+      if (!adult && !isSafeCandidate(candidate)) return false;
       const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
       if (hosterFilter) return hoster === hosterFilter;
       // Default view is file-host links; direct video sources are a chip away.
@@ -446,28 +467,62 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       });
 
     const state = await getIndex();
-    const indexedEntries = q
-      ? searchFileIndex(state.entries, q, {
-          limit: 60,
-          ...(hosterFilter ? { hoster: hosterFilter } : {}),
-        })
-      : [];
+    const searchOpts = { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) };
+    const indexedEntries = q ? searchFileIndex(entriesForMode(state.entries, mode), q, searchOpts) : [];
+    // Tell safe-mode visitors that more exists, without showing any of it.
+    const hidden =
+      q && !adult ? Math.max(0, searchFileIndex(state.entries, q, searchOpts).length - indexedEntries.length) : 0;
     if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
     const indexed = indexedEntries.map((entry) => entryToView(base, entry));
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
-    const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, 80);
+    const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, adult ? 150 : 80);
 
-    reply.header("x-robots-tag", "noindex, nofollow");
+    reply.header("x-robots-tag", "noindex, nofollow").header("cache-control", "private, no-store");
     sendHtml(
       reply,
       filesPage(base, q, results, {
         hoster: hosterFilter,
         sort,
+        mode,
+        hidden,
         index: { total: state.entries.length, updatedAt: state.updatedAt },
       }),
     );
   };
   app.get("/files", filesPageHandler);
+
+  // Only same-site relative paths under /files may be used as a post-toggle destination.
+  const safeNext = (raw: unknown): string => {
+    const value = typeof raw === "string" ? raw : "";
+    return /^\/files(?:[/?#]|$)/.test(value) && !value.startsWith("//") && !/[\\\r\n]/.test(value) ? value : "/files";
+  };
+
+  app.get("/files/adult", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    reply.header("x-robots-tag", "noindex, nofollow").header("cache-control", "private, no-store");
+    sendHtml(reply, adultConfirmPage(base, safeNext((req.query as { next?: string }).next)));
+  });
+
+  app.post("/files/mode", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    // Same-origin only: a cross-site form must not be able to switch a visitor into 18+ mode.
+    const origin = req.headers.origin;
+    const site = req.headers["sec-fetch-site"];
+    if (
+      (typeof origin === "string" && origin !== new URL(base).origin) ||
+      (typeof site === "string" && site === "cross-site")
+    ) {
+      return reply.code(403).send({ error: "Cross-site request refused" });
+    }
+    const body = (req.body ?? {}) as Record<string, string | undefined>;
+    const mode: ContentMode = body.mode === "adult" && body.confirm === "yes" ? "adult" : "safe";
+    const secure = base.startsWith("https://") ? "; Secure" : "";
+    const cookie =
+      mode === "adult"
+        ? `${MODE_COOKIE}=adult; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`
+        : `${MODE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`;
+    return reply.header("set-cookie", cookie).header("cache-control", "no-store").redirect(safeNext(body.next), 303);
+  });
 
   const filesApiHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
@@ -481,10 +536,19 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .toLowerCase();
     const sort =
       String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
+    const nsfw = String((req.query as { nsfw?: string }).nsfw ?? "").toLowerCase();
+    const mode: ContentMode =
+      nsfw === "1" || nsfw === "true"
+        ? "adult"
+        : nsfw === "0" || nsfw === "false"
+          ? "safe"
+          : modeFromCookie(req.headers.cookie);
+    const adult = mode === "adult";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
     try {
-      const found = q ? await searchFiles(envConfig, { type: "movie", title: q, adult: true }, ctx, limit) : [];
+      const found = q ? await searchFiles(envConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
+        if (!adult && !isSafeCandidate(candidate)) return false;
         const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
         if (hosterFilter) return hoster === hosterFilter;
         return hoster !== "porndd";
@@ -504,7 +568,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
       const indexedEntries = q
-        ? searchFileIndex(state.entries, q, { limit, ...(hosterFilter ? { hoster: hosterFilter } : {}) })
+        ? searchFileIndex(entriesForMode(state.entries, mode), q, {
+            limit,
+            ...(hosterFilter ? { hoster: hosterFilter } : {}),
+          })
         : [];
       if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
       const indexed = indexedEntries
@@ -522,6 +589,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         }));
       sendJson(reply, {
         query: q || null,
+        mode,
         hoster: hosterFilter || null,
         count: indexed.length + live.length,
         sort,

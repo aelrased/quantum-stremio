@@ -300,7 +300,7 @@ test("index pages expose only hoster links with usable titles", () => {
   assert.ok(entries.every((entry) => entry.url.startsWith("https://")));
 });
 
-test("file search merges the local index into the API and page", async () => {
+test("file search is safe by default and shows adult results only in 18+ mode", async () => {
   const { buildServer } = await import("../src/server/app.js");
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { tmpdir } = await import("node:os");
@@ -309,6 +309,7 @@ test("file search merges the local index into the API and page", async () => {
 
   const path = join(tmpdir(), `quantum-index-${process.pid}.json`);
   process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
   await saveFileIndex(
     {
       entries: [
@@ -317,10 +318,17 @@ test("file search merges the local index into the API and page", async () => {
           title: "Lena Paul 1080p",
           hoster: "filejoker",
           source: "feed",
-          addedAt: Date.now(),
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/def456/Big.Buck.Bunny.2008.1080p.BluRay.x264.mkv",
+          title: "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP",
+          hoster: "filejoker",
+          source: "feed",
+          addedAt: now,
         },
       ],
-      updatedAt: Date.now(),
+      updatedAt: now,
     },
     path,
   );
@@ -330,21 +338,111 @@ test("file search merges the local index into the API and page", async () => {
     envConfig: normalizeConfig({}),
   });
   try {
-    const api = await app.inject({ url: "/api/files?q=lena%20paul" });
-    assert.equal(api.statusCode, 200);
-    const body = api.json();
-    assert.ok(body.results.some((result: { indexed?: boolean }) => result.indexed === true));
+    // Safe by default: the mainstream release is found, the adult title is withheld.
+    const safeApi = (await app.inject({ url: "/api/files?q=1080p" })).json();
+    assert.equal(safeApi.mode, "safe");
+    const safeTitles = safeApi.results.map((r: { title: string }) => r.title);
+    assert.ok(safeTitles.includes("Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP"));
+    assert.ok(!safeTitles.includes("Lena Paul 1080p"));
 
-    const page = await app.inject({ url: "/files?q=lena%20paul" });
-    assert.equal(page.statusCode, 200);
-    assert.match(page.body, /Lena Paul 1080p/);
-    assert.ok(!page.body.includes('style="background-image'));
-    assert.ok(!page.body.includes('class="thumb"'));
+    const safePage = await app.inject({ url: "/files?q=1080p" });
+    assert.equal(safePage.statusCode, 200);
+    assert.match(safePage.body, /Big\.Buck\.Bunny/);
+    assert.ok(!safePage.body.includes("Lena Paul"));
+    assert.ok(safePage.body.includes("Safe search on"));
+    assert.ok(safePage.body.includes("1 more match hidden by safe search"));
+    assert.ok(!safePage.body.includes(">PornDD<"), "adult-only host chip is hidden in safe mode");
+
+    // 18+ mode via the API flag or the cookie set by the toggle.
+    const adultApi = (await app.inject({ url: "/api/files?q=lena%20paul&nsfw=1" })).json();
+    assert.equal(adultApi.mode, "adult");
+    assert.ok(
+      adultApi.results.some((r: { indexed?: boolean; title: string }) => r.indexed && r.title === "Lena Paul 1080p"),
+    );
+
+    const adultPage = await app.inject({ url: "/files?q=lena%20paul", headers: { cookie: "qntm_mode=adult" } });
+    assert.match(adultPage.body, /Lena Paul 1080p/);
+    assert.ok(adultPage.body.includes("18+ mode on"));
+    assert.ok(!adultPage.body.includes('style="background-image'));
+    assert.ok(!adultPage.body.includes('class="thumb"'));
   } finally {
     await app.close();
     await rm(path, { force: true });
     delete process.env.FILE_INDEX_FILE;
   }
+});
+
+test("the 18+ toggle needs explicit confirmation, same-origin posts and safe redirects", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  const form = (body: Record<string, string>) => ({
+    method: "POST" as const,
+    url: "/files/mode",
+    headers: { "content-type": "application/x-www-form-urlencoded", host: "localhost:80" },
+    payload: new URLSearchParams(body).toString(),
+  });
+  try {
+    const confirm = await app.inject({ url: "/files/adult?next=%2Ffiles%3Fq%3Dx" });
+    assert.equal(confirm.statusCode, 200);
+    assert.ok(confirm.body.includes("I am 18 or older"));
+    assert.ok(confirm.body.includes('value="/files?q=x"'));
+
+    const on = await app.inject(form({ mode: "adult", confirm: "yes", next: "/files?q=x" }));
+    assert.equal(on.statusCode, 303);
+    assert.equal(on.headers.location, "/files?q=x");
+    assert.match(String(on.headers["set-cookie"]), /qntm_mode=adult;.*HttpOnly; SameSite=Lax/);
+
+    const unconfirmed = await app.inject(form({ mode: "adult", next: "/files" }));
+    assert.match(String(unconfirmed.headers["set-cookie"]), /qntm_mode=; .*Max-Age=0/);
+
+    const off = await app.inject(form({ mode: "safe", next: "https://evil.example/" }));
+    assert.equal(off.headers.location, "/files", "open redirects are refused");
+
+    const crossSite = await app.inject({
+      ...form({ mode: "adult", confirm: "yes" }),
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        host: "localhost:80",
+        origin: "https://evil.example",
+      },
+    });
+    assert.equal(crossSite.statusCode, 403);
+    assert.equal(crossSite.headers["set-cookie"], undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the safety classifier keeps safe mode clean", async () => {
+  const { isSafeIndexEntry, isAdultText, modeFromCookie } = await import("../src/sources/files/safety.js");
+  const entry = (title: string, source = "Dork") => ({ title, source, url: "https://filejoker.net/x" });
+  for (const title of [
+    "Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.H.265-FLUX",
+    "The.Last.of.Us.S02E03.1080p.WEB.h264-ETHEL",
+    "[SubsPlease] Frieren - 12 (1080p) [ABCD1234].mkv",
+    "Shogun (2024) [1080p]",
+    "Breaking Bad S01 1080p BluRay",
+    "Sex.Education.S04E01.1080p.NF.WEB-DL",
+  ]) {
+    assert.ok(isSafeIndexEntry(entry(title)), `should be safe: ${title}`);
+  }
+  for (const title of [
+    "Lena Paul 1080p",
+    "Brazzers.23.03.19.Some.Name.XXX.1080p.MP4",
+    "SSIS-123 Uncensored 1080p",
+    "Emma Hix And Blake Blossom Iris Episode 3 (1080p) HEVC x265",
+    "Cecelia Taylor April 2025 Flavor Of The Month (720p) HEVC x265",
+    "FileJoker Exclusive - [18+] Strange Hair Salon (2015) 720p HDRip",
+    "Some.Movie.2019.1080p.WEB",
+  ]) {
+    const source = title === "Some.Movie.2019.1080p.WEB" ? "Akiba JAV archive" : "Dork";
+    assert.ok(!isSafeIndexEntry(entry(title, source)), `should be hidden: ${title}`);
+  }
+  assert.ok(isAdultText("anything", "SMG forum 155"));
+  assert.ok(!isAdultText("Analysis.of.Everything.2020.1080p"), "word boundaries avoid false positives");
+  assert.equal(modeFromCookie(undefined), "safe");
+  assert.equal(modeFromCookie("a=1; qntm_mode=adult"), "adult");
+  assert.equal(modeFromCookie("qntm_mode=whatever"), "safe");
 });
 
 test("the indexer follows feed articles and rel=next pagination", async () => {

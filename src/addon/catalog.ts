@@ -3,7 +3,7 @@ import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/ty
 import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
-import { animeEnabled } from "../core/config.js";
+import { adultEnabled, animeEnabled } from "../core/config.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import { indexedRecent, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
@@ -256,12 +256,16 @@ async function handleCatalogInner(
     const genre = extra.genre?.trim();
     let candidates: Candidate[];
     try {
-      if (id === "quantum-files-recent" && !search) {
-        candidates = await indexedRecent(40);
-        try {
-          candidates.push(...(await pornddRecent({ config, ...ctx }, 20)));
-        } catch (error) {
-          deps.logger.debug({ err: String(error) }, "recent file source failed");
+      // File catalogs are safe unless the config also opted into adult content.
+      const adult = adultEnabled(config);
+      if ((id === "quantum-files-recent" && !search) || (!adult && !search && !genre)) {
+        candidates = await indexedRecent(40, adult ? "adult" : "safe");
+        if (adult) {
+          try {
+            candidates.push(...(await pornddRecent({ config, ...ctx }, 20)));
+          } catch (error) {
+            deps.logger.debug({ err: String(error) }, "recent file source failed");
+          }
         }
       } else {
         candidates = await searchFilesWithIndex(
@@ -269,7 +273,7 @@ async function handleCatalogInner(
           {
             type: "movie",
             title: search || genre || "onlyfans",
-            adult: true,
+            adult,
             ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
           },
           ctx,
