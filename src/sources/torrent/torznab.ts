@@ -66,6 +66,7 @@ export function createTorznabSource(indexer: TorznabIndexerConfig): Source {
       const response = await ctx.http.text(url.toString(), {
         timeoutMs: 14_000,
         signal: ctx.signal,
+        publicOnly: true,
         headers: { accept: "application/rss+xml, application/xml, application/json" },
       });
       if (!response.body.trim()) return [];

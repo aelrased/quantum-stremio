@@ -173,6 +173,7 @@ export function createNewznabSource(indexer: {
       const response = await ctx.http.text(url.toString(), {
         timeoutMs: 14_000,
         signal: ctx.signal,
+        publicOnly: true,
         headers: { accept: "application/rss+xml, application/xml, application/json" },
       });
       const items = response.body.trim().startsWith("{") ? parseJsonItems(response.body) : parseXmlItems(response.body);
@@ -206,6 +207,7 @@ export function createProwlarrSource(config: { url: string; key: string; indexer
       const response = await ctx.http.json<unknown>(url.toString(), {
         timeoutMs: 16_000,
         signal: ctx.signal,
+        publicOnly: true,
         headers: { "x-api-key": config.key, accept: "application/json" },
       });
       const rows = asArray(response as unknown[] | Record<string, unknown>);

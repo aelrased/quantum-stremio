@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- `PRIVATE_URLS=block` stops users' indexer, feed and NZB addresses from reaching the server's
+  private network: the destination's DNS answers are checked on every request and redirect.
+  Indexers and feeds the operator set in env stay allowed. The default stays `allow` for
+  self-hosters with LAN indexers; qntm.sh's deploy file sets `block`.
+
 ### Added
 
 - Configure: "Check my keys" asks each debrid service whether your key works and whether the

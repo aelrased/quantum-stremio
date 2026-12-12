@@ -212,6 +212,7 @@ async function createUsenet(ctx: DebridContext, candidate: Candidate): Promise<s
       headers: { ...(candidate.nzbHeaders ?? {}), accept: "application/x-nzb, application/xml, */*" },
       timeoutMs: 25_000,
       signal: ctx.signal,
+      publicOnly: true,
     });
     const bytes = new Uint8Array(nzb.data.byteLength);
     bytes.set(nzb.data);

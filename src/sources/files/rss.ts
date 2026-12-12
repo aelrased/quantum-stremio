@@ -174,6 +174,7 @@ export function createRssSource(feed: RssFeedConfig): Source {
         const response = await ctx.http.text(feed.url, {
           timeoutMs: 12_000,
           signal: ctx.signal,
+          publicOnly: true,
           headers: { accept: "application/rss+xml, application/xml, text/xml" },
         });
         xml = response.body;

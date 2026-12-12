@@ -79,7 +79,8 @@ server's own background jobs (the file indexer). They are **not** lent to users 
 | Variable | Description |
 | --- | --- |
 | `SHARE_SERVER_KEYS` | `true` to let every user of this instance use your credentials for anything they leave blank (the bare `/manifest.json` too). Default off — only for a private, single-household instance. See [ADR 0002](adr/0002-users-bring-their-own-keys.md). |
-| `RATE_LIMIT` | Per-client request limits. Unset or `on` uses the defaults (per minute: 240 addon requests, 60 plays, 120 searches/feeds/posters, 600 proxied images, 120 pages), a number scales them (`2` doubles), `off` disables them. Over the limit, clients get `429` with `Retry-After`. |
+| `RATE_LIMIT` | Per-client request limits. Unset or `on` uses the defaults (per minute: 240 addon requests, 60 plays, 120 searches/feeds, 600 proxied images, posters and previews, 120 pages), a number scales them (`2` doubles), `off` disables them. Over the limit, clients get `429` with `Retry-After`. |
+| `PRIVATE_URLS` | `allow` (default) or `block`. With `block`, addresses from users' configurations (Newznab, Torznab and Prowlarr URLs, RSS feeds, NZB links) may not resolve to loopback, private, link-local or other reserved addresses, checked on every redirect. Indexers and feeds set in this server's own env stay allowed. Set `block` on any instance open to the public. |
 | `TRUST_PROXY` | How many reverse proxies sit in front of Quantum (default `1`). The client address used for rate limits is the one the nearest trusted proxy saw; `true` trusts any `X-Forwarded-For`, which lets clients pick their own address. |
 
 Credential-free values (public URL, public feeds, index settings) always apply.

@@ -1,3 +1,5 @@
+import { destinationAllowed, PrivateDestinationError, privateUrlPolicy } from "./net.js";
+
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 export interface HttpOptions {
@@ -10,6 +12,11 @@ export interface HttpOptions {
   /** Throw on non-2xx (default true). */
   throwOnError?: boolean;
   redirect?: RequestRedirect;
+  /**
+   * The address came from a user's configuration (indexer, feed, NZB link). When the server sets
+   * `PRIVATE_URLS=block`, private destinations are refused, including through redirects.
+   */
+  publicOnly?: boolean;
 }
 
 export interface HttpResponse {
@@ -62,7 +69,30 @@ function combineSignals(signals: Array<AbortSignal | undefined>): AbortSignal | 
 }
 
 export function createHttp(fetchImpl: FetchLike = fetch, userAgent = DEFAULT_UA): HttpClient {
+  /** Follow redirects by hand, checking each destination, for `publicOnly` requests. */
+  async function guarded(url: string, opts: HttpOptions): Promise<Response> {
+    let target = url;
+    for (let hop = 0; hop < 6; hop++) {
+      const host = new URL(target).hostname;
+      if (!(await destinationAllowed(host))) throw new PrivateDestinationError(host);
+      const response = await raw(target, { ...opts, publicOnly: false, redirect: "manual", throwOnError: false });
+      const location = response.headers.get("location");
+      if (response.status >= 300 && response.status < 400 && location && opts.redirect !== "manual") {
+        await response.body?.cancel().catch(() => undefined);
+        target = new URL(location, target).toString();
+        continue;
+      }
+      if (!response.ok && opts.throwOnError !== false && !(response.status >= 300 && response.status < 400)) {
+        const body = await response.text().catch(() => "");
+        throw new HttpError(`HTTP ${response.status} for ${host}`, response.status, body.slice(0, 500), target);
+      }
+      return response;
+    }
+    throw new Error("Too many redirects");
+  }
+
   async function raw(url: string, opts: HttpOptions = {}): Promise<Response> {
+    if (opts.publicOnly && privateUrlPolicy() === "block") return guarded(url, opts);
     const method = (opts.method ?? "GET").toUpperCase();
     const retries = opts.retries ?? (method === "GET" || method === "HEAD" ? 1 : 0);
     let lastError: unknown;

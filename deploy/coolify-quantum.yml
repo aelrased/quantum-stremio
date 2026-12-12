@@ -33,6 +33,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-https://qntm.sh}
       SECRET_FILE: /data/quantum-secret
       FILE_INDEX_FILE: /data/file-index.json
+      # Public instance: users' indexer, feed and NZB addresses may not point at private networks.
+      PRIVATE_URLS: block
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify

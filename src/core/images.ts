@@ -1,5 +1,4 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { resolvesPublic, setHostResolverForTests } from "./net.js";
 import type { HttpClient } from "./http.js";
 import type { Logger } from "./types.js";
 import { createCache } from "./cache.js";
@@ -34,52 +33,10 @@ function isPublicHost(host: string): boolean {
   return true;
 }
 
-/** Loopback, private, link-local, carrier-grade NAT, benchmark, multicast and reserved addresses. */
-export function isPrivateAddress(ip: string): boolean {
-  const mapped = ip.toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  const v4 = mapped?.[1] ?? (isIP(ip) === 4 ? ip : undefined);
-  if (v4) {
-    const [a = 0, b = 0] = v4.split(".").map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  if (isIP(ip) !== 6) return true;
-  const v6 = ip.toLowerCase();
-  return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || /^ff/.test(v6);
-}
+export { isPrivateAddress } from "./net.js";
 
-type HostResolver = (host: string) => Promise<string[]>;
-const systemResolver: HostResolver = async (host) =>
-  (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
-let resolveHost: HostResolver = systemResolver;
-
-/** Test hook: replace DNS resolution for the image proxy (omit to restore the system resolver). */
-export function setImageHostResolverForTests(resolver?: HostResolver): void {
-  resolveHost = resolver ?? systemResolver;
-}
-
-/**
- * The host name resolves only to public addresses. Checked before every request and redirect, so a
- * public-looking name that points into the private network (DNS rebinding) is refused.
- */
-async function resolvesPublic(host: string): Promise<boolean> {
-  if (isIP(host)) return !isPrivateAddress(host);
-  try {
-    const addresses = await resolveHost(host);
-    return addresses.length > 0 && addresses.every((address) => !isPrivateAddress(address));
-  } catch {
-    return false;
-  }
-}
+/** Test hook kept for the image tests: replaces DNS resolution for every guarded request. */
+export const setImageHostResolverForTests = setHostResolverForTests;
 
 /** Placeholder pictures image hosts redirect to once a file is gone ("…/removed.png"). */
 const GONE_PICTURE = /\/(?:removed|deleted|not[-_]?found|no[-_]?image|unavailable|404)[^/]*\.(?:png|jpe?g|gif|webp)$/i;

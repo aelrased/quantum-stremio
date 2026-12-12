@@ -63,6 +63,7 @@ import {
   sealConfig,
 } from "../core/sealed-config.js";
 import { checkDebridKeys } from "../debrid/account.js";
+import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
@@ -95,6 +96,27 @@ export interface ServerOptions {
   prefetch?: boolean;
   /** Refresh the local hoster index on a timer (production entry point). */
   scheduleIndexRefresh?: boolean;
+  /** `block` refuses private destinations for user-supplied addresses. Default: PRIVATE_URLS. */
+  privateUrls?: PrivateUrlPolicy;
+}
+
+/** Hosts of the indexers and feeds the operator configured in env: trusted under PRIVATE_URLS=block. */
+function operatorHosts(config: Config): string[] {
+  const urls = [
+    ...(config.newznab ?? []).map((n) => n.url),
+    ...(config.torznab ?? []).map((n) => n.url),
+    config.prowlarr?.url,
+    ...(config.files?.feeds ?? []).map((f) => f.url),
+  ];
+  const hosts: string[] = [];
+  for (const url of urls) {
+    try {
+      if (url) hosts.push(new URL(url).hostname);
+    } catch {
+      // Ignore malformed operator URLs; normalisation already dropped most.
+    }
+  }
+  return hosts;
 }
 
 /** TRUST_PROXY: `true`/`false`, or the number of proxy hops in front of the server (default 1). */
@@ -180,6 +202,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   // routes resolve against this credential-free view, so every user brings their own keys.
   const shareKeys = opts.shareServerKeys ?? shareServerKeysFromEnv();
   const publicConfig = shareKeys ? envConfig : withoutCredentials(envConfig);
+  setPrivateUrlPolicy(opts.privateUrls ?? privateUrlPolicyFromEnv());
+  setTrustedHosts(operatorHosts(envConfig));
   const app = Fastify({
     logger: false,
     // Trust only the proxy in front of us: with `true`, a client could pick its own address via

@@ -501,3 +501,52 @@ test("image proxy: private DNS answers, private redirects and gone placeholders 
   assert.equal(thumbnailVariant("https://iili.io/oTlLZ0P.jpg"), "https://iili.io/oTlLZ0P.md.jpg");
   assert.equal(thumbnailVariant("https://picimg.net/a.png"), undefined);
 });
+
+test("PRIVATE_URLS=block keeps user-supplied requests off private networks, redirects included", async () => {
+  const { createHttp } = await import("../src/core/http.js");
+  const net = await import("../src/core/net.js");
+  const requested: string[] = [];
+  const fetchImpl = async (input: string | URL) => {
+    const url = String(input);
+    requested.push(url);
+    if (url.startsWith("https://bounce.example/")) {
+      return new Response(null, { status: 302, headers: { location: "http://10.0.0.5:9696/api" } });
+    }
+    if (url.startsWith("https://hop.example/")) {
+      return new Response(null, { status: 301, headers: { location: "https://pub.example/final" } });
+    }
+    return new Response("<rss/>", { status: 200 });
+  };
+  const http = createHttp(fetchImpl);
+  net.setHostResolverForTests(async (host) => (host.startsWith("intranet.") ? ["192.168.1.20"] : ["203.0.113.7"]));
+  try {
+    net.setPrivateUrlPolicy("block");
+    net.setTrustedHosts(["prowlarr.lan"]);
+    await assert.rejects(http.text("http://127.0.0.1:9117/api", { publicOnly: true }), /private address/);
+    await assert.rejects(http.text("http://intranet.example/api", { publicOnly: true }), /private address/);
+    await assert.rejects(http.text("https://bounce.example/api", { publicOnly: true }), /private address/);
+    assert.ok(!requested.some((u) => u.includes("10.0.0.5")), "the private redirect target is never requested");
+    const followed = await http.text("https://hop.example/start", { publicOnly: true });
+    assert.equal(followed.body, "<rss/>");
+    assert.ok(requested.includes("https://pub.example/final"), "public redirects are followed");
+    net.setHostResolverForTests(async () => ["192.168.1.30"]);
+    assert.equal(
+      (await http.text("http://prowlarr.lan:9696/api", { publicOnly: true })).body,
+      "<rss/>",
+      "operator hosts are trusted",
+    );
+    assert.equal((await http.text("http://intranet.example/x")).body, "<rss/>", "only publicOnly requests are checked");
+    net.setPrivateUrlPolicy("allow");
+    assert.equal(
+      (await http.text("http://127.0.0.1:9117/api", { publicOnly: true })).body,
+      "<rss/>",
+      "allow is the default",
+    );
+    assert.equal(net.privateUrlPolicyFromEnv("block"), "block");
+    assert.equal(net.privateUrlPolicyFromEnv(undefined), "allow");
+  } finally {
+    net.setPrivateUrlPolicy("allow");
+    net.setTrustedHosts([]);
+    net.setHostResolverForTests();
+  }
+});
