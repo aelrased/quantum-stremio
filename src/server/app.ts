@@ -107,9 +107,11 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   });
 
   let icon: Buffer | "" = "";
+  let iconWebp: Buffer | "" = "";
   let background: Buffer | "" = "";
   try {
     icon = asset("icon.png");
+    iconWebp = asset("icon.webp");
     background = asset("background.svg");
   } catch {
     // Assets are optional in constrained deployments.
@@ -159,6 +161,49 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     reply.header("content-type", "image/png").header("cache-control", "public, max-age=86400").send(icon);
   });
 
+  app.get("/assets/icon.webp", async (_req, reply) => {
+    reply
+      .header("content-type", "image/webp")
+      .header("cache-control", "public, max-age=86400")
+      .send(iconWebp);
+  });
+
+  app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon.png", 301));
+
+  app.get("/sitemap.xml", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const urls = [`${base}/`, `${base}/configure`];
+    const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map((url) => `  <url><loc>${url}</loc></url>`)
+      .join("\n")}\n</urlset>\n`;
+    reply
+      .header("content-type", "application/xml; charset=utf-8")
+      .header("cache-control", "public, max-age=3600")
+      .send(body);
+  });
+
+  app.get("/robots.txt", async (req, reply) => {
+    const base = requestBaseUrl(envConfig, req);
+    const body = [
+      "User-agent: *",
+      "Disallow: /api/",
+      "Disallow: /files",
+      "Disallow: /l/",
+      "Disallow: /p/",
+      "Disallow: /d/",
+      "Disallow: /x/",
+      "Disallow: /img/",
+      "Disallow: /manifest.json",
+      "",
+      `Sitemap: ${base}/sitemap.xml`,
+      "",
+    ].join("\n");
+    return reply
+      .header("content-type", "text/plain; charset=utf-8")
+      .header("cache-control", "public, max-age=86400")
+      .send(body);
+  });
+
   app.get("/assets/background.svg", async (_req, reply) => {
     reply
       .header("content-type", "image/svg+xml")
@@ -182,7 +227,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
-    reply.header("content-type", "text/html; charset=utf-8").send(landingPage(envConfig, base));
+    const state = await getIndex();
+    reply
+      .header("content-type", "text/html; charset=utf-8")
+      .send(landingPage(envConfig, base, { indexed: state.entries.length }));
   });
 
   app.get("/configure", async (req, reply) => {
@@ -408,7 +456,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
     const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, 80);
 
-    reply.header("content-type", "text/html; charset=utf-8").send(
+    reply.header("x-robots-tag", "noindex, nofollow").header("content-type", "text/html; charset=utf-8").send(
       filesPage(base, q, results, {
         hoster: hosterFilter,
         sort,

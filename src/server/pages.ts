@@ -1,6 +1,7 @@
 import { keyHint } from "../core/logger.js";
 import { adultEnabled, fileCatalogsEnabled, resolveTorrentSources } from "../core/config.js";
 import type { Config } from "../core/types.js";
+import { VERSION } from "../version.js";
 
 function esc(value: string): string {
   return value
@@ -180,6 +181,20 @@ details.adv fieldset{border:0;padding:6px 0 10px;background:none;box-shadow:none
   background:rgba(10,12,16,.74);backdrop-filter:blur(20px);box-shadow:0 20px 50px rgba(0,0,0,.45);
 }
 .form-actions .btn{flex:0 0 auto}
+.skip{position:absolute;left:-999px;top:0;z-index:100;padding:10px 14px;border-radius:0 0 12px 0;background:#c6d2e0;color:#0a0c10;font-weight:700;text-decoration:none}
+.skip:focus{left:0;top:0}
+:focus-visible{outline:2px solid #cfe0f4;outline-offset:2px;border-radius:10px}
+img{max-width:100%}
+.card,.result{content-visibility:auto;contain-intrinsic-size:320px}
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:-10px 0 18px}
+.jump a{font-size:12.5px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.03)}
+.jump a:hover{color:var(--text);border-color:var(--line-strong);text-decoration:none}
+.site-footer{display:flex;gap:14px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:64px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+.footnav{display:flex;gap:14px;flex-wrap:wrap}
+.footnav a{color:var(--muted)}
+.footnav a:hover{color:var(--text)}
+#out.glass{padding:16px;margin-top:14px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:900px){.install{grid-template-columns:1fr}.two{grid-template-columns:1fr}header{flex-wrap:wrap}}
 @media(max-width:640px){
   .wrap{padding:24px 16px calc(72px + env(safe-area-inset-bottom))}
@@ -202,6 +217,19 @@ details.adv fieldset{border:0;padding:6px 0 10px;background:none;box-shadow:none
 @media(min-width:1200px){.wrap{max-width:1080px}}
 `;
 
+function footer(baseUrl: string): string {
+  return `<footer class="site-footer">
+    <span>Quantum ${VERSION}</span>
+    <div class="footnav">
+      <a href="${esc(baseUrl)}/">Overview</a>
+      <a href="${esc(baseUrl)}/configure">Configure</a>
+      <a href="${esc(baseUrl)}/files">File search</a>
+      <a href="${esc(baseUrl)}/manifest.json">Manifest</a>
+      <a href="https://github.com/wckdboy/quantum-stremio" rel="noreferrer">Source</a>
+    </div>
+  </footer>`;
+}
+
 function shell(title: string, body: string, baseUrl = ""): string {
   const icon = `${baseUrl}/assets/icon.png`;
   return `<!doctype html>
@@ -209,27 +237,29 @@ function shell(title: string, body: string, baseUrl = ""): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <title>${esc(title)}</title>
 <meta name="theme-color" content="#07080b"/>
+<meta name="description" content="Quantum — every source you already use, in one Stremio addon: torrents, Usenet, anime, public-domain film and file-host search."/>
 <link rel="icon" type="image/png" href="${icon}"/>
 <link rel="apple-touch-icon" href="${icon}"/>
+<link rel="preload" as="image" href="${baseUrl}/assets/icon.webp" type="image/webp"/>
 <meta property="og:title" content="${esc(title)}"/>
 <meta property="og:description" content="Quantum — every source you already use, in one Stremio addon."/>
 <meta property="og:image" content="${icon}"/>
 <meta name="twitter:card" content="summary"/>
 <style>${STYLE}</style></head>
-<body><div class="wrap">${body}</div></body></html>`;
+<body><a class="skip" href="#main">Skip to content</a><div class="wrap"><main id="main">${body}</main>${footer(baseUrl)}</div></body></html>`;
 }
 
 function nav(baseUrl: string, active: "home" | "configure" | "files"): string {
   const item = (href: string, label: string, key: string) =>
-    `<a class="navlink${active === key ? " on" : ""}" href="${esc(href)}">${esc(label)}</a>`;
-  return `<nav>${item(baseUrl, "Overview", "home")}${item(`${baseUrl}/configure`, "Configure", "configure")}${item(
+    `<a class="navlink${active === key ? " on" : ""}"${active === key ? ' aria-current="page"' : ""} href="${esc(href)}">${esc(label)}</a>`;
+  return `<nav aria-label="Main">${item(baseUrl, "Overview", "home")}${item(`${baseUrl}/configure`, "Configure", "configure")}${item(
     `${baseUrl}/files`,
     "File search",
     "files",
   )}<a class="navlink" href="${esc(baseUrl)}/manifest.json" target="_blank" rel="noreferrer">Manifest</a></nav>`;
 }
 
-export function landingPage(config: Config, baseUrl: string): string {
+export function landingPage(config: Config, baseUrl: string, opts: { indexed?: number } = {}): string {
   const providers = Object.keys(config.debrid);
   const providerNames: Record<string, string> = {
     realdebrid: "Real-Debrid",
@@ -246,7 +276,7 @@ export function landingPage(config: Config, baseUrl: string): string {
     "Quantum · Stremio addon",
     `${nav(baseUrl, "home")}
     <header class="hero">
-      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
+      <img class="logo" src="${baseUrl}/assets/icon.webp" alt="Quantum"/>
       <div><h1>Quantum</h1><p class="tagline">One addon for every source you already use — torrents, Usenet, anime, public-domain film and your own feeds — streamed through the debrid accounts you already pay for.</p></div>
     </header>
     <div class="row">
@@ -254,7 +284,7 @@ export function landingPage(config: Config, baseUrl: string): string {
       <a class="btn secondary" href="${esc(configure)}">Configure</a>
       <a class="btn secondary" href="${esc(filesUrl)}">File search</a>
     </div>
-    <div>${badges || '<span class="pill">No debrid account configured yet — add one in Configure</span>'}</div>
+    <div>${badges || '<span class="pill">No debrid account configured yet — add one in Configure</span>'}<span class="pill">v${VERSION}</span><span class="pill">${opts.indexed ? `${opts.indexed.toLocaleString("en")} files indexed` : "Index warming up"}</span></div>
     <section class="glass install">
       <div>
         <h2 style="margin-top:0">Install in Stremio</h2>
@@ -281,6 +311,12 @@ export function landingPage(config: Config, baseUrl: string): string {
       <div class="card"><h3>Your debrid accounts do the work</h3><p>Cache checks are batched across every provider you own. Cached releases are listed first; uncached ones are only materialised when you press play.</p></div>
       <div class="card"><h3>File hosts, when you set them up</h3><p>FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links from the feeds and sources you add. The catalogs stay out of your Stremio board unless you enable them.</p></div>
       <div class="card"><h3>Private by design</h3><p>No accounts. Configuration travels in the addon URL, play tokens are AES-256-GCM sealed, and the server stores nothing about what you watch.</p></div>
+    </div>
+    <h2>How it works</h2>
+    <div class="grid">
+      <div class="card"><h3>1 · Configure</h3><p>Add your debrid accounts, indexers and filters. Everything is encoded into one addon URL; nothing is stored per user.</p></div>
+      <div class="card"><h3>2 · Install</h3><p>Tap Install in Stremio, or paste the manifest URL into the addon dialog on mobile, TV or desktop.</p></div>
+      <div class="card"><h3>3 · Play</h3><p>Open any movie or episode. Cached releases appear first, with quality, size, seeders and provider badges.</p></div>
     </div>
     <h2>Safe by default</h2>
     <p>Quantum is built to give you fewer, better results rather than a wall of noise:</p>
@@ -346,20 +382,24 @@ export function configurePage(
     "Configure Quantum",
     `${nav(baseUrl, "configure")}
     <header>
-      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
+      <img class="logo" src="${baseUrl}/assets/icon.webp" alt="Quantum"/>
       <div><h1>Configure Quantum</h1><p>Everything is stored in the addon URL. Nothing is saved on the server.</p></div>
     </header>
     <p class="hint">${esc(hintText)}</p>
     <div class="row"><span class="pill">${esc(indexStatus)}</span></div>
+    <div class="jump">
+      <a href="#general">General</a><a href="#debrid">Debrid</a><a href="#sources">Sources</a>
+      <a href="#catalogs">Catalogs</a><a href="#usenet">Usenet</a><a href="#index">File index</a><a href="#results">Results</a>
+    </div>
     <form id="form">
-      <fieldset><legend>General</legend>
+      <fieldset id="general"><legend>General</legend>
         <label for="name">Addon name</label>
         <input id="name" placeholder="Quantum" value="${esc(config.name ?? "")}"/>
         <label class="check"><input type="checkbox" id="useServerKeys" ${config.useServerKeys === false ? "" : "checked"}/>
           Use server-configured keys and indexers for anything left blank</label>
       </fieldset>
 
-      <fieldset><legend>Debrid accounts</legend>
+      <fieldset id="debrid"><legend>Debrid accounts</legend>
         <p class="hint">Leave blank to use the server key (if any) or skip that provider. Order matters: cached providers are tried first, then this order.</p>
         <div class="two">
           <div><label for="rd">Real-Debrid API token</label><input id="rd" type="password" autocomplete="off" placeholder="Real-Debrid"/></div>
@@ -370,7 +410,7 @@ export function configurePage(
         </div>
       </fieldset>
 
-      <fieldset><legend>Sources &amp; metadata</legend>
+      <fieldset id="sources"><legend>Sources &amp; metadata</legend>
         <div class="two">
           <div><label for="debridOrder">Debrid priority (cached first)</label>
             <input id="debridOrder" placeholder="realdebrid,torbox,alldebrid,debridlink,offcloud" value="${esc(orderValue)}"/></div>
@@ -391,7 +431,7 @@ export function configurePage(
         <label class="check"><input type="checkbox" id="subtitlesEnabled" ${config.subtitles === false ? "" : "checked"}/> OpenSubtitles v3 subtitles</label>
       </fieldset>
 
-      <fieldset><legend>Catalogs</legend>
+      <fieldset id="catalogs"><legend>Catalogs</legend>
         <p class="hint">Quantum only advertises these in Stremio when you enable them. Ordinary movie, series, anime and public-domain catalogs are always included.</p>
         <label class="check"><input type="checkbox" id="adultCatalogs" ${adultEnabled(config) ? "checked" : ""}/>
           Show adult catalogs (opt-in)</label>
@@ -399,7 +439,7 @@ export function configurePage(
           Show file-host catalogs (opt-in)</label>
       </fieldset>
 
-      <fieldset><legend>Usenet (Newznab) &amp; Prowlarr</legend>
+      <fieldset id="usenet"><legend>Usenet (Newznab) &amp; Prowlarr</legend>
         <label for="newznab">Newznab indexers — one per line: <code>Name | URL | API key | categories</code></label>
         <textarea id="newznab" placeholder="nzb.life | https://nzb.life/api | YOUR_KEY | 2000,5000">${esc(nzbValue)}</textarea>
         <div class="two">
@@ -423,7 +463,7 @@ export function configurePage(
           Also include adult sources in ordinary movie searches</label>
       </fieldset>
 
-      <fieldset><legend>File search, RSS feeds &amp; file hosts</legend>
+      <fieldset id="index"><legend>File search, RSS feeds &amp; file hosts</legend>
         <p class="hint">Search every file hosted on your linked forums and feeds, with FileJoker first. FileJoker/K2S/TezFiles unlock through Real-Debrid, TorBox, AllDebrid, Debrid-Link or Offcloud — premium hoster logins are optional.</p>
         <label for="smgCookie">Social Media Girls session cookie (needed for hidden links)</label>
         <input id="smgCookie" type="password" autocomplete="off" placeholder="xf_session=…" value="${esc(config.files?.smgCookie ?? "")}"/>
@@ -464,7 +504,7 @@ export function configurePage(
       </fieldset>
       </details>
 
-      <fieldset><legend>Results &amp; playback</legend>
+      <fieldset id="results"><legend>Results &amp; playback</legend>
         <div class="two">
           <div><label for="maxResults">Max streams</label><input id="maxResults" type="number" min="1" max="200" value="${config.filters?.maxResults ?? 50}"/></div>
           <div><label for="maxPerSource">Max candidates per source</label><input id="maxPerSource" type="number" min="1" max="200" value="${config.filters?.maxPerSource ?? 40}"/></div>
@@ -490,7 +530,7 @@ export function configurePage(
         <button class="btn" type="submit">Generate install link</button>
         <a class="btn secondary" href="${esc(baseUrl)}/configure">Reset</a>
       </div>
-      <div id="out">
+      <div id="out" class="glass">
         <h2>Your addon is ready</h2>
         <p id="manifest-url"></p>
         <div class="row">
@@ -688,11 +728,16 @@ export function filesPage(
     query ? `${query} · Quantum files` : "Quantum · File search",
     `${nav(baseUrl, "files")}
     <header class="hero">
-      <img class="logo" src="${baseUrl}/assets/icon.png" alt="Quantum"/>
+      <img class="logo" src="${baseUrl}/assets/icon.webp" alt="Quantum"/>
       <div><h1>File search</h1><p class="tagline">Search FileJoker, K2S, TezFiles, GoFile, Bunkr and Turbo.cr links from your own feeds and indexed pages — resolved through the debrid account you already have.</p></div>
     </header>
+    <div class="row" style="margin:16px 0 2px">
+      <a class="btn" href="stremio://${esc(baseUrl.replace(/^https?:\/\//, ""))}/manifest.json">Install in Stremio</a>
+      <a class="btn secondary" href="${esc(baseUrl)}/manifest.json" download="quantum-manifest.json">Download manifest</a>
+      <a class="btn secondary" href="${esc(baseUrl)}/configure">Configure</a>
+    </div>
     <form class="searchbar" method="get" action="${esc(baseUrl)}/files">
-      <input name="q" value="${esc(query)}" placeholder="Title, release name or filename" autofocus/>
+      <input name="q" value="${esc(query)}" placeholder="Title, release name or filename" aria-label="Search file links" autofocus/>
       ${opts.hoster ? `<input type="hidden" name="h" value="${esc(opts.hoster)}"/>` : ""}
       ${sort === "newest" ? `<input type="hidden" name="sort" value="newest"/>` : ""}
       <button class="btn" type="submit">Search</button>

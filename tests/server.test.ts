@@ -194,3 +194,29 @@ test("subtitles, install panel and configurator surfaces are wired", async () =>
     await off.close();
   }
 });
+
+test("SEO, assets and footer surfaces are served", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const robots = await app.inject({ url: "/robots.txt" });
+    assert.equal(robots.statusCode, 200);
+    assert.match(robots.body, /Disallow: \/files/);
+    assert.match(robots.body, /Sitemap: .*\/sitemap\.xml/);
+
+    const sitemap = await app.inject({ url: "/sitemap.xml" });
+    assert.equal(sitemap.statusCode, 200);
+    assert.match(sitemap.body, /<urlset/);
+
+    const webp = await app.inject({ url: "/assets/icon.webp" });
+    assert.equal(webp.statusCode, 200);
+    assert.equal(webp.headers["content-type"], "image/webp");
+
+    const home = await app.inject({ url: "/" });
+    assert.ok(home.body.includes("site-footer"));
+    assert.ok(home.body.includes("assets/icon.webp"));
+    assert.ok(home.body.includes("Skip to content"));
+    assert.ok(home.body.includes("files indexed") || home.body.includes("Index warming up"));
+  } finally {
+    await app.close();
+  }
+});
