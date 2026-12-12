@@ -183,8 +183,8 @@ test("subtitles, install panel and configurator surfaces are wired", async () =>
     assert.deepEqual(none.json(), { subtitles: [] });
 
     const landing = await app.inject({ url: "/" });
-    assert.ok(landing.body.includes("Download manifest"));
-    assert.ok(landing.body.includes("install"));
+    assert.ok(landing.body.includes('href="stremio://'), "landing offers a Stremio deep link");
+    assert.ok(landing.body.includes("/manifest.json"), "landing shows the manifest URL");
     const configure = await app.inject({ url: "/configure" });
     for (const needle of ['id="debridOrder"', 'id="torznab"', 'id="srcApibay"', 'id="download"']) {
       assert.ok(configure.body.includes(needle), needle);
@@ -216,6 +216,117 @@ test("SEO, assets and footer surfaces are served", async () => {
     assert.ok(home.body.includes("assets/icon.webp"));
     assert.ok(home.body.includes("Skip to content"));
     assert.ok(home.body.includes("files indexed") || home.body.includes("Index warming up"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("configurator prefills the visitor's own config and never renders server secrets", async () => {
+  const envConfig = normalizeConfig({
+    debrid: { realdebrid: "SERVER-RD-SECRET-KEY" },
+    newznab: [{ name: "private", url: "https://private-indexer.example/api", key: "SERVER-NZB-SECRET" }],
+  });
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig });
+  try {
+    const plain = await app.inject({ url: "/configure", headers: { accept: "text/html" } });
+    assert.equal(plain.statusCode, 200);
+    for (const secret of ["SERVER-RD-SECRET-KEY", "SERVER-NZB-SECRET", "private-indexer.example"]) {
+      assert.ok(!plain.body.includes(secret), `server value leaked: ${secret}`);
+    }
+    assert.ok(plain.body.includes("Server provides Real-Debrid, 1 Newznab"));
+    assert.match(plain.body, /"user":null/);
+
+    const user = Buffer.from(
+      JSON.stringify({ v: 1, name: "Mine", debrid: { torbox: "user-tb-key" }, filters: { maxResults: 20 } }),
+    ).toString("base64url");
+    const mine = await app.inject({ url: `/${user}/configure` });
+    assert.equal(mine.statusCode, 200);
+    assert.equal(mine.headers["cache-control"], "no-store");
+    assert.equal(mine.headers["referrer-policy"], "no-referrer");
+    assert.ok(mine.body.includes("Edit your addon"));
+    assert.ok(mine.body.includes('"torbox":"user-tb-key"'), "own key is prefilled");
+    assert.ok(mine.body.includes('"maxResults":20'));
+    assert.ok(!mine.body.includes("SERVER-RD-SECRET-KEY"));
+
+    const broken = await app.inject({ url: "/not-base64!/configure" });
+    assert.equal(broken.statusCode, 200);
+    assert.ok(broken.body.includes("Starting from defaults instead"));
+    assert.match(broken.body, /"user":null/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("embedded configurator data cannot break out of its script element", async () => {
+  const hostile = Buffer.from(JSON.stringify({ v: 1, name: "</script><script>alert(1)</script>", debrid: {} })).toString(
+    "base64url",
+  );
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const page = await app.inject({ url: `/${hostile}/configure` });
+    assert.equal(page.statusCode, 200);
+    assert.ok(!page.body.includes("</script><script>alert(1)"));
+    assert.ok(page.body.includes("\\u003c/script\\u003e"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("HTML pages ship a strict CSP and load versioned, cacheable assets", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    for (const url of ["/", "/configure", "/files?q=test"]) {
+      const res = await app.inject({ url });
+      assert.equal(res.statusCode, 200, url);
+      const csp = String(res.headers["content-security-policy"]);
+      assert.match(csp, /script-src 'self'/, url);
+      assert.match(csp, /frame-ancestors 'none'/, url);
+      assert.ok(!/<script>(?!<\/script>)/.test(res.body.replace(/<script type="application\/json"[^>]*>/g, "")), `${url} has no inline script`);
+      assert.ok(!/ style="/.test(res.body), `${url} has no inline style attributes`);
+      assert.ok(!/ on[a-z]+="/.test(res.body), `${url} has no inline event handlers`);
+    }
+    const page = (await app.inject({ url: "/" })).body;
+    const css = page.match(/\/assets\/site\.css\?v=([a-f0-9]+)/);
+    assert.ok(css, "stylesheet is versioned");
+    const asset = await app.inject({ url: `/assets/site.css?v=${css[1]}` });
+    assert.equal(asset.statusCode, 200);
+    assert.match(String(asset.headers["content-type"]), /text\/css/);
+    assert.match(String(asset.headers["cache-control"]), /immutable/);
+    const js = await app.inject({ url: "/assets/configure.js" });
+    assert.equal(js.statusCode, 200);
+    assert.match(String(js.headers["content-type"]), /javascript/);
+    assert.equal((await app.inject({ url: "/assets/../package.json" })).statusCode, 404);
+    assert.equal((await app.inject({ url: "/assets/nope.css" })).statusCode, 404);
+  } finally {
+    await app.close();
+  }
+});
+
+test("unknown routes and bad configs answer with friendly errors", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const html = await app.inject({ url: "/definitely-missing", headers: { accept: "text/html" } });
+    assert.equal(html.statusCode, 404);
+    assert.match(String(html.headers["content-type"]), /text\/html/);
+    assert.ok(html.body.includes("Page not found"));
+
+    const json = await app.inject({ url: "/definitely-missing.json" });
+    assert.equal(json.statusCode, 404);
+    assert.deepEqual(json.json(), { error: "Not found" });
+
+    const bad = await app.inject({ url: "/not-a-config/manifest.json" });
+    assert.equal(bad.statusCode, 400);
+    assert.ok(typeof bad.json().error === "string");
+  } finally {
+    await app.close();
+  }
+});
+
+test("manifests use the spec-level configurable hint so Stremio opens /<cfg>/configure", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const manifest = (await app.inject({ url: "/manifest.json" })).json();
+    assert.equal(manifest.behaviorHints.configurable, true);
   } finally {
     await app.close();
   }

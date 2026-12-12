@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import {
   ConfigError,
@@ -21,7 +19,9 @@ import { resolveCandidate } from "../pipeline/resolve.js";
 import { open, seal } from "../core/tokens.js";
 import { fetchProxiedImage, imageSourceFromToken } from "../core/images.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
-import { configurePage, landingPage, filesPage, type FileResultView } from "./pages.js";
+import { configurePage, errorPage, filesPage, landingPage, type FileResultView } from "./pages.js";
+import { ASSETS } from "./assets.js";
+import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
 import {
   fileIndexPath,
@@ -44,10 +44,6 @@ export interface ServerOptions {
   scheduleIndexRefresh?: boolean;
 }
 
-function asset(name: string): Buffer {
-  const url = new URL(`../../assets/${name}`, import.meta.url);
-  return readFileSync(fileURLToPath(url));
-}
 
 function requestBaseUrl(config: Config, req: FastifyRequest): string {
   if (config.publicUrl) return config.publicUrl.replace(/\/+$/, "");
@@ -96,6 +92,21 @@ function sendJson(reply: FastifyReply, body: unknown): void {
   reply.header("access-control-allow-origin", "*").header("cache-control", "no-store").send(body);
 }
 
+function sendHtml(reply: FastifyReply, body: string): FastifyReply {
+  return reply
+    .header("content-type", "text/html; charset=utf-8")
+    .header("content-security-policy", PAGE_CSP)
+    .header("x-content-type-options", "nosniff")
+    .header("x-frame-options", "DENY")
+    .header("referrer-policy", reply.getHeader("referrer-policy") ?? "strict-origin-when-cross-origin")
+    .send(body);
+}
+
+function wantsHtml(req: FastifyRequest): boolean {
+  const accept = req.headers.accept ?? "";
+  return accept.includes("text/html") && !req.url.endsWith(".json") && !req.url.startsWith("/api/");
+}
+
 export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const logger = opts.logger ?? createLogger({ module: "server" });
   const http = opts.http ?? createHttp();
@@ -105,17 +116,6 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     trustProxy: opts.trustProxy ?? true,
     routerOptions: { maxParamLength: 20_000 },
   });
-
-  let icon: Buffer | "" = "";
-  let iconWebp: Buffer | "" = "";
-  let background: Buffer | "" = "";
-  try {
-    icon = asset("icon.png");
-    iconWebp = asset("icon.webp");
-    background = asset("background.svg");
-  } catch {
-    // Assets are optional in constrained deployments.
-  }
 
   const indexFile = fileIndexPath();
   const presets = selectPresets(process.env.FILE_INDEX_PRESETS);
@@ -157,15 +157,17 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     });
   });
 
-  app.get("/assets/icon.png", async (_req, reply) => {
-    reply.header("content-type", "image/png").header("cache-control", "public, max-age=86400").send(icon);
-  });
-
-  app.get("/assets/icon.webp", async (_req, reply) => {
-    reply
-      .header("content-type", "image/webp")
-      .header("cache-control", "public, max-age=86400")
-      .send(iconWebp);
+  app.get("/assets/:name", async (req, reply) => {
+    const name = (req.params as { name?: string }).name ?? "";
+    const asset = ASSETS.get(name);
+    if (!asset) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+    const versioned = typeof (req.query as { v?: string }).v === "string";
+    return reply
+      .header("content-type", asset.type)
+      .header("x-content-type-options", "nosniff")
+      .header("cache-control", versioned ? "public, max-age=31536000, immutable" : "public, max-age=86400")
+      .header("etag", `"${asset.hash}"`)
+      .send(asset.body);
   });
 
   app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon.png", 301));
@@ -204,13 +206,6 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .send(body);
   });
 
-  app.get("/assets/background.svg", async (_req, reply) => {
-    reply
-      .header("content-type", "image/svg+xml")
-      .header("cache-control", "public, max-age=86400")
-      .send(background);
-  });
-
   app.get("/img/:token", async (req, reply) => {
     const source = imageSourceFromToken((req.params as { token?: string }).token ?? "");
     if (!source) return reply.code(400).send("Invalid image");
@@ -228,18 +223,36 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.get("/", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
     const state = await getIndex();
-    reply
-      .header("content-type", "text/html; charset=utf-8")
-      .send(landingPage(envConfig, base, { indexed: state.entries.length }));
+    sendHtml(reply, landingPage(envConfig, base, { indexed: state.entries.length }));
   });
 
-  app.get("/configure", async (req, reply) => {
+  const configureHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
     const state = await getIndex();
-    reply
-      .header("content-type", "text/html; charset=utf-8")
-      .send(configurePage(envConfig, base, { indexed: state.entries.length, updatedAt: state.updatedAt }));
-  });
+    const cfg = configParam(req);
+    let user: Config | undefined;
+    let error: string | undefined;
+    if (cfg && cfg !== "default") {
+      try {
+        // Prefill from the visitor's own config only; server keys are never rendered.
+        user = decodeConfig(cfg);
+      } catch (err) {
+        error = err instanceof ConfigError ? `${err.message}.` : "That addon link could not be read.";
+      }
+    }
+    if (user) reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    sendHtml(
+      reply,
+      configurePage(envConfig, base, {
+        indexed: state.entries.length,
+        updatedAt: state.updatedAt,
+        ...(user ? { user } : {}),
+        ...(error ? { error } : {}),
+      }),
+    );
+  };
+  app.get("/configure", configureHandler);
+  app.get("/:cfg/configure", configureHandler);
 
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {
     const config = resolveConfig(cfg, envConfig);
@@ -456,7 +469,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
     const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, 80);
 
-    reply.header("x-robots-tag", "noindex, nofollow").header("content-type", "text/html; charset=utf-8").send(
+    reply.header("x-robots-tag", "noindex, nofollow");
+    sendHtml(
+      reply,
       filesPage(base, q, results, {
         hoster: hosterFilter,
         sort,
@@ -597,6 +612,34 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       }
     }
     return reply.redirect(target);
+  });
+
+  app.setNotFoundHandler((req, reply) => {
+    reply.code(404);
+    if (wantsHtml(req)) {
+      return sendHtml(
+        reply,
+        errorPage(requestBaseUrl(envConfig, req), 404, "Page not found", "That page doesn't exist. Check the link, or head back to the overview."),
+      );
+    }
+    return reply.send({ error: "Not found" });
+  });
+
+  app.setErrorHandler((error, req, reply) => {
+    const isConfig = error instanceof ConfigError;
+    const status = isConfig ? 400 : (error as { statusCode?: number }).statusCode ?? 500;
+    // Log the route pattern, never the raw URL: it can carry an encoded config with keys.
+    if (status >= 500) logger.error({ err: String(error), route: req.routeOptions?.url ?? "unknown" }, "request failed");
+    reply.code(status);
+    const raw = error instanceof Error ? error.message : String(error);
+    const message = status >= 500 && !isConfig ? "Something went wrong on our side." : raw;
+    if (wantsHtml(req)) {
+      return sendHtml(
+        reply,
+        errorPage(requestBaseUrl(envConfig, req), status, isConfig ? "Invalid addon link" : "Something went wrong", message),
+      );
+    }
+    return reply.send({ error: message });
   });
 
   if (opts.scheduleIndexRefresh && envConfig.files?.index?.enabled !== false && hasIndexSources(envConfig, presets)) {

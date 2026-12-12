@@ -273,7 +273,8 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
     catalogs,
     idPrefixes: ["tt", "anilist:", "quantum:"],
     behaviorHints: {
-      configurable: { url: `${baseUrl}/configure` },
+      // Stremio opens <addon base>/configure, i.e. /<cfg>/configure, which reloads these settings.
+      configurable: true,
       ...(adult ? { adult: true } : {}),
     },
   };

@@ -1,0 +1,745 @@
+// Quantum configurator. Builds the base64url config document (schema v:1) entirely in the
+// browser and keeps the install link in sync with the form. Nothing is sent anywhere until
+// the user installs or opens the generated link.
+(() => {
+
+  const dataEl = document.getElementById("qdata");
+  const form = document.getElementById("form");
+  if (!dataEl || !form) return;
+
+  const DATA = JSON.parse(dataEl.textContent || "{}");
+  const BASE = String(DATA.baseUrl || window.location.origin).replace(/\/+$/, "");
+  const SERVER = DATA.server || { debrid: [] };
+  const DEF = DATA.defaults;
+  const USER = DATA.user || null;
+  const MAX_ENCODED = 16000; // the server rejects configs over 16 384 characters
+  const WARN_URL = 3000;
+
+  const $ = (id) => document.getElementById(id);
+  const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const isObj = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  const prune = (obj) => {
+    for (const key of Object.keys(obj)) {
+      const v = obj[key];
+      if (v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(prune(v)).length)) {
+        delete obj[key];
+      }
+    }
+    return obj;
+  };
+  const toast = (msg) => window.Quantum?.toast(msg);
+
+  const PROVIDER_IDS = ["realdebrid", "torbox", "alldebrid", "debridlink", "offcloud"];
+  const SOURCES = {
+    apibay: "srcApibay",
+    knaben: "srcKnaben",
+    yts: "srcYts",
+    eztv: "srcEztv",
+    torrentscsv: "srcCsv",
+    nyaa: "srcNyaa",
+    archive: "srcArchive",
+  };
+  const PRESETS = {
+    best: { qualities: "2160p,1080p,720p,480p", maxSizeGB: 200 },
+    1080: { qualities: "1080p,720p,480p", maxSizeGB: 30 },
+    saver: { qualities: "720p,480p", maxSizeGB: 4 },
+  };
+
+  // ---------------------------------------------------------------- helpers
+  function encode(json) {
+    const bytes = new TextEncoder().encode(json);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decode(text) {
+    const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  function validUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "http:" || url.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+
+  function hostOf(value) {
+    try {
+      return new URL(value).hostname;
+    } catch {
+      return "";
+    }
+  }
+
+  const val = (id) => ($(id)?.value ?? "").trim();
+  const checked = (id) => Boolean($(id)?.checked);
+  const setVal = (id, value) => {
+    const el = $(id);
+    if (el && value !== undefined && value !== null) el.value = String(value);
+  };
+  const setChecked = (id, value) => {
+    const el = $(id);
+    if (el) el.checked = Boolean(value);
+  };
+  const num = (id) => {
+    const raw = val(id);
+    if (raw === "") return undefined;
+    const n = Math.round(Number(raw));
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  // ------------------------------------------------------------ row editors
+  function addRow(listId, values = {}) {
+    const list = $(listId);
+    if (!list) return undefined;
+    const tpl = $(`tpl-${list.dataset.kind}`);
+    const row = tpl.content.firstElementChild.cloneNode(true);
+    row._orig = clone(values) || {};
+    for (const input of row.querySelectorAll("[data-k]")) {
+      const key = input.dataset.k;
+      let v = values[key];
+      if (key === "categories" && Array.isArray(v)) v = v.join(",");
+      if (key === "adult") v = v ? "1" : "";
+      if (v !== undefined && v !== null) input.value = String(v);
+    }
+    list.appendChild(row);
+    return row;
+  }
+
+  function readRows(listId) {
+    const list = $(listId);
+    if (!list) return [];
+    return [...list.children].map((row) => {
+      const out = { _row: row, _orig: row._orig || {} };
+      for (const input of row.querySelectorAll("[data-k]")) out[input.dataset.k] = input.value.trim();
+      return out;
+    });
+  }
+
+  function markInvalid(el, invalid) {
+    if (!el) return;
+    if (invalid) el.setAttribute("aria-invalid", "true");
+    else el.removeAttribute("aria-invalid");
+  }
+
+  // ---------------------------------------------------------------- hydrate
+  function providerOrder(config) {
+    const order = Array.isArray(config?.debridOrder) ? config.debridOrder : [];
+    return [...new Set([...order, ...(DEF.debridOrder || []), ...PROVIDER_IDS])].filter((id) => PROVIDER_IDS.includes(id));
+  }
+
+  function applyOrder(order) {
+    const list = $("debridOrder");
+    for (const id of order) {
+      const li = list.querySelector(`[data-provider="${id}"]`);
+      if (li) list.appendChild(li);
+    }
+  }
+
+  function hydrate(c) {
+    const cfg = c || {};
+    const filters = { ...DEF.filters, ...(cfg.filters || {}) };
+    const playback = { ...DEF.playback, ...(cfg.playback || {}) };
+    const torrent = { ...DEF.torrent, ...(cfg.torrent || {}) };
+
+    setVal("name", cfg.name || "");
+    setChecked("useServerKeys", cfg.useServerKeys !== false);
+    for (const id of PROVIDER_IDS) setVal(`key-${id}`, cfg.debrid?.[id] || "");
+    applyOrder(providerOrder(cfg));
+
+    for (const [key, id] of Object.entries(SOURCES)) setChecked(id, torrent[key] !== false);
+    setChecked("animeEnabled", cfg.anime?.enabled !== false);
+    setChecked("subtitlesEnabled", cfg.subtitles !== false);
+
+    for (const entry of cfg.newznab || []) addRow("newznab", entry);
+    for (const entry of cfg.torznab || []) addRow("torznab", entry);
+    setVal("prowlarrUrl", cfg.prowlarr?.url || "");
+    setVal("prowlarrKey", cfg.prowlarr?.key || "");
+
+    setVal("qualities", (filters.qualities || []).join(","));
+    setVal("maxResults", filters.maxResults);
+    setVal("minSeeders", filters.minSeeders);
+    setVal("minSizeMB", filters.minSizeMB);
+    setVal("maxSizeGB", filters.maxSizeGB);
+    setVal("maxPerSource", filters.maxPerSource);
+    setVal("cacheTimeout", filters.cacheCheckTimeoutMs);
+    setChecked("excludeCam", filters.excludeCam !== false);
+    setChecked("requireCached", filters.requireCached === true);
+    setChecked("downloads", playback.downloads !== false);
+    setVal("proxy", playback.proxy || "auto");
+
+    const adult = cfg.adult || {};
+    const files = cfg.files || {};
+    const adultOn =
+      adult.enabled !== false &&
+      (adult.enabled === true || adult.showInMain === true || adult.web?.enabled === true || Boolean(adult.tpdb) || Boolean(adult.stashdb?.key));
+    setChecked("adultCatalogs", adultOn);
+    setChecked("fileCatalogs", files.enabled !== false && (files.catalogs !== undefined ? files.catalogs : files.enabled === true));
+    setVal("tpdb", adult.tpdb || "");
+    setVal("stashKey", adult.stashdb?.key || "");
+    setVal("stashUrl", adult.stashdb?.url || "");
+    setChecked("webAdult", adult.web?.enabled === true);
+    setChecked("showInMain", adult.showInMain === true);
+
+    setVal("smgCookie", files.smgCookie || "");
+    setChecked("pornddEnabled", files.porndd !== false);
+    setChecked("smgEnabled", files.smg !== false);
+    for (const feed of files.feeds || []) addRow("rss", feed);
+    for (const page of files.index?.pages || []) addRow("indexPages", page);
+    if (files.index?.refreshHours !== undefined) setVal("indexRefresh", files.index.refreshHours);
+    setVal("indexSearch", files.index?.search || "");
+    if (files.index?.maxResultsPerDork !== undefined) setVal("indexDorkResults", files.index.maxResultsPerDork);
+    setVal("dorks", (files.index?.dorks || []).join("\n"));
+    const h = files.hosters || {};
+    setVal("filejokerKey", h.filejoker?.apiKey || "");
+    setVal("gofileToken", h.gofile?.token || "");
+    setVal("k2sUser", h.keep2share?.user || "");
+    setVal("k2sPass", h.keep2share?.password || "");
+    setVal("tezUser", h.tezfiles?.user || "");
+    setVal("tezPass", h.tezfiles?.password || "");
+
+    // Open the opt-in sections the user actually uses.
+    if (files.index?.pages?.length || files.index?.dorks?.length || files.smgCookie || files.porndd === false || files.smg === false) {
+      const more = $("files")?.querySelector("details.more");
+      if (more) more.open = true;
+    }
+  }
+
+  // ------------------------------------------------------------------ build
+  function build() {
+    const errors = [];
+    // Start from the loaded config so fields this form does not expose survive a round trip.
+    const cfg = clone(USER) || {};
+    cfg.v = 1;
+
+    const name = val("name");
+    if (name) cfg.name = name;
+    else delete cfg.name;
+    if (checked("useServerKeys")) delete cfg.useServerKeys;
+    else cfg.useServerKeys = false;
+
+    cfg.debrid = {};
+    for (const id of PROVIDER_IDS) {
+      const key = val(`key-${id}`).replace(/\s+/g, "");
+      if (key) cfg.debrid[id] = key;
+    }
+    const order = [...$("debridOrder").children].map((li) => li.dataset.provider);
+    const defaultOrder = DEF.debridOrder || PROVIDER_IDS;
+    if (order.join() !== defaultOrder.join()) cfg.debridOrder = order;
+    else delete cfg.debridOrder;
+
+    cfg.torrent = {};
+    for (const [key, id] of Object.entries(SOURCES)) if (!checked(id)) cfg.torrent[key] = false;
+
+    const anime = { ...(cfg.anime || {}) };
+    if (checked("animeEnabled")) delete anime.enabled;
+    else anime.enabled = false;
+    cfg.anime = anime;
+    if (checked("subtitlesEnabled")) delete cfg.subtitles;
+    else cfg.subtitles = false;
+
+    for (const [listId, label] of [
+      ["newznab", "Newznab"],
+      ["torznab", "Torznab"],
+    ]) {
+      const out = [];
+      readRows(listId).forEach((row, i) => {
+        const urlInput = row._row.querySelector('[data-k="url"]');
+        const keyInput = row._row.querySelector('[data-k="key"]');
+        const empty = !row.name && !row.url && !row.key && !row.categories;
+        const badUrl = !empty && !validUrl(row.url);
+        const noKey = !empty && !badUrl && !row.key;
+        markInvalid(urlInput, badUrl);
+        markInvalid(keyInput, noKey);
+        if (badUrl) errors.push(`${label} #${i + 1}: enter a valid http(s) URL.`);
+        if (noKey) errors.push(`${label} #${i + 1}: an API key is required.`);
+        if (empty || badUrl || noKey) return;
+        const categories = row.categories
+          .split(/[,\s]+/)
+          .map(Number)
+          .filter((n) => Number.isFinite(n) && n > 0);
+        out.push({ name: row.name || hostOf(row.url), url: row.url, key: row.key, ...(categories.length ? { categories } : {}) });
+      });
+      cfg[listId] = out;
+    }
+
+    const pUrl = val("prowlarrUrl");
+    const pKey = val("prowlarrKey");
+    markInvalid($("prowlarrUrl"), Boolean(pUrl) && !validUrl(pUrl));
+    if (pUrl && !validUrl(pUrl)) errors.push("Prowlarr: enter a valid http(s) URL.");
+    if (pUrl && validUrl(pUrl) && pKey) cfg.prowlarr = { ...(cfg.prowlarr || {}), url: pUrl, key: pKey };
+    else {
+      if (pUrl && !pKey) errors.push("Prowlarr: an API key is required.");
+      delete cfg.prowlarr;
+    }
+
+    // Filters: only values that differ from the defaults, so defaults can evolve.
+    const f = {};
+    const qualities = val("qualities")
+      .split(/[,\s]+/)
+      .map((q) => q.trim().toLowerCase())
+      .filter(Boolean);
+    if (qualities.length && qualities.join() !== DEF.filters.qualities.join()) f.qualities = qualities;
+    const numbers = {
+      maxResults: "maxResults",
+      minSeeders: "minSeeders",
+      minSizeMB: "minSizeMB",
+      maxSizeGB: "maxSizeGB",
+      maxPerSource: "maxPerSource",
+      cacheCheckTimeoutMs: "cacheTimeout",
+    };
+    for (const [key, id] of Object.entries(numbers)) {
+      const n = num(id);
+      if (n !== undefined && n !== DEF.filters[key]) f[key] = n;
+    }
+    if (checked("excludeCam") !== DEF.filters.excludeCam) f.excludeCam = checked("excludeCam");
+    if (checked("requireCached") !== DEF.filters.requireCached) f.requireCached = checked("requireCached");
+    cfg.filters = f;
+
+    const playback = { ...(cfg.playback || {}) };
+    delete playback.downloads;
+    delete playback.proxy;
+    if (checked("downloads") !== DEF.playback.downloads) playback.downloads = checked("downloads");
+    if (val("proxy") && val("proxy") !== DEF.playback.proxy) playback.proxy = val("proxy");
+    cfg.playback = playback;
+
+    // Adult (opt-in).
+    const adult = clone(cfg.adult) || {};
+    const tpdb = val("tpdb");
+    const stashKey = val("stashKey");
+    const stashUrl = val("stashUrl");
+    markInvalid($("stashUrl"), Boolean(stashUrl) && !validUrl(stashUrl));
+    if (stashUrl && !validUrl(stashUrl)) errors.push("StashDB: enter a valid http(s) URL.");
+    if (tpdb) adult.tpdb = tpdb;
+    else delete adult.tpdb;
+    if (stashKey) adult.stashdb = { ...(stashUrl && validUrl(stashUrl) ? { url: stashUrl } : {}), key: stashKey };
+    else delete adult.stashdb;
+    if (checked("webAdult")) adult.web = { ...(adult.web || {}), enabled: true };
+    else if (adult.web) adult.web.enabled = false;
+    if (checked("showInMain")) adult.showInMain = true;
+    else delete adult.showInMain;
+    delete adult.enabled;
+    if (checked("adultCatalogs")) adult.enabled = true;
+    else if (Object.keys(prune(clone(adult))).length) adult.enabled = false;
+    if (adult.web && adult.web.enabled === false && !adult.web.sites && !adult.web.maxPerSite) delete adult.web;
+    cfg.adult = adult;
+
+    // File hosts (opt-in).
+    const files = clone(cfg.files) || {};
+    if (checked("fileCatalogs")) files.catalogs = true;
+    else if (files.enabled === true) files.catalogs = false;
+    else delete files.catalogs;
+    const cookie = val("smgCookie");
+    if (cookie) files.smgCookie = cookie;
+    else delete files.smgCookie;
+    if (checked("pornddEnabled")) delete files.porndd;
+    else files.porndd = false;
+    if (checked("smgEnabled")) delete files.smg;
+    else files.smg = false;
+
+    const feeds = [];
+    readRows("rss").forEach((row, i) => {
+      const empty = !row.name && !row.url;
+      const bad = !empty && !validUrl(row.url);
+      markInvalid(row._row.querySelector('[data-k="url"]'), bad);
+      if (bad) errors.push(`RSS feed #${i + 1}: enter a valid http(s) URL.`);
+      if (empty || bad) return;
+      const feed = { ...row._orig, name: row.name || hostOf(row.url), url: row.url };
+      if (row.adult) feed.adult = true;
+      else delete feed.adult;
+      feeds.push(feed);
+    });
+    files.feeds = feeds;
+
+    const index = clone(files.index) || {};
+    const pages = [];
+    readRows("indexPages").forEach((row, i) => {
+      const empty = !row.name && !row.url && !row.pages;
+      const bad = !empty && !validUrl(row.url.replace("{page}", "1"));
+      markInvalid(row._row.querySelector('[data-k="url"]'), bad);
+      if (bad) errors.push(`Listing page #${i + 1}: enter a valid http(s) URL.`);
+      if (empty || bad) return;
+      const n = Math.round(Number(row.pages));
+      const page = { ...row._orig, name: row.name || hostOf(row.url.replace("{page}", "1")) || "Source", url: row.url };
+      if (Number.isFinite(n) && n > 1) page.pages = Math.min(50, n);
+      else delete page.pages;
+      pages.push(page);
+    });
+    index.pages = pages;
+    const hours = num("indexRefresh");
+    if (hours !== undefined && hours >= 0) index.refreshHours = Math.min(168, hours);
+    else delete index.refreshHours;
+    index.dorks = val("dorks")
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 40);
+    if (val("indexSearch")) index.search = val("indexSearch");
+    else delete index.search;
+    const perDork = num("indexDorkResults");
+    if (perDork !== undefined && perDork > 0) index.maxResultsPerDork = Math.min(50, perDork);
+    else delete index.maxResultsPerDork;
+    files.index = index;
+
+    const hosters = clone(files.hosters) || {};
+    const fj = val("filejokerKey");
+    const gf = val("gofileToken");
+    const ku = val("k2sUser");
+    const kp = val("k2sPass");
+    const tu = val("tezUser");
+    const tp = val("tezPass");
+    if (fj) hosters.filejoker = { apiKey: fj };
+    else delete hosters.filejoker;
+    if (gf) hosters.gofile = { token: gf };
+    else delete hosters.gofile;
+    if (ku && kp) hosters.keep2share = { user: ku, password: kp };
+    else delete hosters.keep2share;
+    if (tu && tp) hosters.tezfiles = { user: tu, password: tp };
+    else delete hosters.tezfiles;
+    if ((ku && !kp) || (!ku && kp)) errors.push("K2S needs both a user and a password.");
+    if ((tu && !tp) || (!tu && tp)) errors.push("TezFiles needs both a user and a password.");
+    files.hosters = hosters;
+    cfg.files = files;
+
+    const debrid = cfg.debrid;
+    prune(cfg);
+    cfg.debrid = debrid; // required by the schema, even when empty
+    // Canonical key order, so loading and re-saving a link yields the identical link.
+    const ORDER = ["v", "name", "useServerKeys", "debrid", "debridOrder", "torrent", "newznab", "torznab", "prowlarr", "anime", "subtitles", "filters", "playback", "adult", "files"];
+    const ordered = { v: 1 };
+    for (const key of [...ORDER, ...Object.keys(cfg).sort()]) if (key !== "v" && key in cfg && !(key in ordered)) ordered[key] = cfg[key];
+    return { cfg: ordered, errors };
+  }
+
+  // ----------------------------------------------------------------- render
+  let lastUrl = `${BASE}/manifest.json`;
+  let blocked = false;
+
+  function setLinks(url) {
+    const deep = `stremio://${url.replace(/^https?:\/\//, "")}`;
+    for (const id of ["install", "install-m"]) {
+      const a = $(id);
+      if (a) a.href = deep;
+    }
+    $("download").href = url;
+    const code = $("manifest-url");
+    code.textContent = url;
+    code.title = url;
+  }
+
+  function setBlocked(state) {
+    blocked = state;
+    for (const id of ["install", "install-m", "copy", "copy-m", "download"]) {
+      const el = $(id);
+      if (!el) continue;
+      if (state) el.setAttribute("aria-disabled", "true");
+      else el.removeAttribute("aria-disabled");
+    }
+  }
+
+  function summaryRow(label, value) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = label;
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    li.append(span, strong);
+    return li;
+  }
+
+  const LABELS = { realdebrid: "Real-Debrid", torbox: "TorBox", alldebrid: "AllDebrid", debridlink: "Debrid-Link", offcloud: "Offcloud" };
+
+  function render() {
+    const { cfg, errors } = build();
+    const encoded = encode(JSON.stringify(cfg));
+    const url = `${BASE}/${encoded}/manifest.json`;
+    const tooBig = encoded.length > MAX_ENCODED;
+    if (tooBig) errors.push("This configuration is too large for an addon link. Remove some dorks, feeds or indexers.");
+
+    const errorBox = $("errors");
+    errorBox.replaceChildren();
+    if (errors.length) {
+      const p = document.createElement("p");
+      p.textContent = errors.length === 1 ? errors[0] : `Fix ${errors.length} issues: ${errors.join(" ")}`;
+      errorBox.appendChild(p);
+    }
+    errorBox.hidden = !errors.length;
+    setBlocked(Boolean(errors.length));
+    $("out-status").textContent = errors.length ? "Fix the highlighted fields to update your link." : "Up to date — install or copy your link.";
+
+    lastUrl = url;
+    setLinks(url);
+
+    // URL length meter.
+    const meter = $("len-meter");
+    const pct = Math.min(100, Math.round((url.length / WARN_URL) * 100));
+    meter.firstElementChild.style.width = `${pct}%`;
+    meter.classList.toggle("warn", url.length > WARN_URL);
+    $("len-text").textContent =
+      url.length > WARN_URL
+        ? `${url.length.toLocaleString()} characters — long links can fail on some TVs.`
+        : `${url.length.toLocaleString()} characters`;
+
+    // Provider state labels.
+    const serverOn = checked("useServerKeys");
+    let ownKeys = 0;
+    const order = [...$("debridOrder").children];
+    order.forEach((li, i) => {
+      const id = li.dataset.provider;
+      const own = Boolean(cfg.debrid[id]);
+      const server = serverOn && (SERVER.debrid || []).includes(id);
+      if (own) ownKeys += 1;
+      li.classList.toggle("has-key", own || server);
+      li.querySelector(".rank").textContent = String(i + 1);
+      li.querySelector('[data-move="up"]').disabled = i === 0;
+      li.querySelector('[data-move="down"]').disabled = i === order.length - 1;
+      const state = li.querySelector(`[data-state="${id}"]`);
+      state.textContent = own ? "Your key" : server ? "Server key" : "Not set";
+      state.classList.toggle("ok", own || server);
+    });
+
+    // Section badges.
+    const indexers = (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0);
+    for (const [key, count] of [
+      ["debrid", ownKeys],
+      ["indexers", indexers],
+    ]) {
+      const badge = document.querySelector(`[data-count="${key}"]`);
+      if (!badge) continue;
+      badge.textContent = String(count);
+      badge.hidden = !count;
+    }
+
+    // Summary.
+    const active = order
+      .map((li) => li.dataset.provider)
+      .filter((id) => cfg.debrid[id] || (serverOn && (SERVER.debrid || []).includes(id)))
+      .map((id) => LABELS[id]);
+    const sources = Object.values(SOURCES).filter((id) => checked(id)).length;
+    const catalogs = ["Standard", checked("fileCatalogs") ? "File hosts" : "", checked("adultCatalogs") ? "Adult" : ""].filter(Boolean);
+    const filters = cfg.filters || {};
+    const q = (filters.qualities || DEF.filters.qualities)[0] || "any";
+    const list = $("summary");
+    list.replaceChildren(
+      summaryRow("Playback", active.length ? active.join(" → ") : "P2P (no debrid)"),
+      summaryRow("Sources", `${sources} public${indexers ? ` + ${indexers} indexer${indexers === 1 ? "" : "s"}` : ""}`),
+      summaryRow("Catalogs", catalogs.join(", ")),
+      summaryRow("Best quality", `${q} · ≤${filters.maxSizeGB ?? DEF.filters.maxSizeGB} GB`),
+    );
+
+    // Preset chips reflect the current values.
+    for (const chip of document.querySelectorAll("[data-preset]")) {
+      const preset = PRESETS[chip.dataset.preset];
+      const match = preset && val("qualities").replace(/\s+/g, "") === preset.qualities && num("maxSizeGB") === preset.maxSizeGB;
+      chip.setAttribute("aria-pressed", match ? "true" : "false");
+    }
+  }
+
+  let renderTimer;
+  const scheduleRender = () => {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, 120);
+  };
+
+  // ----------------------------------------------------------------- events
+  form.addEventListener("input", scheduleRender);
+  form.addEventListener("change", scheduleRender);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    render();
+  });
+
+  // Entering adult credentials is an explicit opt-in; reflect it in the catalog switch.
+  for (const id of ["tpdb", "stashKey", "webAdult", "showInMain"]) {
+    $(id)?.addEventListener("change", () => {
+      const el = $(id);
+      const on = el.type === "checkbox" ? el.checked : Boolean(el.value.trim());
+      if (on && !checked("adultCatalogs")) {
+        setChecked("adultCatalogs", true);
+        toast("Adult catalogs turned on");
+        scheduleRender();
+      }
+    });
+  }
+
+  form.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+
+    const move = target.closest("[data-move]");
+    if (move) {
+      const li = move.closest("li");
+      const sibling = move.dataset.move === "up" ? li.previousElementSibling : li.nextElementSibling;
+      if (sibling) {
+        if (move.dataset.move === "up") sibling.before(li);
+        else sibling.after(li);
+        render();
+        // Keep focus on the same control so keyboard users can keep moving it.
+        const again = li.querySelector(`[data-move="${move.dataset.move}"]`);
+        (again.disabled ? li.querySelector("[data-move]:not([disabled])") : again)?.focus();
+        const label = li.querySelector(".name label")?.firstChild?.textContent?.trim();
+        toast(`${label} moved to position ${[...li.parentElement.children].indexOf(li) + 1}`);
+      }
+      return;
+    }
+
+    const add = target.closest("[data-add]");
+    if (add) {
+      const row = addRow(add.dataset.add);
+      row?.querySelector("input")?.focus();
+      scheduleRender();
+      return;
+    }
+
+    const remove = target.closest("[data-remove]");
+    if (remove) {
+      const row = remove.closest(".row-item");
+      const list = row.parentElement;
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next?.querySelector("[data-remove]") || list.nextElementSibling)?.focus();
+      scheduleRender();
+      return;
+    }
+
+    const reveal = target.closest("[data-reveal]");
+    if (reveal) {
+      const field = $(reveal.dataset.reveal);
+      const show = field.type === "password";
+      field.type = show ? "text" : "password";
+      reveal.setAttribute("aria-pressed", show ? "true" : "false");
+      reveal.setAttribute("aria-label", show ? "Hide value" : "Show value");
+      return;
+    }
+
+    const all = target.closest("[data-all]");
+    if (all) {
+      for (const id of Object.values(SOURCES)) setChecked(id, all.dataset.value === "1");
+      render();
+      return;
+    }
+
+    const preset = target.closest("[data-preset]");
+    if (preset) {
+      const p = PRESETS[preset.dataset.preset];
+      setVal("qualities", p.qualities);
+      setVal("maxSizeGB", p.maxSizeGB);
+      render();
+    }
+  });
+
+  // Secrets typed into password fields are a natural place for stray spaces.
+  for (const el of form.querySelectorAll('input[type="password"]')) {
+    el.addEventListener("blur", () => {
+      el.value = el.value.trim();
+    });
+  }
+
+  $("fillDorks")?.addEventListener("click", () => {
+    const area = $("dorks");
+    const existing = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    area.value = [...new Set([...existing, ...(DATA.starterDorks || [])])].join("\n");
+    render();
+  });
+
+  async function copyLink() {
+    if (blocked) return toast("Fix the highlighted fields first");
+    const ok = await window.Quantum?.copyText(lastUrl);
+    toast(ok ? "Install link copied" : "Copy failed — select the link manually");
+  }
+  $("copy")?.addEventListener("click", copyLink);
+  $("copy-m")?.addEventListener("click", copyLink);
+  for (const id of ["install", "install-m", "download"]) {
+    $(id)?.addEventListener("click", (event) => {
+      if (blocked) {
+        event.preventDefault();
+        toast("Fix the highlighted fields first");
+      }
+    });
+  }
+
+  // Import an existing link: accept https://, stremio:// or a bare config segment.
+  function extractConfig(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    const path = trimmed.replace(/^[a-z]+:\/\/[^/]+/i, "").split(/[?#]/)[0];
+    const parts = path.split("/").filter(Boolean);
+    const marker = parts.findIndex((p) => p === "manifest.json" || p === "configure");
+    const candidate = marker > 0 ? parts[marker - 1] : parts.length === 1 ? parts[0] : undefined;
+    return candidate && /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : undefined;
+  }
+  $("importBtn")?.addEventListener("click", () => {
+    const input = $("import");
+    const encoded = extractConfig(input.value);
+    let ok = false;
+    if (encoded) {
+      try {
+        ok = isObj(decode(encoded));
+      } catch {
+        ok = false;
+      }
+    }
+    markInvalid(input, !ok);
+    if (!ok) {
+      toast("That doesn't look like a Quantum addon link");
+      input.focus();
+      return;
+    }
+    window.location.href = `${BASE}/${encoded}/configure`;
+  });
+  $("import")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("importBtn").click();
+    }
+  });
+
+  let resetArmed;
+  $("reset")?.addEventListener("click", () => {
+    const btn = $("reset");
+    if (!resetArmed) {
+      btn.textContent = "Click again to reset everything";
+      resetArmed = setTimeout(() => {
+        resetArmed = undefined;
+        btn.textContent = "Reset to defaults";
+      }, 4000);
+      return;
+    }
+    window.location.href = `${BASE}/configure`;
+  });
+
+  // Highlight the section in view.
+  const links = [...document.querySelectorAll(".config-nav a")];
+  if ("IntersectionObserver" in window && links.length) {
+    const byId = new Map(links.map((a) => [a.getAttribute("href").slice(1), a]));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          for (const a of links) a.classList.remove("on");
+          const link = byId.get(entry.target.id);
+          if (link) {
+            link.classList.add("on");
+            // On narrow screens the nav is a horizontal strip; keep the active item visible.
+            const nav = link.parentElement;
+            if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - 24;
+          }
+        }
+      },
+      { rootMargin: "-30% 0px -60% 0px" },
+    );
+    for (const id of byId.keys()) {
+      const section = $(id);
+      if (section) observer.observe(section);
+    }
+  }
+
+  hydrate(USER);
+  render();
+})();
