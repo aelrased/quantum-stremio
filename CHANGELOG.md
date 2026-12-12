@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-13
+
 ### Security
 
 - Operator `TPDB_KEY` and `STASHDB_KEY` were read straight from the environment for every user,
@@ -367,7 +369,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...v1.6.0
