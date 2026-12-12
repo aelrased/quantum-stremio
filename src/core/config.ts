@@ -19,6 +19,7 @@ import {
   type WebAdultConfig,
 } from "./types.js";
 import { isLanguageCode } from "./languages.js";
+import { isSealedSegment, openSealedConfig } from "./sealed-config.js";
 
 export const CONFIG_VERSION = 1;
 
@@ -561,6 +562,14 @@ export function encodeConfig(config: Config): string {
 export function decodeConfig(encoded: string): Config {
   if (!encoded || encoded === "default") return normalizeConfig({});
   if (encoded.length > 16_384) throw new ConfigError("Configuration is too large");
+  if (isSealedSegment(encoded)) {
+    try {
+      return normalizeConfig(openSealedConfig(encoded));
+    } catch (error) {
+      if (error instanceof ConfigError) throw error;
+      throw new ConfigError("This encrypted link was made by a different Quantum server, or it is damaged");
+    }
+  }
   let json: string;
   try {
     json = Buffer.from(encoded, "base64url").toString("utf8");

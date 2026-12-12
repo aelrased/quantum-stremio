@@ -249,6 +249,8 @@ export interface ConfigurePageOptions {
   updatedAt?: number;
   /** The visitor's own decoded configuration, when opened from /<cfg>/configure. */
   user?: Config;
+  /** The encrypted link the page was opened from; its keys are masked in `user`. */
+  sealed?: string;
   /** Shown when the configuration in the URL could not be decoded. */
   error?: string;
 }
@@ -262,6 +264,7 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
   const data = {
     baseUrl,
     user: opts.user ?? null,
+    sealed: opts.sealed ?? null,
     server: caps,
     defaults: {
       filters: DEFAULT_FILTERS,
@@ -339,6 +342,16 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
               true,
             )
           : `<div class="notice">${icon("lock")}<p>Bring your own keys: this instance never lends its accounts. Your keys live only in your install link and, if you tick the box below, in this browser.</p></div>`
+      }
+      ${
+        opts.sealed
+          ? `<div class="notice">${icon("lock")}<p>This link is encrypted, so its keys stay hidden here. Leave a key field as it is to keep that key, or type a new one to replace it.</p></div>`
+          : toggle(
+              "sealLink",
+              "Hide my keys in the link",
+              "Encrypts your settings with this server's key, so nobody can read your keys from the link. Only this server can open it.",
+              true,
+            )
       }
       ${toggle("remember", "Remember my settings on this device", "Saved in this browser's local storage only, so you can come back and edit them. Don't use on a shared computer.")}
       <div class="row" id="savedRow" hidden><span class="hint m0" id="savedText"></span><button class="btn small ghost danger" type="button" id="forget">Forget saved settings</button></div>
@@ -900,7 +913,7 @@ export function privacyPage(baseUrl: string): string {
     body: `<div class="page-head"><div><span class="eyebrow">Privacy &amp; age policy</span><h1>We keep (almost) nothing</h1>
 <p>No accounts, no analytics, no tracking pixels, no third-party scripts or fonts. This page lists everything that is stored, and where.</p></div></div>
 <div class="grid-3">
-  ${row("Your settings", "Live in your personal install link. The server decodes it for each request and keeps no copy. Treat the link like a password: it contains your keys.")}
+  ${row("Your settings", "Live in your personal install link. By default the link is encrypted with this server's key, so your keys can't be read from it; building it sends your settings to the server once to encrypt them. The server decodes the link for each request and keeps no copy. Treat the link like a password: anyone holding it can use your keys.")}
   ${row("This browser, if you choose", "“Remember my settings on this device” saves the same link in your browser's local storage so you can edit it later. “Forget saved settings” or “Reset to defaults” removes it. It is never sent anywhere else.")}
   ${row("One cookie, if you choose", "<code>qntm_mode=adult</code> is set only after you confirm you are 18 or older on the file-search 18+ page, so the choice survives a reload. “Back to safe search” deletes it. There are no other cookies.")}
   ${row("Your own keys only", "Every user brings their own debrid and indexer keys. This instance never lends the operator's accounts to visitors.")}

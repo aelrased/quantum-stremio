@@ -5,6 +5,7 @@ import {
   configFromEnv,
   decodeConfig,
   effectiveConfig,
+  normalizeConfig,
   removeServerCredentials,
   resolvePlayback,
   shareServerKeysFromEnv,
@@ -43,6 +44,7 @@ import {
   modeFromCookie,
 } from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
+import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
 import { searchFiles } from "../sources/files/index.js";
@@ -351,8 +353,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     let error: string | undefined;
     if (cfg && cfg !== "default") {
       try {
-        // Prefill from the visitor's own config only; server keys are never rendered.
+        // Prefill from the visitor's own config only; server keys are never rendered. An encrypted
+        // link shows its settings but not its keys (they stay sealed until it is saved again).
         user = decodeConfig(cfg);
+        if (isSealedSegment(cfg)) user = maskSecrets(user);
       } catch (err) {
         error = err instanceof ConfigError ? `${err.message}.` : "That addon link could not be read.";
       }
@@ -364,10 +368,38 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         indexed: state.entries.length,
         updatedAt: state.updatedAt,
         ...(user ? { user } : {}),
+        ...(user && cfg && isSealedSegment(cfg) ? { sealed: cfg } : {}),
         ...(error ? { error } : {}),
       }),
     );
   };
+
+  // Encrypt a configuration into an addon-link segment. Masked secrets are restored from `base`,
+  // the encrypted link being edited. Nothing is stored; the answer is never cached.
+  app.post("/api/config/seal", { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    const body = (req.body ?? {}) as { config?: unknown; base?: unknown };
+    if (!body.config || typeof body.config !== "object" || Array.isArray(body.config)) {
+      reply.code(400);
+      return sendJson(reply, { error: "Send { config, base? }" });
+    }
+    let original: unknown;
+    if (typeof body.base === "string" && isSealedSegment(body.base)) {
+      try {
+        original = openSealedConfig(body.base);
+      } catch {
+        reply.code(400);
+        return sendJson(reply, { error: "The link being edited could not be opened" });
+      }
+    }
+    const config = normalizeConfig(restoreSecrets(body.config, original));
+    const segment = sealConfig(config);
+    if (segment.length > 16_384) {
+      reply.code(400);
+      return sendJson(reply, { error: "This configuration is too large for an addon link" });
+    }
+    reply.header("referrer-policy", "no-referrer");
+    return sendJson(reply, { segment });
+  });
   app.get("/configure", configureHandler);
   app.get("/privacy", async (req, reply) => {
     sendHtml(reply, privacyPage(requestBaseUrl(envConfig, req)));

@@ -641,3 +641,56 @@ test("the stream proxy keeps a login across same-site redirects and drops it cro
     await app.close();
   }
 });
+
+test("encrypted links: seal endpoint, masked Configure prefill and streams", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const sealed = await app.inject({
+      method: "POST",
+      url: "/api/config/seal",
+      payload: { config: { v: 1, debrid: { torbox: "TB-SECRET" }, name: "Mine" } },
+    });
+    assert.equal(sealed.statusCode, 200);
+    const segment = sealed.json().segment as string;
+    assert.ok(segment.includes(".") && !segment.includes("TB-SECRET"));
+
+    const manifest = await app.inject({ method: "GET", url: `/${segment}/manifest.json` });
+    assert.equal(manifest.statusCode, 200);
+    assert.equal(manifest.json().name, "Mine");
+
+    // Configure shows the settings but never the key.
+    const page = await app.inject({ method: "GET", url: `/${segment}/configure`, headers: { accept: "text/html" } });
+    assert.equal(page.statusCode, 200);
+    assert.ok(!page.body.includes("TB-SECRET"));
+    assert.match(page.body, /__quantum_saved__/);
+    assert.match(page.body, /This link is encrypted/);
+
+    // Saving the masked form again restores the key from the original link.
+    const resealed = await app.inject({
+      method: "POST",
+      url: "/api/config/seal",
+      payload: { config: { v: 1, debrid: { torbox: "__quantum_saved__" }, name: "Renamed" }, base: segment },
+    });
+    const again = resealed.json().segment as string;
+    const after = await app.inject({ method: "GET", url: `/${again}/configure`, headers: { accept: "text/html" } });
+    assert.match(after.body, /Renamed/);
+    const { decodeConfig } = await import("../src/core/config.js");
+    assert.equal(decodeConfig(again).debrid.torbox, "TB-SECRET");
+
+    // Bad requests and foreign tokens are refused cleanly.
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/api/config/seal", payload: { config: [] } })).statusCode,
+      400,
+    );
+    const foreign = await app.inject({
+      method: "POST",
+      url: "/api/config/seal",
+      payload: { config: { v: 1 }, base: "q1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    });
+    assert.equal(foreign.statusCode, 400);
+    const broken = await app.inject({ method: "GET", url: "/q1.garbage/manifest.json" });
+    assert.equal(broken.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});

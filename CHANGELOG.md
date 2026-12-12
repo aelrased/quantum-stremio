@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- Encrypted addon links (ADR 0003): the configurator now builds links sealed with the server's
+  AES-256-GCM secret by default, so keys can't be read from a shared or leaked link. Plain links
+  keep working. Opening an encrypted link's Configure page shows the settings with keys masked;
+  saving restores them server-side, only into the same place (`POST /api/config/seal`).
+
 ### Added
 
 - Configure: "Set up on your phone" shows a QR code of your setup page. Scan it, tap Install, and

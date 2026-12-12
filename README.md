@@ -33,8 +33,9 @@ encrypted link.
 
 The plain <https://qntm.sh/manifest.json> works with no configuration and returns P2P torrents.
 
-> **Keep your addon URL private.** It embeds your debrid and indexer keys (base64, not encrypted),
-> so anyone holding the link can use them. Play links are encrypted and never expose keys.
+> **Keep your addon URL private.** Links from the configurator are encrypted by default, so your
+> keys cannot be read from them, but anyone holding the link can still use it. Plain (unencrypted)
+> links embed your keys as base64. See [ADR 0003](docs/adr/0003-encrypted-addon-links.md).
 
 ## Features
 
@@ -90,13 +91,14 @@ proxies, backups, the SearxNG search backend and the reference Traefik deploymen
 
 ## Configuration
 
-The manifest path carries a base64url-encoded JSON config:
+The manifest path carries the config, either encrypted by the server (the default from the
+configurator) or as base64url-encoded JSON:
 
 ```text
 https://qntm.sh/<encoded-config>/manifest.json
 ```
 
-The configurator builds the link entirely in your browser and validates it as you type (bad
+The configurator builds the link in your browser (the server only encrypts it) and validates it as you type (bad
 indexer URLs or missing keys block the link instead of producing a broken one). It covers the addon name, server-key fallback, debrid tokens and priority,
 Newznab/Torznab/Prowlarr, torrent sources, anime, subtitles, catalog opt-ins, result filters (stream
 count, per-source cap, seeders, sizes, qualities, cache budget), playback (proxy mode, download

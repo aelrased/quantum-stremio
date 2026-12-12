@@ -295,3 +295,66 @@ test("preferred languages outrank the cache bonus and languagesOnly filters", ()
   const none = rankCandidates([english, french, multi, german], movieQuery, normalizeConfig({}));
   assert.equal(none[0]?.infoHash, "a".repeat(40));
 });
+
+test("sealed config links decode on this server only and keep working next to plain links", async () => {
+  const { sealConfig, isSealedSegment } = await import("../src/core/sealed-config.js");
+  const { resetSecretForTests } = await import("../src/core/tokens.js");
+  resetSecretForTests("test-secret-one-0123456789");
+  const config = normalizeConfig({ debrid: { torbox: "TBKEY" }, filters: { maxResults: 7 } });
+  const segment = sealConfig(config);
+  assert.ok(isSealedSegment(segment));
+  assert.ok(!segment.includes("TBKEY"));
+  assert.equal(decodeConfig(segment).debrid.torbox, "TBKEY");
+  assert.equal(decodeConfig(segment).filters?.maxResults, 7);
+  // Plain links still work.
+  assert.equal(decodeConfig(encodeConfig(config)).debrid.torbox, "TBKEY");
+  // Another server's secret cannot open it.
+  resetSecretForTests("test-secret-two-0123456789");
+  assert.throws(() => decodeConfig(segment), /different Quantum server/);
+  resetSecretForTests();
+});
+
+test("masked secrets are only restored into the same place", async () => {
+  const { maskSecrets, restoreSecrets, SECRET_MASK } = await import("../src/core/sealed-config.js");
+  const base = normalizeConfig({
+    debrid: { realdebrid: "RD", torbox: "TB" },
+    newznab: [
+      { name: "A", url: "https://a.example/api", key: "AKEY" },
+      { name: "B", url: "https://b.example/api", key: "BKEY" },
+    ],
+    prowlarr: { url: "https://p.example", key: "PKEY" },
+    easynews: { username: "me", password: "ENPASS" },
+    adult: { enabled: true, tpdb: "TPDB" },
+  });
+  const masked = maskSecrets(base);
+  const text = JSON.stringify(masked);
+  for (const secret of ["RD", 'TB"', "AKEY", "BKEY", "PKEY", "ENPASS", "TPDB"])
+    assert.ok(!text.includes(secret), secret);
+  assert.equal(masked.newznab?.[0]?.url, "https://a.example/api");
+  assert.equal(masked.easynews?.username, "me");
+
+  // Reordered indexers, an edited name and an unchanged form restore everything.
+  const edited = JSON.parse(text);
+  edited.newznab.reverse();
+  edited.newznab[0].name = "Renamed";
+  const restored = normalizeConfig(restoreSecrets(edited, base));
+  assert.equal(restored.debrid.realdebrid, "RD");
+  assert.equal(restored.newznab?.find((i) => i.url === "https://b.example/api")?.key, "BKEY");
+  assert.equal(restored.easynews?.password, "ENPASS");
+  assert.equal(restored.adult?.tpdb, "TPDB");
+
+  // Pointing a masked key at another server drops it instead of leaking it.
+  const hijack = JSON.parse(text);
+  hijack.prowlarr.url = "https://evil.example";
+  hijack.newznab[0].url = "https://evil.example/api";
+  hijack.easynews.username = "attacker";
+  const safe = normalizeConfig(restoreSecrets(hijack, base));
+  assert.equal(safe.prowlarr, undefined);
+  assert.equal(
+    safe.newznab?.some((i) => i.key === "AKEY"),
+    false,
+  );
+  assert.equal(safe.easynews, undefined);
+  // Without a base nothing is restored and no mask survives.
+  assert.ok(!JSON.stringify(normalizeConfig(restoreSecrets(JSON.parse(text), undefined))).includes(SECRET_MASK));
+});

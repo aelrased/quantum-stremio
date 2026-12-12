@@ -29,8 +29,23 @@
   }
   // A link opened from Stremio wins; otherwise fall back to settings remembered on this device.
   let USER = DATA.user || null;
+  // Editing an encrypted link: its keys arrive masked and are restored by the server on save.
+  const SEALED_BASE = typeof DATA.sealed === "string" ? DATA.sealed : null;
   let restored = false;
-  if (!USER && saved) {
+  if (!USER && saved && saved.includes(".")) {
+    // An encrypted link remembered on this device can only be opened by the server. If the server
+    // could not open it either (its secret changed), forget it instead of redirecting again.
+    if (!window.location.pathname.includes(saved)) {
+      window.location.replace(
+        `${String(DATA.baseUrl || window.location.origin).replace(/\/+$/, "")}/${saved}/configure`,
+      );
+    } else {
+      try {
+        storage?.removeItem(STORE_KEY);
+      } catch {}
+      saved = null;
+    }
+  } else if (!USER && saved) {
     try {
       const value = decode(saved); // function declarations below are hoisted
       if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -612,13 +627,18 @@
     offcloud: "Offcloud",
   };
 
-  function render() {
-    const { cfg, errors } = build();
-    const encoded = encode(JSON.stringify(cfg));
-    const url = `${BASE}/${encoded}/manifest.json`;
-    const tooBig = encoded.length > MAX_ENCODED;
-    if (tooBig) errors.push("This configuration is too large for an addon link. Remove some dorks, feeds or indexers.");
+  // ------------------------------------------------------ encrypted links
+  const SEAL_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/config/seal`;
+  let sealTimer = null;
+  let sealController = null;
+  let sealedFor = null;
+  let sealedSegment = null;
 
+  function sealing() {
+    return Boolean(SEALED_BASE) || checked("sealLink");
+  }
+
+  function showErrors(errors) {
     const errorBox = $("errors");
     errorBox.replaceChildren();
     if (errors.length) {
@@ -627,16 +647,47 @@
       errorBox.appendChild(p);
     }
     errorBox.hidden = !errors.length;
-    setBlocked(Boolean(errors.length));
-    $("out-status").textContent = errors.length
-      ? "Fix the highlighted fields to update your link."
-      : "Up to date — install or copy your link.";
+  }
 
+  function requestSeal(cfg, plain) {
+    clearTimeout(sealTimer);
+    sealController?.abort();
+    setBlocked(true);
+    $("out-status").textContent = "Encrypting your link…";
+    sealTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      sealController = controller;
+      try {
+        const res = await fetch(SEAL_PATH, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ config: cfg, ...(SEALED_BASE ? { base: SEALED_BASE } : {}) }),
+          signal: controller.signal,
+          credentials: "same-origin",
+          referrerPolicy: "no-referrer",
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || typeof data.segment !== "string") throw new Error(data.error || `HTTP ${res.status}`);
+        sealedFor = plain;
+        sealedSegment = data.segment;
+        setBlocked(false);
+        $("out-status").textContent = "Up to date — your keys are encrypted in this link.";
+        applyLink(data.segment, true);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        showErrors([`Couldn't encrypt your link (${error.message}). Try again in a moment.`]);
+        $("out-status").textContent = "Your link is not up to date.";
+      }
+    }, 450);
+  }
+
+  function applyLink(segment, valid) {
+    const url = `${BASE}/${segment}/manifest.json`;
     lastUrl = url;
     setLinks(url);
-    lastSetupUrl = `${BASE}/${encoded}/configure`;
+    lastSetupUrl = `${BASE}/${segment}/configure`;
     if (!$("qr-box").hidden) drawQr();
-    persist(encoded, errors.length === 0);
+    persist(segment, valid);
 
     // URL length meter.
     const meter = $("len-meter");
@@ -647,6 +698,31 @@
       url.length > WARN_URL
         ? `${url.length.toLocaleString()} characters — long links can fail on some TVs.`
         : `${url.length.toLocaleString()} characters`;
+  }
+
+  function render() {
+    const { cfg, errors } = build();
+    const plain = encode(JSON.stringify(cfg));
+    const sealed = sealing();
+    const tooBig = plain.length > MAX_ENCODED;
+    if (tooBig) errors.push("This configuration is too large for an addon link. Remove some dorks, feeds or indexers.");
+
+    showErrors(errors);
+    setBlocked(Boolean(errors.length));
+    $("out-status").textContent = errors.length
+      ? "Fix the highlighted fields to update your link."
+      : "Up to date — install or copy your link.";
+
+    if (!sealed) {
+      clearTimeout(sealTimer);
+      sealController?.abort();
+      applyLink(plain, errors.length === 0);
+    } else if (!errors.length) {
+      if (sealedFor === plain && sealedSegment) {
+        applyLink(sealedSegment, true);
+        $("out-status").textContent = "Up to date — your keys are encrypted in this link.";
+      } else requestSeal(cfg, plain);
+    }
 
     // Provider state labels.
     const serverOn = checked("useServerKeys");
@@ -889,7 +965,7 @@
     const parts = path.split("/").filter(Boolean);
     const marker = parts.findIndex((p) => p === "manifest.json" || p === "configure");
     const candidate = marker > 0 ? parts[marker - 1] : parts.length === 1 ? parts[0] : undefined;
-    return candidate && /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : undefined;
+    return candidate && /^[A-Za-z0-9_.-]+$/.test(candidate) ? candidate : undefined;
   }
   $("importBtn")?.addEventListener("click", () => {
     const input = $("import");
@@ -897,7 +973,8 @@
     let ok = false;
     if (encoded) {
       try {
-        ok = isObj(decode(encoded));
+        // Encrypted links can only be read by the server; let the configure page open them.
+        ok = encoded.includes(".") || isObj(decode(encoded));
       } catch {
         ok = false;
       }

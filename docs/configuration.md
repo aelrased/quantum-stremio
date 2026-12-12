@@ -38,9 +38,19 @@ valid `http(s)` URL is the one hard error (`ConfigError`).
 The bare `/manifest.json` (or the literal segment `default`) uses the server's environment
 configuration instead of a user document.
 
-> **Keep the addon URL private.** It embeds your debrid and indexer keys as base64, which is an
-> encoding, not encryption. Anyone holding the link can use those keys. Play links (`/p/…`, `/d/…`)
-> are different: they are sealed with AES-256-GCM and never expose keys.
+> **Keep the addon URL private.** A plain link embeds your debrid and indexer keys as base64, which
+> is an encoding, not encryption. Anyone holding a link — plain or encrypted — can use those keys.
+> Play links (`/p/…`, `/d/…`) are sealed with AES-256-GCM and never expose keys.
+
+### Encrypted links
+
+The configurator encrypts links by default ("Hide my keys in the link"): it sends the document to
+`POST /api/config/seal`, which returns the same document sealed with the server's AES-256-GCM
+secret (`q1.…`). Sealed segments contain a `.` and plain ones never do, so both are accepted on
+every route. A sealed link only works on the server that made it, and stops working if that
+server's secret changes. Opening `/<sealed>/configure` shows the settings with keys masked; saving
+restores each masked key from the original link, only into the same place and only while its URL
+or user name is unchanged. See [ADR 0003](adr/0003-encrypted-addon-links.md).
 
 ## Server keys (`useServerKeys`)
 
