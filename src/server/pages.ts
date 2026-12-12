@@ -592,6 +592,10 @@ export interface FileResultView {
   pageUrl?: string;
   playUrl?: string;
   poster?: string;
+  /** Preview picture (post cover/screenshot or the host's own thumbnail) via `/files/preview/`. */
+  thumb?: string;
+  /** Adult preview: shown blurred until the visitor taps it. */
+  blur?: boolean;
   /** "Open in Stremio" redirect for releases that look like a film or episode. */
   stremioUrl?: string;
   description?: string;
@@ -600,7 +604,7 @@ export interface FileResultView {
 }
 
 /** Hosts whose links are adult-only; their filter is hidden outside 18+ mode. */
-const ADULT_ONLY_HOSTS = new Set(["porndd"]);
+const ADULT_ONLY_HOSTS = new Set(["porndd", "bunkr"]);
 
 /** File-host search: the web counterpart of the quantum-files catalog. */
 export function filesPage(
@@ -720,9 +724,20 @@ export function filesPage(
         )
         .join("");
       const poster = g.items.find((i) => i.poster)?.poster;
+      const preview = g.items.find((i) => i.thumb);
       const stremioUrl = g.items.find((i) => i.stremioUrl)?.stremioUrl;
-      return `<article class="glass result${poster ? " has-poster" : ""}">
-  ${poster ? `<img class="poster" src="${esc(poster)}" alt="" width="72" height="108" loading="lazy" decoding="async" data-poster/>` : ""}
+      // Film/TV artwork first; the post's or host's preview fills in when there is none.
+      const art = poster
+        ? `<img class="poster" src="${esc(poster)}" alt="" width="72" height="108" loading="lazy" decoding="async" data-poster${
+            preview?.thumb && !preview.blur ? ` data-fallback="${esc(preview.thumb)}"` : ""
+          }/>`
+        : preview?.thumb
+          ? preview.blur
+            ? `<button class="thumb blurred" type="button" data-preview aria-label="Show preview" title="Show preview"><img src="${esc(preview.thumb)}" alt="" width="112" height="84" loading="lazy" decoding="async" data-poster/></button>`
+            : `<img class="poster thumb" src="${esc(preview.thumb)}" alt="" width="112" height="84" loading="lazy" decoding="async" data-poster/>`
+          : "";
+      return `<article class="glass result${art ? " has-poster" : ""}">
+  ${art}
   <div class="result-body">
   <div class="title" title="${esc(g.title)}">${esc(displayTitle(g.title))}</div>
   <div class="meta">
@@ -887,6 +902,7 @@ ${modeBar}
   <p class="hint m0" role="status">${status}</p>
   <div class="row">
   ${query ? sortForm : ""}
+  ${adult && results.some((r) => r.blur) ? `<button class="btn small ghost" type="button" data-unblur aria-pressed="false" title="Show adult previews without blur on this device">${icon("eye")}Unblur previews</button>` : ""}
   <a class="btn small ghost" href="${esc(`${baseUrl}/files/feed.xml${here.includes("?") ? here.slice(here.indexOf("?")) : ""}`)}" title="Follow this search: an RSS feed of new safe matches for your feed reader">${icon("feed")}Follow (RSS)</a>
   </div>
 </div>

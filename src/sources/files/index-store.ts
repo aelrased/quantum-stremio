@@ -3,6 +3,8 @@ import { dirname, resolve } from "node:path";
 import { normalizeText, parseReleaseName, significantTokens } from "../../core/title.js";
 import type { HosterId } from "../hosters/index.js";
 import { hosterIdForUrl } from "../hosters/index.js";
+import { isBlockedContent } from "./blocklist.js";
+import { storedImageUrl } from "./post-images.js";
 
 /**
  * A local, persistent index of file-hoster links discovered in the feeds and
@@ -21,6 +23,8 @@ export interface FileIndexEntry {
   source: string;
   /** Epoch milliseconds. */
   addedAt: number;
+  /** Preview picture from the post that published the link (cover or screenshot), if any. */
+  image?: string;
 }
 
 export interface FileIndexState {
@@ -93,6 +97,9 @@ export function isIndexableFileUrl(raw: string, hoster?: HosterId): boolean {
     return segments[0] === "file" && segments.length >= 2;
   }
   if (kind === "gofile") return segments[0] === "d" && segments.length >= 2;
+  if (kind === "pixeldrain") return /^(?:u|l)$/.test(segments[0] ?? "") && segments.length >= 2;
+  // Bunkr: albums (/a/), files (/f/, /v/, /d/, /i/).
+  if (kind === "bunkr") return /^(?:a|f|v|d|i)$/.test(segments[0] ?? "") && segments.length >= 2;
   if (kind === "rapidgator") return segments[0] === "file" && segments.length >= 2;
   if (kind === "nitroflare") return segments[0] === "view" && segments.length >= 2;
   if (kind === "mediafire") return segments[0] === "file" && segments.length >= 2;
@@ -138,13 +145,13 @@ export function mergeFileIndex(
   const byUrl = new Map<string, FileIndexEntry>();
   for (const entry of existing) {
     const url = normalizeFileUrl(entry.url);
-    if (url && isIndexableFileUrl(url, entry.hoster)) {
+    if (url && isIndexableFileUrl(url, entry.hoster) && !isBlockedContent(entry.title, entry.source)) {
       byUrl.set(url, { ...entry, url, title: cleanEntryTitle(entry.title, url) });
     }
   }
   for (const entry of incoming) {
     const url = normalizeFileUrl(entry.url);
-    if (!url || !isIndexableFileUrl(url, entry.hoster)) continue;
+    if (!url || !isIndexableFileUrl(url, entry.hoster) || isBlockedContent(entry.title, entry.source)) continue;
     const current = byUrl.get(url);
     if (!current) {
       byUrl.set(url, { ...entry, url });
@@ -156,6 +163,8 @@ export function mergeFileIndex(
       title,
       addedAt: Math.min(current.addedAt, entry.addedAt),
       source: mergeSourceLabels(current.source, entry.source),
+      // Keep the first preview found; older entries pick one up when their post is seen again.
+      ...((current.image ?? entry.image) ? { image: current.image ?? entry.image } : {}),
     });
   }
   const merged = [...byUrl.values()].sort((a, b) => b.addedAt - a.addedAt);
@@ -323,12 +332,18 @@ function sanitizeEntries(raw: unknown[]): FileIndexEntry[] {
     const url = typeof record.url === "string" ? normalizeFileUrl(record.url) : undefined;
     if (!url) continue;
     const hoster = typeof record.hoster === "string" ? (record.hoster as HosterId) : "generic";
+    const image = storedImageUrl(record.image);
+    const title = cleanEntryTitle(typeof record.title === "string" ? record.title.slice(0, 400) : "", url);
+    const source = typeof record.source === "string" ? record.source.slice(0, 120) : "index";
+    // Blocked material is dropped on read, so it disappears from an existing index at once.
+    if (isBlockedContent(title, source)) continue;
     out.push({
       url,
-      title: cleanEntryTitle(typeof record.title === "string" ? record.title.slice(0, 400) : "", url),
+      title,
       hoster,
-      source: typeof record.source === "string" ? record.source.slice(0, 120) : "index",
+      source,
       addedAt: typeof record.addedAt === "number" && Number.isFinite(record.addedAt) ? record.addedAt : 0,
+      ...(image ? { image } : {}),
     });
   }
   return out;

@@ -39,7 +39,6 @@ export const DEFAULT_DORKS = [
   '"filejoker" x265',
   '"filejoker" HEVC',
   '"filejoker exclusive"',
-  '"filejoker" JAV',
   '"filejoker" S01',
   '"filejoker.net" 1080p',
 ];
@@ -70,12 +69,12 @@ export const ADULT_DORKS = [
   ].map((studio) => `"filejoker" ${studio}`),
   '"filejoker" SiteRip',
   '"filejoker" VR 8K',
-  '"filejoker" uncensored',
-  '"filejoker" FC2',
   '"k2s.cc" 1080p',
   '"k2s.cc" SiteRip',
   '"keep2share" 2160p',
   '"tezfiles" 1080p',
+  '"bunkr.cr/a/"',
+  '"bunkr" album 1080p',
 ];
 
 /** Mainstream film and TV posts on debrid-supported premium hosts. */
@@ -90,6 +89,9 @@ export const MAINSTREAM_DORKS = [
   '"1fichier" 2160p remux',
   '"rapidgator" anime 1080p',
   '"rapidgator" documentary 1080p',
+  '"pixeldrain.com/u/" 1080p',
+  '"pixeldrain.com/l/"',
+  '"gofile.io/d/" 1080p',
 ];
 
 /** Everything "auto" rotates through. */

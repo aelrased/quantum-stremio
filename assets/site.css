@@ -1595,6 +1595,62 @@ textarea {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
 }
+/* ---------- result previews (post cover, screenshot or host thumbnail) ---------- */
+.result .poster.thumb,
+.result .thumb img {
+  width: 112px;
+  height: 84px;
+  object-fit: cover;
+  object-position: center top;
+}
+.result .thumb {
+  flex: none;
+  position: relative;
+  padding: 0;
+  width: 112px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+.result .thumb img {
+  display: block;
+  transition:
+    filter 0.2s ease,
+    transform 0.2s ease;
+}
+.result .thumb.blurred img {
+  filter: blur(14px) saturate(0.7);
+  transform: scale(1.15);
+}
+.result .thumb.blurred::after {
+  content: "Tap to show";
+  position: absolute;
+  inset: auto 0 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.result .thumb.blurred.revealed img,
+.unblur .result .thumb.blurred img {
+  filter: none;
+  transform: none;
+}
+.result .thumb.blurred.revealed::after,
+.unblur .result .thumb.blurred::after {
+  content: none;
+}
+.result .thumb:focus-visible {
+  outline: 2px solid var(--accent, #8b5cf6);
+  outline-offset: 2px;
+}
+
 .chips.filters {
   margin-top: 8px;
   align-items: center;

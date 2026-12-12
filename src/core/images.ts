@@ -52,6 +52,26 @@ export function imageProxyUrl(baseUrl: string, raw: string | undefined): string 
   return `${baseUrl}/img/${seal({ u: raw })}`;
 }
 
+/**
+ * A file result's preview through `/files/preview/:token`: either the picture from the post that
+ * published the link (`image`), or the file host's own preview, looked up on demand. Preview
+ * pictures pass straight through and are never cached or stored on the server.
+ */
+export function previewProxyUrl(baseUrl: string, link: string, image?: string): string {
+  return `${baseUrl}/files/preview/${seal({ k: "pv", u: link, ...(image && isValidImageUrl(image) ? { i: image } : {}) })}`;
+}
+
+/** Decode a `/files/preview/:token` path. */
+export function previewFromToken(token: string): { link: string; image?: string } | undefined {
+  try {
+    const payload = open<{ k?: string; u?: string; i?: string }>(token);
+    if (payload.k !== "pv" || typeof payload.u !== "string" || !/^https?:\/\//i.test(payload.u)) return undefined;
+    return { link: payload.u, ...(isValidImageUrl(payload.i) ? { image: payload.i } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Decode an `/img/:token` path into its source URL. */
 export function imageSourceFromToken(token: string): string | undefined {
   try {
@@ -86,13 +106,16 @@ export interface ImageFetchContext {
   http: HttpClient;
   logger: Logger;
   signal?: AbortSignal;
+  /** Keep the picture in the in-memory cache (default). File previews pass `false`. */
+  store?: boolean;
 }
 
 export async function fetchProxiedImage(
   source: string,
   ctx: ImageFetchContext,
 ): Promise<{ data: Buffer; type: string } | undefined> {
-  const cached = imageCache.get(source);
+  const store = ctx.store !== false;
+  const cached = store ? imageCache.get(source) : undefined;
   if (cached) return cached;
   try {
     const url = new URL(source);
@@ -115,7 +138,7 @@ export async function fetchProxiedImage(
     const data = Buffer.from(await response.arrayBuffer());
     if (!data.length || data.length > MAX_BYTES) return undefined;
     const result = { data, type };
-    imageCache.set(source, result);
+    if (store) imageCache.set(source, result);
     return result;
   } catch (error) {
     ctx.logger.debug(

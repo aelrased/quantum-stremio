@@ -735,3 +735,90 @@ test("/health reports public source timings but never private indexers", async (
     resetSourceStats();
   }
 });
+
+test("file results show previews: post pictures pass through uncached, adult ones start blurred", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { rateGroupFor } = await import("../src/server/rate-limit.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-previews-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa1/Quiet.Harbor.S01E01.1080p.mkv.html",
+          title: "Quiet.Harbor.S01E01.1080p.WEB.h264-GRP.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB TV",
+          addedAt: now,
+          image: "https://picimg.net/quiet-harbor.png",
+        },
+        {
+          url: "https://k2s.cc/file/62e79580a551c",
+          title: "Quiet Harbor Studio scene 12/12/26",
+          hoster: "keep2share",
+          source: "PornBB XXX Videos",
+          addedAt: now,
+          image: "https://picimg.net/scene.jpg",
+        },
+        {
+          url: "https://bunkr.cr/a/AlbumId1",
+          title: "Quiet.Harbor.2024.1080p.WEB",
+          hoster: "bunkr",
+          source: "Search",
+          addedAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  let imageFetches = 0;
+  const http: HttpClient = {
+    json: async <T>(): Promise<T> => ({}) as T,
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "{}", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => {
+      if (url === "https://picimg.net/quiet-harbor.png") {
+        imageFetches += 1;
+        return new Response(png, { status: 200, headers: { "content-type": "image/png" } });
+      }
+      return new Response("{}", { status: 404 });
+    },
+  };
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const safe = await app.inject({ url: "/files?q=quiet%20harbor" });
+    assert.equal(safe.statusCode, 200);
+    const previews = [...safe.body.matchAll(/\/files\/preview\/([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(previews.length, 1, "safe search: one preview, for the TV episode");
+    assert.ok(!safe.body.includes("bunkr.cr"), "Bunkr is adult-only");
+    assert.ok(!safe.body.includes('class="thumb blurred"'));
+
+    // The picture is fetched for each request and never kept on the server.
+    for (let i = 0; i < 2; i++) {
+      const res = await app.inject({ url: `/files/preview/${previews[0]}` });
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.headers["content-type"], "image/png");
+      assert.deepEqual(res.rawPayload, png);
+    }
+    assert.equal(imageFetches, 2, "not cached server-side");
+    assert.equal((await app.inject({ url: "/files/preview/not-a-token" })).statusCode, 400);
+
+    const adult = await app.inject({ url: "/files?q=quiet%20harbor", headers: { cookie: "qntm_mode=adult" } });
+    assert.match(adult.body, /class="thumb blurred" type="button" data-preview/, "adult previews start blurred");
+    assert.match(adult.body, /data-unblur/, "with a device-wide unblur toggle");
+    assert.ok(adult.body.includes("Bunkr"), "Bunkr shows in 18+ mode");
+
+    assert.equal(rateGroupFor("GET", "/files/preview/abc"), "image");
+    assert.equal(rateGroupFor("GET", "/files/poster"), "image");
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+  }
+});

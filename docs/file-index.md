@@ -64,15 +64,7 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `scnlog-movies` / `scnlog-tv` | RSS, 3 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
 | `scnlog-foreign` | RSS, 2 feed pages, articles followed | SCNLOG foreign-language film and TV |
 | `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
-| `jav-load` | RSS, 10 feed pages | JAV-Load (adult; Rapidgator, Nitroflare) |
-| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-jav`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model, JAV and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
-| `akiba` | RSS | Akiba-Online forums feed (adult) |
-| `akiba-posts` | page, 5 pages, follow | Akiba-Online latest posts (adult) |
-| `akiba-jav` | RSS | Akiba JAV downloads subforum (adult) |
-| `akiba-jav-pages` | page, 15 pages, follow | Akiba JAV downloads archive (adult) |
-| `akiba-idol` | RSS | Akiba idol downloads (adult) |
-| `akiba-idol-dvd` | RSS | Akiba idol DVD/BluRay downloads (adult) |
-| `akiba-idol-clips` | RSS | Akiba idol video clips (adult) |
+| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
 
 Paged RSS presets read WordPress feed pages (`?paged=2…`); listing presets use `{page}` (1, 2, 3…)
 or `{offset}` (0, `step`, 2·`step`…, for phpBB-style `f3-50.html` listings) — operators can use
@@ -81,7 +73,7 @@ relying on a preset. For a one-off deep
 backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm run index:files --
 --presets` (max 50).
 
-Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr, VOE,
+Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
 StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
 DDownload, 1fichier, Katfile, Turbobit and MediaFire. Debrid-only hosts are never scraped; they open
 through the visitor's own debrid account (or on the host's page without one). Links whose only
@@ -149,17 +141,28 @@ Each link goes through these checks before it is stored:
 
 1. **Normalised URL:** `http(s)` only, a dotted host name, no fragment, tracking parameters removed
    (`utm_*`, `ref`, `aff*`, `affiliate`, `source`, `src`), no trailing slash.
-2. **Known host:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr, PornDD, StreamTape,
-   DoodStream, MixDrop or VOE.
+2. **Known host:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, PornDD,
+   StreamTape, DoodStream, MixDrop or VOE.
 3. **A file page, not a site page:** hoster pages such as `/pages`, `/login`, `/premium`, `/faq`,
    `/terms`, `/api` and the home page are dropped. FileJoker needs a 6–24 character file id, K2S and
-   TezFiles need `/file/<id>`, GoFile needs `/d/<id>`.
+   TezFiles need `/file/<id>`, GoFile needs `/d/<id>`, Pixeldrain `/u/<id>` or `/l/<id>`, Bunkr
+   `/a/`, `/f/`, `/v/`, `/d/` or `/i/<id>`.
 4. **Title:** the link's anchor text, or the page's `og:title`/`<title>` when the anchor is generic
    ("download", "here", "link", …), or the filename from the URL when the title is itself a URL.
    Titles are capped at 300 characters, source labels at 120.
 
+5. **Never indexed** ([`blocklist.ts`](../src/sources/files/blocklist.ts)): material that
+   sexualises minors or is coded that way (explicit minor-coded terms in any title, school-age
+   wording in anything that is not a scene-style film/TV release), and JAV/idol material (JAV,
+   Akiba and idol sources; JAV product codes, FC2, gravure and Japanese-script titles among adult
+   results). The same rule drops such entries when the index is read and from live results.
+6. **Preview (optional):** the first content image of the post the link sits in (the post starts at
+   its heading or forum post container), or the first image of a feed item. Logos, avatars,
+   smilies, images under 100 px, file-host branding, private hosts and images repeated three or
+   more times on the page are skipped. Only the image's address is stored, never the picture.
+
 On merge, entries are deduplicated by normalised URL: the longer title wins, the earliest
-`addedAt` is kept and source labels are combined. The index keeps the newest 100,000 entries.
+`addedAt` is kept, source labels are combined and the first preview found is kept. The index keeps the newest 100,000 entries.
 
 ## File format (`v: 1`)
 
@@ -176,7 +179,8 @@ Location: `FILE_INDEX_FILE` (default `.quantum-file-index.json` in the working d
       "title": "Some.Release.2024.1080p.WEB-DL.x264",
       "hoster": "filejoker",
       "source": "SCNLOG",
-      "addedAt": 1765490000000
+      "addedAt": 1765490000000,
+      "image": "https://picimg.net/5441d72d7898b776cf7ae1f7c6605e40.png"
     }
   ]
 }
@@ -188,9 +192,10 @@ Location: `FILE_INDEX_FILE` (default `.quantum-file-index.json` in the working d
 | `updatedAt` | number | Epoch milliseconds of the last refresh. |
 | `entries[].url` | string | Normalised `http(s)` file-page URL. |
 | `entries[].title` | string | Release or scene title. |
-| `entries[].hoster` | string | Hoster id (`filejoker`, `keep2share`, `tezfiles`, `gofile`, `bunkr`, `turbo`, `porndd`, `streamtape`, `doodstream`, `mixdrop`, `voe`). |
+| `entries[].hoster` | string | Hoster id (`filejoker`, `keep2share`, `tezfiles`, `gofile`, `pixeldrain`, `bunkr`, `turbo`, `porndd`, `streamtape`, `doodstream`, `mixdrop`, `voe`, …). |
 | `entries[].source` | string | Feed/page/dork label(s) the link came from. |
 | `entries[].addedAt` | number | Epoch milliseconds when first seen (feed items use their `pubDate`). |
+| `entries[].image` | string, optional | Address of a preview picture from the post that shared the link (public `http(s)` raster URL, ≤ 500 characters). Added after v1.4.0; older readers ignore it. |
 
 The file is written atomically (`<path>.<pid>.tmp`, then `rename`), so a crash cannot truncate it.
 The reader is tolerant: a bare array of entries (older format), unknown fields or invalid entries

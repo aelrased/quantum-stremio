@@ -45,8 +45,10 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
   resolution for the rest, automatic fallback between providers.
 - **Anime:** AniList metadata, episode lists, trending/season/film catalogs; Nyaa torrents.
 - **Public domain:** Internet Archive feature films, streamed directly.
-- **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Bunkr, Turbo.cr — searchable through a
-  local index of the feeds and pages you add, unlocked by your debrid account.
+- **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr — searchable
+  through a local index of the feeds and pages you add, unlocked by your debrid account. Results show
+  a preview: the cover or screenshot from the post that shared the link, or the host's own thumbnail
+  (Pixeldrain, GoFile, Bunkr).
 - **Subtitles:** OpenSubtitles v3 as a native Stremio subtitles resource (can be disabled).
 - **Playback:** AES-256-GCM play tokens that survive restarts, plus a built-in proxy for HLS/web
   sources and downloads.
@@ -190,6 +192,7 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/files/adult` · `POST /files/mode` | 18+ confirmation · set or clear the file-search mode cookie |
 | `/files/feed.xml` | RSS of the newest safe matches for any search or filter (`q`, `h`, `quality`, `type`) |
 | `/files/poster` | Cinemeta poster for a mainstream release name (redirects to the image proxy) |
+| `/files/preview/:token` | A file result's preview picture, passed straight through (never cached or stored) |
 | `/opensearch.xml` | Add Quantum file search to a browser's search engines |
 | `/api/files/status` · `/api/files/refresh` | Index status · refresh (`x-index-token`) |
 | `/configure` · `/:config/configure` | Configurator (the second form reloads an existing link's settings) |

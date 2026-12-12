@@ -15,7 +15,14 @@ import { safeIndexEntries } from "./safety.js";
  * pass safe-mode classification (adult releases stay in the opt-in adult catalogs).
  */
 
-const PLAYABLE_HOSTS = new Set<HosterId>([...DEBRID_ONLY_HOSTERS, "filejoker", "keep2share", "tezfiles", "gofile"]);
+const PLAYABLE_HOSTS = new Set<HosterId>([
+  ...DEBRID_ONLY_HOSTERS,
+  "filejoker",
+  "keep2share",
+  "tezfiles",
+  "gofile",
+  "pixeldrain",
+]);
 
 let cache: { at: number; entries: FileIndexEntry[] } | undefined;
 

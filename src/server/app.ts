@@ -23,7 +23,14 @@ import { resolveCandidate } from "../pipeline/resolve.js";
 import { prefetchNextEpisode } from "../pipeline/prefetch.js";
 import { sourceHealth } from "../pipeline/source-stats.js";
 import { open, seal } from "../core/tokens.js";
-import { fetchProxiedImage, imageProxyUrl, imageSourceFromToken } from "../core/images.js";
+import {
+  fetchProxiedImage,
+  imageProxyUrl,
+  imageSourceFromToken,
+  previewFromToken,
+  previewProxyUrl,
+} from "../core/images.js";
+import { hasHostPreview, hostPreview } from "../sources/hosters/previews.js";
 import { findPoster, findTitle, posterQueryFor } from "./posters.js";
 import { handleProxy, proxyUrl } from "./proxy.js";
 import {
@@ -595,7 +602,14 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     return parsed.quality === quality;
   };
 
-  /** Poster lookup URL for mainstream results only; adult results never get artwork. */
+  /**
+   * Preview for a result: the picture from the post that published the link, else the host's own
+   * thumbnail where the host offers one. Adult previews are blurred until tapped.
+   */
+  const previewFor = (base: string, link: string, image: string | undefined, safe: boolean) =>
+    image || hasHostPreview(link) ? { thumb: previewProxyUrl(base, link, image), ...(safe ? {} : { blur: true }) } : {};
+
+  /** Cinemeta poster lookup URL for mainstream film/TV results only. */
   const posterFor = (base: string, title: string, mainstream: boolean): { poster?: string; stremioUrl?: string } => {
     if (!mainstream) return {};
     const q = posterQueryFor(title);
@@ -614,26 +628,26 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   const entryToView = (
     base: string,
-    entry: { url: string; title: string; hoster: string; source?: string },
-  ): FileResultView => ({
-    title: entry.title,
-    hoster: entry.hoster,
-    hosterLabel: hosterLabel(entry.hoster),
-    // The first contributing source ("RlsBB TV", "SCNLOG Movies"); dork labels read as "Search".
-    source:
-      (entry.source ?? "")
-        .split(",")[0]
-        ?.trim()
-        .replace(/^Dork:.*$/, "Search") || "Index",
-    ...posterFor(
-      base,
-      entry.title,
-      isSafeIndexEntry({ title: entry.title, source: entry.source ?? "", url: entry.url }),
-    ),
-    ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
-    pageUrl: entry.url,
-    playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
-  });
+    entry: { url: string; title: string; hoster: string; source?: string; image?: string },
+  ): FileResultView => {
+    const safe = isSafeIndexEntry({ title: entry.title, source: entry.source ?? "", url: entry.url });
+    return {
+      title: entry.title,
+      hoster: entry.hoster,
+      hosterLabel: hosterLabel(entry.hoster),
+      // The first contributing source ("RlsBB TV", "SCNLOG Movies"); dork labels read as "Search".
+      source:
+        (entry.source ?? "")
+          .split(",")[0]
+          ?.trim()
+          .replace(/^Dork:.*$/, "Search") || "Index",
+      ...posterFor(base, entry.title, safe),
+      ...previewFor(base, entry.url, entry.image, safe),
+      ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
+      pageUrl: entry.url,
+      playUrl: `${base}/l/${seal({ u: entry.url, h: entry.hoster })}`,
+    };
+  };
 
   const filesPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     const base = requestBaseUrl(envConfig, req);
@@ -682,6 +696,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
           playUrl: `${base}/l/${seal({ u: webUrl, ...(candidate.direct ? {} : { h: hoster }) })}`,
           ...posterFor(base, candidate.title, isSafeCandidate(candidate) && looksMainstream(candidate.title)),
+          ...previewFor(base, webUrl, candidate.poster, isSafeCandidate(candidate)),
         } satisfies FileResultView;
       });
 
@@ -816,6 +831,19 @@ ${items
       .header("cache-control", "public, max-age=600")
       .header("x-robots-tag", "noindex")
       .send(body);
+  });
+
+  // File previews: the publishing post's picture or the host's own thumbnail. Fetched on request
+  // and passed straight through; nothing is cached or stored on the server.
+  app.get("/files/preview/:token", async (req, reply) => {
+    reply.header("x-robots-tag", "noindex");
+    const preview = previewFromToken((req.params as { token?: string }).token ?? "");
+    if (!preview) return reply.code(400).send("Invalid preview");
+    const ctx = { http, logger: logger.child({ route: "preview" }) };
+    const source = preview.image ?? (await hostPreview(preview.link, ctx));
+    const image = source ? await fetchProxiedImage(source, { ...ctx, store: false }) : undefined;
+    if (!image) return reply.code(404).header("cache-control", "public, max-age=3600").send("No preview");
+    return reply.header("content-type", image.type).header("cache-control", "public, max-age=86400").send(image.data);
   });
 
   app.get("/files/poster", async (req, reply) => {

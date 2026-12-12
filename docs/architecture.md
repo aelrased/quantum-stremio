@@ -117,8 +117,8 @@ reason.
   `debridOrder`. `resolveWithFallback` tries each in turn within `playback.resolveTimeoutMs`
   (each attempt capped at 65 s); the first success wins and failures fall through. Uncached torrents
   are added and polled until a link is ready.
-- **File hosters** ([`src/sources/hosters/index.ts`](../src/sources/hosters/index.ts)): GoFile via
-  its API; FileJoker, Keep2Share and TezFiles via the hoster API (if a key/login is configured), then
+- **File hosters** ([`src/sources/hosters/index.ts`](../src/sources/hosters/index.ts)): GoFile and
+  Pixeldrain via their APIs; FileJoker, Keep2Share and TezFiles via the hoster API (if a key/login is configured), then
   any debrid provider's hoster unlock, then the file page; Bunkr, Turbo.cr, StreamTape, DoodStream,
   MixDrop, VOE and generic pages by extracting the media URL. Results are cached for 20 minutes.
 - **Direct web media** (Internet Archive, direct MP4/M3U8): returned as-is with suitable headers.
@@ -153,7 +153,7 @@ for third-party posters and sends the `Referer` the origin expects. Defences aga
 
 ## File index
 
-A server-wide JSON index of file-hoster links (FileJoker, K2S, TezFiles, GoFile, Bunkr, Turbo.cr
+A server-wide JSON index of file-hoster links (FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr
 and streamable hosts) built from third-party feeds, listing pages and search-engine dorks. It powers
 the file catalogs, `/files` and `/api/files`, and is refreshed in the background. See
 [file-index.md](file-index.md).
@@ -169,6 +169,7 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `/files/adult`, `POST /files/mode` | 18+ confirmation and the file-search mode cookie (safe by default). |
 | `/files/feed.xml`, `/opensearch.xml` | Safe-mode RSS per search/filter; browser search-engine description. |
 | `/files/poster` | Poster for a mainstream release name via Cinemeta (cached 24 h, strict title/year match), redirected through `/img`. |
+| `/files/preview/:token` | Preview for a file result (sealed token): the picture from the post that shared the link, or the host's own thumbnail for Pixeldrain, GoFile and Bunkr ([`previews.ts`](../src/sources/hosters/previews.ts)). Fetched per request and passed through; pictures are never cached or stored. Adult previews render blurred until tapped. |
 | `/assets/:name` | Bundled icon, stylesheet and scripts; `?v=<hash>` URLs are cached as immutable. |
 | `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |

@@ -10,7 +10,8 @@ import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import { indexedRecent, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
 import { archiveSource } from "../sources/torrent/archive.js";
 import { runSearch } from "../pipeline/search.js";
-import { proxyAddonImage } from "../core/images.js";
+import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
+import { hasHostPreview } from "../sources/hosters/previews.js";
 import { packReleaseMeta } from "./ids.js";
 
 export interface CatalogDeps {
@@ -298,7 +299,16 @@ async function handleCatalogInner(
       deps.logger.debug({ err: String(error) }, "file catalog failed");
       candidates = [];
     }
-    return { metas: candidates.map(candidateToMeta).slice(skip, skip + 60) };
+    // Index previews (the publishing post's picture) and host thumbnails go through the
+    // pass-through preview route, so the server never keeps the pictures.
+    const withPreviews = candidates.map((candidate) => {
+      const link = candidate.webUrl;
+      if (!link) return candidate;
+      const fromIndex = candidate.sourceId === "index" ? candidate.poster : undefined;
+      if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
+      return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
+    });
+    return { metas: withPreviews.map(candidateToMeta).slice(skip, skip + 60) };
   }
 
   return { metas: [] };

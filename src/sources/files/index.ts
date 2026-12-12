@@ -1,4 +1,5 @@
 import { type ContentMode, entriesForMode, isSafeCandidate } from "./safety.js";
+import { isBlockedContent } from "./blocklist.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Source, SourceContext } from "../types.js";
@@ -78,7 +79,7 @@ export async function searchFiles(
   for (const result of settled) {
     if (result.status !== "fulfilled") continue;
     for (const candidate of result.value) {
-      if (seen.has(candidate.key)) continue;
+      if (seen.has(candidate.key) || isBlockedContent(candidate.title, candidate.sourceLabel)) continue;
       seen.add(candidate.key);
       out.push(candidate);
     }
@@ -117,6 +118,7 @@ function entryToCandidate(entry: FileIndexEntry): Candidate {
     webUrl: entry.url,
     hoster: entry.hoster,
     webExtractor: entry.hoster,
+    ...(entry.image ? { poster: entry.image } : {}),
   };
 }
 

@@ -46,18 +46,16 @@ export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog-movies", name: "SCNLOG Movies", kind: "rss", url: "https://scnlog.me/movies/feed/", pages: 3 },
   { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/", pages: 3 },
   { id: "scnlog-foreign", name: "SCNLOG Foreign", kind: "rss", url: "https://scnlog.me/foreign/feed/", pages: 2 },
-  // Adult. Professional studio releases on Nitroflare/DDownload, JAV on Rapidgator/Nitroflare,
-  // and PornBB's studio, HD, movie, model, JAV and VR sections (rich in FileJoker and K2S links).
+  // Adult. Professional studio releases on Nitroflare/DDownload,
+  // and PornBB's studio, HD, movie, model and VR sections (rich in FileJoker and K2S links).
   // Amateur/"homemade", celebrity and webcam sections are deliberately not indexed.
   { id: "scnlog-xxx", name: "SCNLOG XXX", kind: "rss", url: "https://scnlog.me/xxx/feed/", pages: 5, adult: true },
-  { id: "jav-load", name: "JAV-Load", kind: "rss", url: "https://jav-load.com/feed/", pages: 10, adult: true },
   ...(
     [
       ["pornbb-videos", "PornBB XXX Videos", "xxx-videos-f3", 4],
       ["pornbb-hd", "PornBB HD Videos", "xxx-high-definition-videos-f42", 4],
       ["pornbb-movies", "PornBB XXX Movies", "xxx-movies-f1", 2],
       ["pornbb-models", "PornBB Model Videos", "erotic-and-porn-models-videos-f45", 2],
-      ["pornbb-jav", "PornBB JAV", "jav-videos-and-movies-f47", 2],
       ["pornbb-vr", "PornBB VR", "virtual-reality-and-3d-porn-f49", 1],
     ] as const
   ).map(
@@ -72,59 +70,6 @@ export const INDEX_PRESETS: IndexPreset[] = [
       adult: true,
     }),
   ),
-  {
-    id: "akiba",
-    name: "Akiba-Online",
-    kind: "rss",
-    url: "https://www.akiba-online.com/forums/-/index.rss",
-    adult: true,
-  },
-  {
-    id: "akiba-posts",
-    name: "Akiba-Online latest posts",
-    kind: "page",
-    url: "https://www.akiba-online.com/whats-new/posts/",
-    pages: 5,
-    follow: true,
-    adult: true,
-  },
-  {
-    id: "akiba-jav",
-    name: "Akiba JAV downloads",
-    kind: "rss",
-    url: "https://www.akiba-online.com/forums/fetish-jav-downloads.45/index.rss",
-    adult: true,
-  },
-  {
-    id: "akiba-jav-pages",
-    name: "Akiba JAV archive",
-    kind: "page",
-    url: "https://www.akiba-online.com/forums/fetish-jav-downloads.45/",
-    pages: 15,
-    follow: true,
-    adult: true,
-  },
-  {
-    id: "akiba-idol",
-    name: "Akiba idol downloads",
-    kind: "rss",
-    url: "https://www.akiba-online.com/forums/idol-downloads.54/index.rss",
-    adult: true,
-  },
-  {
-    id: "akiba-idol-dvd",
-    name: "Akiba idol DVD/BluRay",
-    kind: "rss",
-    url: "https://www.akiba-online.com/forums/idol-dvd-bluray-downloads.55/index.rss",
-    adult: true,
-  },
-  {
-    id: "akiba-idol-clips",
-    name: "Akiba idol video clips",
-    kind: "rss",
-    url: "https://www.akiba-online.com/forums/idol-video-clip-downloads.57/index.rss",
-    adult: true,
-  },
 ];
 
 /** Parse FILE_INDEX_PRESETS ("all" or a comma list of preset ids). */

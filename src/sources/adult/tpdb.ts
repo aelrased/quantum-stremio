@@ -123,7 +123,8 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
       const cacheId = cacheKey(["tpdb", query.toLowerCase(), limit]);
       return searchCache.getOrSet(cacheId, TPDB_TTL, async () => {
         const param = isReleaseLike(query) ? "parse" : "q";
-        const kinds: TpdbKind[] = ["scenes", "movies", "jav"];
+        // JAV is excluded by operator decision (see src/sources/files/blocklist.ts).
+        const kinds: TpdbKind[] = ["scenes", "movies"];
         const settled = await Promise.allSettled(
           kinds.map(async (kind) => {
             const url = new URL(`${API}/${kind}`);
@@ -182,11 +183,10 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
     async recent(ctx, limit, genre): Promise<AdultScene[]> {
       const apiKey = ctx.config.adult?.tpdb ?? key;
       if (!apiKey) return [];
-      const normalized = genre?.toLowerCase();
-      const kind: TpdbKind = normalized === "jav" ? "jav" : "scenes";
+      const kind: TpdbKind = "scenes";
       const url = new URL(`${API}/${kind}`);
       url.searchParams.set("per_page", String(Math.min(25, Math.max(10, limit))));
-      if (genre && normalized !== "jav") {
+      if (genre) {
         url.searchParams.set("q", genre);
         url.searchParams.set("orderBy", "most_relevant");
       } else {
@@ -200,7 +200,7 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
             headers: authHeaders(apiKey),
           });
           const scenes = (response.data ?? []).map((item) => mapScene(item, kind));
-          if (genre && kind !== "jav") {
+          if (genre) {
             const g = genre.toLowerCase();
             return scenes.filter((s) => s.tags.some((tag) => tag.toLowerCase().includes(g)) || looksAdult(s.title));
           }

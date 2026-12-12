@@ -30,7 +30,8 @@ const MAX_CLIENTS = 50_000;
 export function rateGroupFor(method: string, path: string): RateGroup | undefined {
   const p = path.split("?")[0] ?? "/";
   if (p === "/health" || p.startsWith("/assets/") || p === "/favicon.ico" || p === "/robots.txt") return undefined;
-  if (p.startsWith("/img/")) return "image";
+  // Posters and previews load many per results page: they share the image budget, not search's.
+  if (p.startsWith("/img/") || p === "/files/poster" || p.startsWith("/files/preview/")) return "image";
   if (/^\/(?:[^/]+\/)?(?:p|d|x|l)\/[^/]+$/.test(p)) return "play";
   if (p === "/files" || p.startsWith("/files/") || p.startsWith("/api/") || p === "/opensearch.xml")
     return method === "GET" && p === "/files/adult" ? "page" : "search";

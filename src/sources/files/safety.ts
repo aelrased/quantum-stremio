@@ -66,6 +66,17 @@ export function looksMainstream(title: string): boolean {
   return MAINSTREAM.some((pattern) => pattern.test(title));
 }
 
+/** Hosts whose files are overwhelmingly adult: only shown in 18+ mode. */
+const ADULT_ONLY_HOST = /(?:^|\.)(?:porndd\.com|bunkr\.[a-z]+)$/i;
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 function safeDecode(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -76,6 +87,7 @@ function safeDecode(value: string): string {
 
 /** An index entry may appear in safe mode. */
 export function isSafeIndexEntry(entry: Pick<FileIndexEntry, "title" | "source" | "url">): boolean {
+  if (ADULT_ONLY_HOST.test(hostOf(entry.url))) return false;
   const filename = safeDecode(entry.url.split("/").pop() ?? "").replace(/\.html?$/i, "");
   const text = `${entry.title} ${filename}`;
   return !isAdultText(text, entry.source) && (looksMainstream(entry.title) || looksMainstream(filename));
@@ -83,7 +95,7 @@ export function isSafeIndexEntry(entry: Pick<FileIndexEntry, "title" | "source" 
 
 /** A live search candidate may appear in safe mode. Live sources are already non-adult in safe mode. */
 export function isSafeCandidate(candidate: Pick<Candidate, "title" | "sourceLabel" | "hoster" | "adult">): boolean {
-  if (candidate.adult === true || candidate.hoster === "porndd") return false;
+  if (candidate.adult === true || candidate.hoster === "porndd" || candidate.hoster === "bunkr") return false;
   return !isAdultText(candidate.title, candidate.sourceLabel);
 }
 

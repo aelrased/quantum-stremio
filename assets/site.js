@@ -71,25 +71,66 @@
     }
   });
 
-  // Posters that fail to load (no artwork found) are removed so the card falls back to text only.
+  // Posters that fail to load (no artwork found) fall back to the result's preview picture when it
+  // has one; otherwise they are removed so the card shows text only.
+  const dropPoster = (img) => {
+    const fallback = img.getAttribute("data-fallback");
+    if (fallback) {
+      img.removeAttribute("data-fallback");
+      img.classList.add("thumb");
+      img.width = 112;
+      img.height = 84;
+      img.src = fallback;
+      return;
+    }
+    img.closest(".has-poster")?.classList.remove("has-poster");
+    (img.closest("[data-preview]") ?? img).remove();
+  };
   document.addEventListener(
     "error",
     (event) => {
       const img = event.target;
-      if (!(img instanceof HTMLImageElement) || !img.hasAttribute("data-poster")) return;
-      img.closest(".has-poster")?.classList.remove("has-poster");
-      img.remove();
+      if (img instanceof HTMLImageElement && img.hasAttribute("data-poster")) dropPoster(img);
     },
     true,
   );
 
   // …including any that already failed before this script ran.
   for (const img of document.querySelectorAll("img[data-poster]")) {
-    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth === 0) {
-      img.closest(".has-poster")?.classList.remove("has-poster");
-      img.remove();
-    }
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth === 0) dropPoster(img);
   }
+
+  // Adult previews start blurred: tap one to show it, or unblur all of them on this device.
+  const UNBLUR_KEY = "quantum:unblur";
+  const unblurButton = document.querySelector("[data-unblur]");
+  const setUnblurred = (on) => {
+    document.documentElement.classList.toggle("unblur", on);
+    unblurButton?.setAttribute("aria-pressed", String(on));
+    if (unblurButton) unblurButton.lastChild.textContent = on ? "Blur previews" : "Unblur previews";
+  };
+  try {
+    setUnblurred(window.localStorage.getItem(UNBLUR_KEY) === "1");
+  } catch {
+    setUnblurred(false);
+  }
+  unblurButton?.addEventListener("click", () => {
+    const on = !document.documentElement.classList.contains("unblur");
+    setUnblurred(on);
+    try {
+      if (on) window.localStorage.setItem(UNBLUR_KEY, "1");
+      else window.localStorage.removeItem(UNBLUR_KEY);
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  });
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    const preview = target instanceof Element ? target.closest("[data-preview]") : null;
+    if (!preview) return;
+    const shown = preview.classList.toggle("revealed");
+    preview.setAttribute("aria-label", shown ? "Blur preview" : "Show preview");
+    preview.setAttribute("title", shown ? "Blur preview" : "Show preview");
+  });
 
   window.Quantum = { toast, copyText };
 })();

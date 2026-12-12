@@ -14,6 +14,7 @@ export type HosterId =
   | "tezfiles"
   | "gofile"
   | "bunkr"
+  | "pixeldrain"
   | "turbo"
   | "porndd"
   | "streamtape"
@@ -61,6 +62,7 @@ export const HOSTER_LABELS: Record<HosterId, string> = {
   tezfiles: "TezFiles",
   gofile: "GoFile",
   bunkr: "Bunkr",
+  pixeldrain: "Pixeldrain",
   turbo: "Turbo.cr",
   porndd: "PornDD",
   streamtape: "StreamTape",
@@ -83,6 +85,7 @@ const HOSTER_DOMAINS: Array<{ id: HosterId; match: RegExp }> = [
   { id: "tezfiles", match: /(^|\.)tezfiles\.com$/i },
   { id: "gofile", match: /(^|\.)gofile\.io$/i },
   { id: "bunkr", match: /(^|\.)bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)$/i },
+  { id: "pixeldrain", match: /(^|\.)(?:pixeldrain\.(?:com|net)|pixeldra\.in)$/i },
   { id: "turbo", match: /(^|\.)turbo\.(?:cr|sh)$/i },
   { id: "porndd", match: /(^|\.)porndd\.com$/i },
   { id: "streamtape", match: /(^|\.)(?:streamtape|strtape)\.(?:com|net|to|xyz|cloud)$/i },
@@ -153,6 +156,27 @@ async function gofileResolve(url: URL, ctx: HosterResolveContext): Promise<Hoste
   const best = files[0];
   if (!best?.link) return undefined;
   return { url: best.link, ...(best.name ? { filename: best.name } : {}) };
+}
+
+/** Pixeldrain's public API: a file streams from /api/file/{id}; a list plays its largest video. */
+export function pixeldrainIds(url: URL): { file?: string; list?: string } {
+  const match = url.pathname.match(/^\/(u|l|api\/file|api\/list)\/([A-Za-z0-9]{4,20})/);
+  if (!match) return {};
+  return match[1] === "l" || match[1] === "api/list" ? { list: match[2] } : { file: match[2] };
+}
+
+async function pixeldrainResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
+  const { file, list } = pixeldrainIds(url);
+  if (file) return { url: `https://pixeldrain.com/api/file/${file}` };
+  if (!list) return undefined;
+  const info = await ctx.http.json<{
+    files?: Array<{ id?: string; name?: string; size?: number; mime_type?: string }>;
+  }>(`https://pixeldrain.com/api/list/${list}`, { timeoutMs: 12_000, signal: ctx.signal });
+  const best = (info.files ?? [])
+    .filter((f) => f.id && (!f.mime_type || f.mime_type.startsWith("video/")))
+    .sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
+  if (!best?.id) return undefined;
+  return { url: `https://pixeldrain.com/api/file/${best.id}`, ...(best.name ? { filename: best.name } : {}) };
 }
 
 async function keep2shareResolve(
@@ -258,6 +282,8 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
       switch (hoster) {
         case "gofile":
           return await gofileResolve(url, ctx);
+        case "pixeldrain":
+          return await pixeldrainResolve(url, ctx);
         case "bunkr":
           return await scrapeResolve(pageUrl, ctx, (html) => {
             const match = html.match(/https?:\/\/[^"'\\\s]+\/v\/[^"'\\\s]+\.mp4[^"'\\\s]*/i);
@@ -321,7 +347,7 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
 }
 
 const LINK_RE =
-  /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st)|rapidgator\.net|rg\.to|nitroflare\.com|nitro\.download|ddownload\.com|ddl\.to|1fichier\.com|katfile\.(?:com|cloud)|turbobit\.(?:net|cc)|mediafire\.com)(?:\/[^"'\s<>\\]*)?/gi;
+  /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|pixeldrain\.(?:com|net)|pixeldra\.in|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st)|rapidgator\.net|rg\.to|nitroflare\.com|nitro\.download|ddownload\.com|ddl\.to|1fichier\.com|katfile\.(?:com|cloud)|turbobit\.(?:net|cc)|mediafire\.com)(?:\/[^"'\s<>\\]*)?/gi;
 
 export interface HosterLink {
   url: string;

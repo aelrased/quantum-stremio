@@ -7,6 +7,40 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- File search previews: results show the cover or screenshot from the post that shared the link,
+  saved by the indexer as an address only (`entries[].image`, optional, index schema still `v: 1`).
+  Pixeldrain, GoFile and Bunkr links use the host's own thumbnail, looked up on demand. Pictures
+  pass through `/files/preview/:token` and are never cached or stored on the server. Mainstream
+  film and TV results keep their Cinemeta poster. Adult previews appear only in 18+ mode, blurred
+  until tapped, with an "Unblur previews" switch remembered on the device. Stremio's file catalogs
+  show the same previews.
+- Pixeldrain as a file host: links (`/u/`, `/l/`) are indexed, searchable and play through its
+  public API. Discovery queries now also look for Pixeldrain, GoFile and Bunkr album links.
+
+### Removed
+
+- JAV and idol material, everywhere: the `jav-load`, `pornbb-jav`, `akiba`, `akiba-posts`,
+  `akiba-jav`, `akiba-jav-pages`, `akiba-idol`, `akiba-idol-dvd` and `akiba-idol-clips` presets
+  (ids still set in `FILE_INDEX_PRESETS` are ignored), the JAV/FC2/uncensored discovery queries,
+  the "JAV" catalog genre and ThePornDB's JAV results. JAV-style titles (product codes such as
+  SSIS-123, FC2, gravure, Japanese-script adult titles) are dropped from the index and live results.
+
+### Security
+
+- Material that sexualises minors, or is coded that way, is never indexed or shown in any mode:
+  explicit minor-coded terms (loli/shota, underage, preteen, junior idol, 10代, JK/JC…) always,
+  school-age wording (schoolgirl, high school girl…) outside scene-style film and TV releases, and
+  anything posted in idol forums. Existing index entries that match are dropped when the index is
+  read; live results are filtered too. Some adult roleplay titles are dropped as a result.
+
+### Changed
+
+- Bunkr links are adult-only: hidden in safe search, shown in 18+ mode.
+- Posters and previews count against the image rate limit instead of the search limit, so a page
+  of results no longer uses up the search budget.
+
 ## [1.4.0] - 2026-12-12
 
 ### Security

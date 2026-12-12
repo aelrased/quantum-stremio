@@ -16,6 +16,8 @@ import {
   type FileIndexEntry,
 } from "./index-store.js";
 import { parseFeed } from "./rss.js";
+import { isBlockedContent } from "./blocklist.js";
+import { firstImage, imageForLink, pageImages, postStarts } from "./post-images.js";
 
 /**
  * Builds the local hoster index from two operator-controlled inputs:
@@ -152,7 +154,13 @@ function cleanAnchorText(value: string): string {
   );
 }
 
-function entryFromLink(url: string, title: string, source: string, addedAt: number): FileIndexEntry | undefined {
+function entryFromLink(
+  url: string,
+  title: string,
+  source: string,
+  addedAt: number,
+  image?: string,
+): FileIndexEntry | undefined {
   const normalized = normalizeFileUrl(url);
   if (!normalized) return undefined;
   const hoster = hosterIdForUrl(normalized);
@@ -162,12 +170,14 @@ function entryFromLink(url: string, title: string, source: string, addedAt: numb
   const finalTitle = usable || fileIndexFilename(normalized) || hoster;
   // A bare file id ("68a079d6c8798ca9…") can never be searched for; skip it.
   if (/^[a-z0-9]{8,64}$/i.test(finalTitle) && !/[a-z]{4}/i.test(finalTitle.replace(/[0-9a-f]/gi, ""))) return undefined;
+  if (isBlockedContent(finalTitle, source)) return undefined;
   return {
     url: normalized,
     title: finalTitle,
     hoster,
     source: truncate(source, 120),
     addedAt,
+    ...(image ? { image } : {}),
   };
 }
 
@@ -274,8 +284,8 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     cleanAnchorText(ogTitle ?? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ""),
     pageUrl,
   );
-  const push = (url: string, title: string) => {
-    const entry = entryFromLink(url, title || pageTitle, source, now);
+  const push = (url: string, title: string, image?: string) => {
+    const entry = entryFromLink(url, title || pageTitle, source, now, image);
     if (!entry || seen.has(entry.url)) return;
     seen.add(entry.url);
     out.push(entry);
@@ -298,21 +308,27 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     return best;
   };
 
+  // Preview pictures: the first content image of the post each link sits in.
+  const images = pageImages(html, pageUrl);
+  const boundaries = [...headings.map((h) => h.at), ...postStarts(html)].sort((a, b) => a - b);
+  const imageAt = (at: number) => imageForLink(images, at, boundaries);
+
   for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,400}?)<\/a>/gi)) {
     const href = absoluteUrl(match[1] ?? "", pageUrl);
     if (!href || !hosterIdForUrl(href)) continue;
     const anchor = cleanAnchorText(match[2] ?? "");
+    const image = imageAt(match.index ?? 0);
     if (isHosterAnchor(anchor)) {
-      push(href, titleForLink(href, headingBefore(match.index ?? 0)));
+      push(href, titleForLink(href, headingBefore(match.index ?? 0)), image);
       continue;
     }
     // "Download" inside a thread: the thread title names the release.
-    push(href, GENERIC_ANCHOR.test(anchor) ? "" : anchor);
+    push(href, GENERIC_ANCHOR.test(anchor) ? "" : anchor, image);
   }
 
   // Links that only appear in scripts, JSON blobs or plain text.
   for (const link of extractHosterLinks(html)) {
-    push(link.url, pageTitle);
+    push(link.url, pageTitle, images.length === 1 ? images[0]?.url : undefined);
   }
   return out;
 }
@@ -348,8 +364,9 @@ async function crawlFeed(feed: RssFeedConfig, ctx: IndexContext, now: number): P
     const text = [item.description, item.link, item.enclosure].filter(Boolean).join("\n");
     const addedAt = item.pubDate ? Date.parse(item.pubDate) || now : now;
     let found = false;
+    const image = firstImage(item.description, item.link ?? feed.url) ?? item.image;
     for (const link of extractHosterLinks(text)) {
-      const entry = entryFromLink(link.url, titleForLink(link.url, item.title ?? ""), feed.name, addedAt);
+      const entry = entryFromLink(link.url, titleForLink(link.url, item.title ?? ""), feed.name, addedAt, image);
       if (entry) {
         entries.push(entry);
         found = true;

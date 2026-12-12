@@ -895,11 +895,12 @@ test("paged sources: offset listings, phpBB threads, paged feeds and a fair thre
   const { join } = await import("node:path");
   const { rm } = await import("node:fs/promises");
 
-  const jav = INDEX_PRESETS.find((p) => p.id === "jav-load");
-  assert.ok(jav?.adult);
-  const feeds = presetFeeds([jav as NonNullable<typeof jav>]);
-  assert.equal(feeds.length, 10);
-  assert.equal(feeds[1]?.url, "https://jav-load.com/feed/?paged=2");
+  const xxx = INDEX_PRESETS.find((p) => p.id === "scnlog-xxx");
+  assert.ok(xxx?.adult);
+  const feeds = presetFeeds([xxx as NonNullable<typeof xxx>]);
+  assert.equal(feeds.length, 5);
+  assert.equal(feeds[1]?.url, "https://scnlog.me/xxx/feed/?paged=2");
+  assert.ok(!INDEX_PRESETS.some((p) => /jav|akiba|idol/i.test(`${p.id} ${p.name} ${p.url}`)), "no JAV or idol sources");
   const pornbb = presetPages(INDEX_PRESETS.filter((p) => p.id === "pornbb-hd"));
   assert.equal(pornbb[0]?.url, "https://www.pornbb.org/xxx-high-definition-videos-f42-{offset}.html");
   assert.equal(pornbb[0]?.step, 50);
@@ -1125,4 +1126,259 @@ test("posters, RSS, OpenSearch and source health are served safely", async () =>
     delete process.env.FILE_INDEX_FILE;
     clearPosterCache();
   }
+});
+
+test("preview pictures: each link keeps the first content image of its own post", async () => {
+  const { cleanImageUrl, firstImage, pageImages } = await import("../src/sources/files/post-images.js");
+  const html = `
+    <img src="/styles/logo.png"/>
+    <div class="post" id="p1">
+      <img src="https://forum.example/download/file.php?avatar=12.jpg" width="90" height="90"/>
+      <div class="postbody"><h3>Show S01E01 1080p WEB</h3>
+        <img data-src="https://picimg.net/cover-one.jpg" src="data:image/gif;base64,R0lGOD"/>
+        <img src="https://picimg.net/screens-one.png"/>
+        <a href="https://rapidgator.net/file/aaaaaaaaaaaa1/Show.S01E01.1080p.mkv.html">RAPiDGATOR</a>
+      </div>
+    </div>
+    <div class="post" id="p2">
+      <div class="postbody"><h3>Show S01E02 1080p WEB</h3>
+        <img src="https://img.example/smilies/wink.gif"/>
+        <img src="https://picimg.net/cover-two.jpg"/>
+        <a href="https://nitroflare.com/view/BBBBBBBBBBBB2/Show.S01E02.1080p.mkv">NF</a>
+      </div>
+    </div>
+    <div class="post" id="p3"><div class="postbody"><p>No picture here</p>
+      <a href="https://ddownload.com/abcdefabcdef/Show.S01E03.1080p.mkv">DDownload</a></div></div>`;
+  const entries = extractPageEntries(html, "https://forum.example/viewtopic.php?t=1", "Forum");
+  const byFile = Object.fromEntries(entries.map((e) => [e.url.split("/").pop(), e.image]));
+  assert.equal(byFile["Show.S01E01.1080p.mkv.html"], "https://picimg.net/cover-one.jpg");
+  assert.equal(byFile["Show.S01E02.1080p.mkv"], "https://picimg.net/cover-two.jpg");
+  assert.equal(byFile["Show.S01E03.1080p.mkv"], undefined, "no picture is borrowed from another post");
+
+  // Chrome is skipped: logos, avatars, smilies, tiny images, file-host branding, private hosts.
+  assert.deepEqual(
+    pageImages(html, "https://forum.example/").map((i) => i.url),
+    ["https://picimg.net/cover-one.jpg", "https://picimg.net/screens-one.png", "https://picimg.net/cover-two.jpg"],
+  );
+  assert.equal(cleanImageUrl("https://rapidgator.net/images/file.jpg", "https://x.example/"), undefined);
+  assert.equal(cleanImageUrl("http://192.168.1.10/a.jpg", "https://x.example/"), undefined);
+  assert.equal(cleanImageUrl("https://cdn.example/page.html", "https://x.example/"), undefined);
+  // An image repeated across the page is a banner, not a release picture.
+  const repeated = '<img src="https://cdn.example/ad.jpg"/>'.repeat(3);
+  assert.deepEqual(pageImages(repeated, "https://x.example/"), []);
+  assert.equal(
+    firstImage('<p><img src="https://picimg.net/feed-cover.png"/></p>', "https://blog.example/"),
+    "https://picimg.net/feed-cover.png",
+  );
+});
+
+test("index entries store only a valid preview address and keep the first one found", () => {
+  const state = parseFileIndex(
+    JSON.stringify({
+      v: 1,
+      updatedAt: 1,
+      entries: [
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa1/a.mkv",
+          title: "A",
+          hoster: "rapidgator",
+          source: "S",
+          addedAt: 1,
+          image: "https://picimg.net/a.jpg",
+        },
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa2/b.mkv",
+          title: "B",
+          hoster: "rapidgator",
+          source: "S",
+          addedAt: 1,
+          image: "http://127.0.0.1/b.jpg",
+        },
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa3/c.mkv",
+          title: "C",
+          hoster: "rapidgator",
+          source: "S",
+          addedAt: 1,
+          image: 42,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    state.entries.map((e) => e.image),
+    ["https://picimg.net/a.jpg", undefined, undefined],
+  );
+  const merged = mergeFileIndex(state.entries, [
+    {
+      url: "https://rapidgator.net/file/aaaaaaaaaaaa1/a.mkv",
+      title: "A",
+      hoster: "rapidgator",
+      source: "T",
+      addedAt: 2,
+      image: "https://picimg.net/new.jpg",
+    },
+    {
+      url: "https://rapidgator.net/file/aaaaaaaaaaaa2/b.mkv",
+      title: "B",
+      hoster: "rapidgator",
+      source: "T",
+      addedAt: 2,
+      image: "https://picimg.net/b.jpg",
+    },
+  ]);
+  const images = Object.fromEntries(merged.map((e) => [e.title, e.image]));
+  assert.equal(images.A, "https://picimg.net/a.jpg", "existing preview kept");
+  assert.equal(images.B, "https://picimg.net/b.jpg", "older entries pick one up when seen again");
+});
+
+test("Pixeldrain links are recognised, indexed and play through the public API", async () => {
+  assert.equal(hosterIdForUrl("https://pixeldrain.com/u/AbCd1234"), "pixeldrain");
+  assert.equal(isIndexableFileUrl("https://pixeldrain.com/u/AbCd1234"), true);
+  assert.equal(isIndexableFileUrl("https://pixeldrain.com/l/List5678"), true);
+  assert.equal(isIndexableFileUrl("https://pixeldrain.com/about"), false);
+  assert.equal(isIndexableFileUrl("https://bunkr.cr/a/AlbumId1"), true);
+  assert.equal(isIndexableFileUrl("https://bunkr.cr/faq"), false);
+  assert.deepEqual(
+    extractHosterLinks("see https://pixeldrain.com/u/AbCd1234 now").map((l) => l.hoster),
+    ["pixeldrain"],
+  );
+  const config = normalizeConfig({});
+  const http = fakeHttp((url) => {
+    if (url === "https://pixeldrain.com/api/list/List5678") {
+      return {
+        json: {
+          files: [
+            { id: "small111", name: "sample.mp4", size: 10, mime_type: "video/mp4" },
+            { id: "big22222", name: "Movie.2024.1080p.mkv", size: 9_000, mime_type: "video/x-matroska" },
+            { id: "cover333", name: "cover.jpg", size: 99_999, mime_type: "image/jpeg" },
+          ],
+        },
+      };
+    }
+    return {};
+  });
+  const file = await resolveHoster("https://pixeldrain.com/u/AbCd1234", { http, config });
+  assert.equal(file?.url, "https://pixeldrain.com/api/file/AbCd1234");
+  const list = await resolveHoster("https://pixeldrain.com/l/List5678", { http, config });
+  assert.equal(list?.url, "https://pixeldrain.com/api/file/big22222", "largest video in the list");
+});
+
+test("host previews come from Pixeldrain, GoFile and Bunkr on demand, never from FileJoker or K2S", async () => {
+  const { hostPreview, hasHostPreview, resetHostPreviewsForTests } = await import("../src/sources/hosters/previews.js");
+  resetHostPreviewsForTests();
+  const calls: string[] = [];
+  const http: HttpClient = {
+    json: async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+      calls.push(url);
+      if (url === "https://api.gofile.io/accounts") {
+        assert.equal(opts?.method, "POST");
+        return { data: { token: "guest-token" } } as T;
+      }
+      if (url.startsWith("https://api.gofile.io/contents/Go1234")) {
+        assert.equal((opts?.headers as Record<string, string>)?.authorization, "Bearer guest-token");
+        return {
+          data: { children: { a: { type: "file", thumbnail: "https://store1.gofile.io/thumb/x.jpg" } } },
+        } as T;
+      }
+      throw new Error(`unexpected ${url}`);
+    },
+    text: async (url: string) => {
+      calls.push(url);
+      return {
+        status: 200,
+        headers: new Headers(),
+        url,
+        body: '<meta property="og:image" content="https://bunkr.cr/images/logo.png"/><div><img src="https://i-pizza.bunkr.ru/thumbs/clip-1.png"/></div>',
+      };
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("", { status: 404 }),
+  };
+  const ctx = { http, logger };
+  assert.equal(
+    await hostPreview("https://pixeldrain.com/u/AbCd1234", ctx),
+    "https://pixeldrain.com/api/file/AbCd1234/thumbnail",
+  );
+  assert.equal(calls.length, 0, "Pixeldrain needs no lookup");
+  assert.equal(await hostPreview("https://gofile.io/d/Go1234", ctx), "https://store1.gofile.io/thumb/x.jpg");
+  assert.equal(await hostPreview("https://bunkr.cr/a/AlbumId1", ctx), "https://i-pizza.bunkr.ru/thumbs/clip-1.png");
+  const before = calls.length;
+  await hostPreview("https://bunkr.cr/a/AlbumId1", ctx);
+  assert.equal(calls.length, before, "the address is remembered for a while");
+  for (const link of ["https://filejoker.net/abcdef123456", "https://k2s.cc/file/62e79580a551c"]) {
+    assert.equal(hasHostPreview(link), false);
+    assert.equal(await hostPreview(link, ctx), undefined);
+  }
+  assert.equal(calls.length, before, "FileJoker and K2S are never contacted");
+});
+
+test("minor-coded, JAV and idol material is never indexed or shown", async () => {
+  const { isBlockedContent } = await import("../src/sources/files/blocklist.js");
+  for (const [title, source] of [
+    ["Some lolita video", "PornBB HD Videos"],
+    ["Preteen model set", "Dork"],
+    ["[MMR-AA314] Karin Maeda - I Really Like TEEN やっぱり10代（TEEN）が好き", "Search"],
+    ["JK uniform clip", "Search"],
+    ["Madi Collins - Sweet Redhead Schoolgirl.mp4", "PornBB HD Videos"],
+    ["Liloo - liloo school girl 4k backstage", "Dork"],
+    ["Brazzers.2024.Schoolgirl.Special.1080p.XXX", "Dork"],
+    ["YAKO-103 The Girl I Found. 143 cm", "Search"],
+    ["SSIS-123 Uncensored 1080p", "Dork"],
+    ["FC2-PPV-1234567 amateur", "Dork"],
+    ["花井美理 – Empress Rose", "Search"],
+    ["Any title at all", "Akiba-Online latest posts"],
+    ["Any title at all", "JAV-Load"],
+    ["Any title at all", "Akiba idol DVD/BluRay"],
+  ] as const) {
+    assert.equal(isBlockedContent(title, source), true, `${title} (${source})`);
+  }
+  for (const [title, source] of [
+    ["Abbott.Elementary.S06E08.720p.WEB.H264-JFF.mkv", "RlsBB TV"],
+    ["High.School.Musical.2006.1080p.BluRay.x264-GRP", "RlsBB Movies"],
+    ["The.Karate.Kid.1984.2160p.UHD.BluRay.REMUX", "RlsBB Movies"],
+    ["Children.of.Men.2006.1080p.BluRay.x264", "SCNLOG Movies"],
+    ["Godzilla.Minus.One.2023.JAPANESE.1080p.WEB-DL", "RlsBB Movies"],
+    ["Brazzers.23.03.19.Some.Name.XXX.1080p.MP4", "Dork"],
+    ["LetsDoeIt-2024 Some Scene 1080p", "Dork"],
+  ] as const) {
+    assert.equal(isBlockedContent(title, source), false, `${title} (${source})`);
+  }
+  // Blocked entries vanish from an existing index on read and never come back on merge.
+  const state = parseFileIndex(
+    JSON.stringify({
+      v: 1,
+      updatedAt: 1,
+      entries: [
+        {
+          url: "https://k2s.cc/file/62e79580a551c",
+          title: "SSIS-123 Uncensored",
+          hoster: "keep2share",
+          source: "Dork",
+          addedAt: 1,
+        },
+        {
+          url: "https://k2s.cc/file/62e79580a551d",
+          title: "Studio scene XXX 1080p",
+          hoster: "keep2share",
+          source: "Dork",
+          addedAt: 1,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    state.entries.map((e) => e.title),
+    ["Studio scene XXX 1080p"],
+  );
+  const merged = mergeFileIndex(state.entries, [
+    {
+      url: "https://rapidgator.net/file/aaaaaaaaaaaa9/x.mkv",
+      title: "Anything",
+      hoster: "rapidgator",
+      source: "JAV-Load",
+      addedAt: 2,
+    },
+  ]);
+  assert.equal(merged.length, 1);
 });
