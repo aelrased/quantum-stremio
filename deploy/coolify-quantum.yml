@@ -5,7 +5,9 @@ name: quantum
 
 services:
   quantum:
-    build: .
+    build:
+      context: ..
+      dockerfile: Dockerfile
     image: quantum-stremio:latest
     container_name: quantum
     restart: unless-stopped
