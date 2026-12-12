@@ -1888,3 +1888,13 @@ textarea {
     transform: none;
   }
 }
+/* Decorative glows must never widen the page on phones. `clip` (unlike `hidden`) creates no
+   scroll container, so sticky elements inside <main> keep working. */
+main {
+  overflow-x: clip;
+}
+@media (max-width: 680px) {
+  .mockup::before {
+    inset: -10% 0;
+  }
+}
