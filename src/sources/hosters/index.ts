@@ -129,33 +129,36 @@ function fileIdFrom(url: URL, pattern: RegExp): string | undefined {
   return match?.[1];
 }
 
+/**
+ * GoFile's API only serves premium accounts (guests get `error-notPremium`), so links resolve with
+ * the user's own account token, sent as a bearer token and as the `accountToken` cookie downloads
+ * need. Without a token there is nothing to try.
+ */
 async function gofileResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
   const code = fileIdFrom(url, /\/(?:d|f)\/([A-Za-z0-9_-]{4,})/);
-  if (!code) return undefined;
   const token = ctx.config.files?.hosters?.gofile?.token;
-  const servers = await ctx.http.json<{ data?: { servers?: Array<{ name?: string }> } }>(
-    "https://api.gofile.io/servers",
-    { timeoutMs: 10_000, signal: ctx.signal },
-  );
-  const server = servers.data?.servers?.find((entry) => entry.name)?.name;
-  if (!server) return undefined;
-  const query = token ? `?wt=${encodeURIComponent(token)}` : "?wt=4fd6sg89d7s6";
+  if (!code || !token) return undefined;
   const contents = await ctx.http.json<{
+    status?: string;
     data?: {
       children?: Record<string, { link?: string; name?: string; type?: string; size?: number }>;
-      childrenIds?: string[];
     };
-  }>(`https://${server}.gofile.io/contents/${encodeURIComponent(code)}${query}`, {
+  }>(`https://api.gofile.io/contents/${encodeURIComponent(code)}`, {
+    headers: { authorization: `Bearer ${token}` },
     timeoutMs: 15_000,
     signal: ctx.signal,
   });
-  const children = contents.data?.children ?? {};
-  const files = Object.values(children)
-    .filter((child) => child.type !== "folder" && child.link)
+  if (contents.status !== "ok") return undefined;
+  const files = Object.values(contents.data?.children ?? {})
+    .filter((child) => child.type !== "folder" && child.link && /^https:\/\//.test(child.link))
     .sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
   const best = files[0];
   if (!best?.link) return undefined;
-  return { url: best.link, ...(best.name ? { filename: best.name } : {}) };
+  return {
+    url: best.link,
+    headers: { cookie: `accountToken=${token}` },
+    ...(best.name ? { filename: best.name } : {}),
+  };
 }
 
 /** Pixeldrain's public API: a file streams from /api/file/{id}; a list plays its largest video. */

@@ -48,7 +48,7 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr — searchable
   through a local index of the feeds and pages you add, unlocked by your debrid account. Results show
   a preview: the cover or screenshot from the post that shared the link, or the host's own thumbnail
-  (Pixeldrain, GoFile, Bunkr).
+  (Pixeldrain, Bunkr).
 - **Subtitles:** OpenSubtitles v3 as a native Stremio subtitles resource (can be disabled).
 - **Playback:** AES-256-GCM play tokens that survive restarts, plus a built-in proxy for HLS/web
   sources and downloads.

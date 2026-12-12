@@ -133,34 +133,6 @@ test("porndd search parses KVS result cards", async () => {
   assert.equal(candidates[0]?.hoster, "porndd");
 });
 
-test("gofile resolves the largest file in a folder", async () => {
-  const http = fakeHttp((url) => {
-    if (url.includes("api.gofile.io/servers")) {
-      return { json: { status: "ok", data: { servers: [{ name: "store1" }] } } };
-    }
-    if (url.includes("store1.gofile.io/contents/AbC123")) {
-      return {
-        json: {
-          data: {
-            children: {
-              one: { type: "file", link: "https://store1.gofile.io/small.mp4", name: "small.mp4", size: 10 },
-              two: { type: "file", link: "https://store1.gofile.io/big.mp4", name: "big.mp4", size: 9000 },
-            },
-          },
-        },
-      };
-    }
-    return {};
-  });
-  const resolved = await resolveHoster("https://gofile.io/d/AbC123", {
-    http,
-    config: normalizeConfig({}),
-    logger,
-  });
-  assert.equal(resolved?.url, "https://store1.gofile.io/big.mp4");
-  assert.equal(resolved?.filename, "big.mp4");
-});
-
 test("config normalizes file search and hoster credentials", () => {
   const config = normalizeConfig({
     files: {
@@ -1282,23 +1254,13 @@ test("Pixeldrain links are recognised, indexed and play through the public API",
   assert.equal(list?.url, "https://pixeldrain.com/api/file/big22222", "largest video in the list");
 });
 
-test("host previews come from Pixeldrain, GoFile and Bunkr on demand, never from FileJoker or K2S", async () => {
+test("host previews come from Pixeldrain and Bunkr on demand, never from GoFile, FileJoker or K2S", async () => {
   const { hostPreview, hasHostPreview, resetHostPreviewsForTests } = await import("../src/sources/hosters/previews.js");
   resetHostPreviewsForTests();
   const calls: string[] = [];
   const http: HttpClient = {
-    json: async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+    json: async <T>(url: string): Promise<T> => {
       calls.push(url);
-      if (url === "https://api.gofile.io/accounts") {
-        assert.equal(opts?.method, "POST");
-        return { data: { token: "guest-token" } } as T;
-      }
-      if (url.startsWith("https://api.gofile.io/contents/Go1234")) {
-        assert.equal((opts?.headers as Record<string, string>)?.authorization, "Bearer guest-token");
-        return {
-          data: { children: { a: { type: "file", thumbnail: "https://store1.gofile.io/thumb/x.jpg" } } },
-        } as T;
-      }
       throw new Error(`unexpected ${url}`);
     },
     text: async (url: string) => {
@@ -1319,16 +1281,53 @@ test("host previews come from Pixeldrain, GoFile and Bunkr on demand, never from
     "https://pixeldrain.com/api/file/AbCd1234/thumbnail",
   );
   assert.equal(calls.length, 0, "Pixeldrain needs no lookup");
-  assert.equal(await hostPreview("https://gofile.io/d/Go1234", ctx), "https://store1.gofile.io/thumb/x.jpg");
   assert.equal(await hostPreview("https://bunkr.cr/a/AlbumId1", ctx), "https://i-pizza.bunkr.ru/thumbs/clip-1.png");
   const before = calls.length;
   await hostPreview("https://bunkr.cr/a/AlbumId1", ctx);
   assert.equal(calls.length, before, "the address is remembered for a while");
-  for (const link of ["https://filejoker.net/abcdef123456", "https://k2s.cc/file/62e79580a551c"]) {
+  for (const link of [
+    "https://gofile.io/d/Go1234",
+    "https://filejoker.net/abcdef123456",
+    "https://k2s.cc/file/62e79580a551c",
+  ]) {
     assert.equal(hasHostPreview(link), false);
     assert.equal(await hostPreview(link, ctx), undefined);
   }
-  assert.equal(calls.length, before, "FileJoker and K2S are never contacted");
+  assert.equal(calls.length, before, "GoFile, FileJoker and K2S are never contacted");
+});
+
+test("GoFile links play with the user's premium account token and stay quiet without one", async () => {
+  const seen: Array<{ url: string; auth?: string }> = [];
+  const http: HttpClient = {
+    json: async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+      seen.push({ url, auth: (opts?.headers as Record<string, string> | undefined)?.authorization });
+      return {
+        status: "ok",
+        data: {
+          children: {
+            a: { type: "file", name: "small.nfo", size: 10, link: "https://store9.gofile.io/download/a/small.nfo" },
+            b: {
+              type: "file",
+              name: "Movie.2024.1080p.mkv",
+              size: 9_000,
+              link: "https://store9.gofile.io/download/b/Movie.mkv",
+            },
+          },
+        },
+      } as T;
+    },
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("", { status: 404 }),
+  };
+  assert.equal(await resolveHoster("https://gofile.io/d/NoTok1", { http, config: normalizeConfig({}) }), undefined);
+  assert.equal(seen.length, 0, "no token, no request");
+  const config = normalizeConfig({ v: 1, files: { hosters: { gofile: { token: "acct-token" } } } });
+  const resolved = await resolveHoster("https://gofile.io/d/WithTok1", { http, config });
+  assert.equal(seen[0]?.url, "https://api.gofile.io/contents/WithTok1");
+  assert.equal(seen[0]?.auth, "Bearer acct-token");
+  assert.equal(resolved?.url, "https://store9.gofile.io/download/b/Movie.mkv");
+  assert.equal(resolved?.headers?.cookie, "accountToken=acct-token");
 });
 
 test("minor-coded, JAV and idol material is never indexed or shown", async () => {

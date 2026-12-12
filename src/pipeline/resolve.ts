@@ -49,7 +49,8 @@ export async function resolveCandidate(
         return {
           url: resolved.url,
           ...(resolved.hls ? { hls: true } : {}),
-          headers: webHeaders(resolved.url),
+          // Host-specific headers (a GoFile account cookie) stay server-side in the sealed proxy token.
+          headers: { ...webHeaders(resolved.url), ...(resolved.headers ?? {}) },
           filename: resolved.filename ?? candidate.title,
         };
       }

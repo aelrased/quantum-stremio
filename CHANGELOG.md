@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- GoFile links resolve with the user's own account token (`files.hosters.gofile.token`,
+  `GOFILE_TOKEN`), sent as a bearer token and download cookie: GoFile's API now serves premium
+  accounts only, and the old guest token no longer works. Without a token GoFile links open on
+  gofile.io. GoFile previews were removed for the same reason; Pixeldrain and Bunkr keep theirs.
+
 ## [1.5.0] - 2026-12-13
 
 ### Added

@@ -201,7 +201,7 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.hosters.filejoker.apiKey` | string | — | FileJoker API key. |
 | `files.hosters.keep2share` | `{ user?, password? }` | — | Keep2Share premium login. |
 | `files.hosters.tezfiles` | `{ user?, password? }` | — | TezFiles premium login. |
-| `files.hosters.gofile.token` | string | — | GoFile account token. |
+| `files.hosters.gofile.token` | string | — | GoFile account token. GoFile's API only serves premium accounts; without a token GoFile links open on gofile.io. |
 | `files.index` | object | — | Local hoster index settings, see below. |
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
 

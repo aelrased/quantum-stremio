@@ -145,7 +145,7 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `FILEJOKER_API_KEY` | — | FileJoker API key (`api.filejoker.net`). |
 | `K2S_USER` / `K2S_PASS` | — | Keep2Share premium login. |
 | `TEZFILES_USER` / `TEZFILES_PASS` | — | TezFiles premium login. |
-| `GOFILE_TOKEN` | — | Optional GoFile account token. |
+| `GOFILE_TOKEN` | — | Optional GoFile premium account token (GoFile's API serves premium accounts only). |
 
 ### Adult metadata (opt-in)
 

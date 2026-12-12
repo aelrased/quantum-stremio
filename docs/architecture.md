@@ -169,7 +169,7 @@ the file catalogs, `/files` and `/api/files`, and is refreshed in the background
 | `/files/adult`, `POST /files/mode` | 18+ confirmation and the file-search mode cookie (safe by default). |
 | `/files/feed.xml`, `/opensearch.xml` | Safe-mode RSS per search/filter; browser search-engine description. |
 | `/files/poster` | Poster for a mainstream release name via Cinemeta (cached 24 h, strict title/year match), redirected through `/img`. |
-| `/files/preview/:token` | Preview for a file result (sealed token): the picture from the post that shared the link, or the host's own thumbnail for Pixeldrain, GoFile and Bunkr ([`previews.ts`](../src/sources/hosters/previews.ts)). Fetched per request and passed through; pictures are never cached or stored. Adult previews render blurred until tapped. |
+| `/files/preview/:token` | Preview for a file result (sealed token): the picture from the post that shared the link, or the host's own thumbnail for Pixeldrain and Bunkr ([`previews.ts`](../src/sources/hosters/previews.ts)). Fetched per request and passed through; pictures are never cached or stored. Adult previews render blurred until tapped. |
 | `/assets/:name` | Bundled icon, stylesheet and scripts; `?v=<hash>` URLs are cached as immutable. |
 | `/files`, `/api/files` | Browser and JSON file search (local index + live file sources). |
 | `/api/files/status`, `/api/files/refresh` | Index status; token-protected refresh. |

@@ -10,16 +10,15 @@ import { fetchHtml, metaContent } from "./scrape.js";
  * Previews straight from the file host, for hosts that offer them openly:
  *
  * - Pixeldrain: its public API serves a thumbnail for every file (`/api/file/{id}/thumbnail`).
- * - GoFile: the contents API lists a thumbnail for videos and pictures (guest token).
  * - Bunkr: album and file pages carry thumbnails / an `og:image`.
  *
  * Looked up when a result is shown, never stored: only the picture's address is remembered in
  * memory for a few hours, and the picture itself passes through the preview route untouched.
  * FileJoker, Keep2Share and TezFiles are deliberately absent: their robots.txt forbids crawling and
- * their APIs have no previews.
+ * their APIs have no previews. GoFile is absent too: its API serves premium accounts only.
  */
 
-export const PREVIEW_HOSTS: ReadonlySet<HosterId> = new Set(["pixeldrain", "gofile", "bunkr"]);
+export const PREVIEW_HOSTS: ReadonlySet<HosterId> = new Set(["pixeldrain", "bunkr"]);
 
 export interface PreviewContext {
   http: HttpClient;
@@ -56,46 +55,6 @@ async function pixeldrainPreview(url: URL, ctx: PreviewContext): Promise<string 
   return first?.id ? `https://pixeldrain.com/api/file/${first.id}/thumbnail` : undefined;
 }
 
-let gofileToken: { value: string; at: number } | undefined;
-
-async function gofileGuestToken(ctx: PreviewContext): Promise<string | undefined> {
-  if (gofileToken && Date.now() - gofileToken.at < 12 * 60 * 60_000) return gofileToken.value;
-  const created = await ctx.http.json<{ data?: { token?: string } }>("https://api.gofile.io/accounts", {
-    method: "POST",
-    timeoutMs: 8_000,
-    signal: ctx.signal,
-  });
-  const token = created.data?.token;
-  if (!token) return undefined;
-  gofileToken = { value: token, at: Date.now() };
-  return token;
-}
-
-async function gofilePreview(url: URL, ctx: PreviewContext): Promise<string | undefined> {
-  const code = url.pathname.match(/\/d\/([A-Za-z0-9_-]{4,})/)?.[1];
-  if (!code) return undefined;
-  const token = await gofileGuestToken(ctx);
-  if (!token) return undefined;
-  const contents = await ctx.http.json<{
-    data?: { thumbnail?: string; children?: Record<string, { type?: string; thumbnail?: string }> };
-  }>(`https://api.gofile.io/contents/${encodeURIComponent(code)}?wt=4fd6sg89d7s6`, {
-    headers: { authorization: `Bearer ${token}` },
-    timeoutMs: 8_000,
-    signal: ctx.signal,
-  });
-  const thumbs = [
-    contents.data?.thumbnail,
-    ...Object.values(contents.data?.children ?? {})
-      .filter((child) => child.type !== "folder")
-      .map((child) => child.thumbnail),
-  ];
-  for (const thumb of thumbs) {
-    const clean = absolute(thumb, "https://gofile.io/");
-    if (clean) return clean;
-  }
-  return undefined;
-}
-
 async function bunkrPreview(url: URL, ctx: PreviewContext): Promise<string | undefined> {
   const html = await fetchHtml(url.toString(), ctx);
   // Albums: the first file's thumbnail. Files: the page's preview picture.
@@ -118,7 +77,6 @@ export async function hostPreview(link: string, ctx: PreviewContext): Promise<st
   try {
     const url = new URL(link);
     if (hoster === "pixeldrain") result = await pixeldrainPreview(url, ctx);
-    else if (hoster === "gofile") result = await gofilePreview(url, ctx);
     else if (hoster === "bunkr") result = await bunkrPreview(url, ctx);
   } catch (error) {
     ctx.logger.debug({ err: String(error), hoster }, "host preview failed");
@@ -130,5 +88,4 @@ export async function hostPreview(link: string, ctx: PreviewContext): Promise<st
 /** Test hook. */
 export function resetHostPreviewsForTests(): void {
   found.clear();
-  gofileToken = undefined;
 }
