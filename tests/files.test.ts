@@ -1542,3 +1542,121 @@ test("index streams are offered when a host login can open them, and only for pl
     "Rapidgator needs a debrid account this visitor does not have",
   );
 });
+
+test("new-file catalogs page the whole index, dedupe releases and drop id-only links", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { indexedRecent, resetIndexEntriesCache, cleanIndexTitle, recentTitleKey, indexEntryTitle } = await import(
+    "../src/sources/files/index.js"
+  );
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-recent-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/nk9upbrkbhwo",
+          title: "nk9upbrkbhwo",
+          hoster: "filejoker",
+          source: 'Dork: "filejoker" 2160p',
+          addedAt: now + 10,
+        },
+        {
+          url: "https://filejoker.net/int/Interstellar.2014.1080p.mkv",
+          title: "Interstellar.2014.1080p.mkv",
+          hoster: "filejoker",
+          source: "SCNLOG Movies",
+          addedAt: now + 2,
+        },
+        {
+          url: "https://rapidgator.net/file/1/Prime.Evil.1988.1080p.mkv",
+          title: "Download file Prime.Evil.1988.1080p.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB Movies",
+          addedAt: now + 1,
+        },
+        {
+          url: "https://rapidgator.net/file/2/Prime.Evil.1988.2160p.mkv",
+          title: "Prime.Evil.1988.2160p.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB Movies",
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/x/Sophie.Dee.2025.1080p.mkv",
+          title: "Sophie.Dee.2025.1080p.mkv",
+          hoster: "filejoker",
+          source: "SCNLOG XXX",
+          addedAt: now + 3,
+        },
+        {
+          url: "https://rapidgator.net/file/3/The.Matrix.1999.2160p.mkv",
+          title: "The.Matrix.1999.2160p.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB Movies",
+          addedAt: now + 4,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  try {
+    assert.equal(cleanIndexTitle("Download file Prime.Evil.1988.mkv"), "Prime.Evil.1988.mkv");
+    assert.equal(cleanIndexTitle("DOWNLOAD --->>> flexi-girls-195"), "flexi-girls-195");
+    assert.equal(
+      indexEntryTitle({ title: ">>>Download from Filejoker (796.35 MB)<<<", url: "https://filejoker.net/wldoghyeydii" }),
+      "",
+      "a size-only anchor with an id-only link has no title worth showing",
+    );
+    assert.equal(
+      indexEntryTitle({
+        title: "Click Here To Watch-Download Video at TEZFILES",
+        url: "https://tezfiles.com/file/b5c9/MY_PRIVATE_CLIPS.mp4",
+      }),
+      "MY_PRIVATE_CLIPS.mp4",
+      "a generic anchor falls back to the file name",
+    );
+    assert.equal(recentTitleKey("Movie.2024.1080p.mkv"), recentTitleKey("Movie.2024.2160p.WEB-DL.mkv"));
+    assert.notEqual(recentTitleKey("Show.S01E01.1080p.mkv"), recentTitleKey("Show.S01E02.1080p.mkv"));
+
+    const safe1 = await indexedRecent(2, "safe", 0);
+    assert.deepEqual(
+      safe1.map((candidate) => candidate.title),
+      ["The.Matrix.1999.2160p.mkv", "Interstellar.2014.1080p.mkv"],
+      "newest first, one row per release",
+    );
+    const safe2 = await indexedRecent(2, "safe", 2);
+    assert.deepEqual(
+      safe2.map((candidate) => candidate.title),
+      ["Prime.Evil.1988.1080p.mkv"],
+      "the 2160p copy collapses into the same release",
+    );
+    assert.equal((await indexedRecent(2, "safe", 3)).length, 0, "the safe list ends after its last row");
+
+    const adult = await indexedRecent(10, "adultOnly", 0);
+    assert.deepEqual(
+      adult.map((candidate) => candidate.title),
+      ["Sophie.Dee.2025.1080p.mkv"],
+      "adult rows exclude mainstream links and links titled only with a hoster id",
+    );
+    const mixed = await indexedRecent(10, "mixed", 0);
+    assert.equal(mixed.length, 4, "mixed interleaves mainstream and adult rows");
+
+    assert.deepEqual(
+      (await indexedRecent(10, "safe", 0, { hoster: "rapidgator" })).map((candidate) => candidate.hoster),
+      ["rapidgator", "rapidgator"],
+    );
+    assert.deepEqual(
+      (await indexedRecent(10, "mixed", 0, { word: "prime" })).map((candidate) => candidate.title),
+      ["Prime.Evil.1988.1080p.mkv"],
+    );
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});

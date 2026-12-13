@@ -7,6 +7,21 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- "New files" and "Adult new" page through the whole local index instead of stopping after a few
+  dozen rows: 60 rows a page, `skip` honoured, one row per release (quality variants collapse).
+  Adult rows now come from the indexed FileJoker/K2S links too, not only live torrents, and the
+  genre pills filter by hoster (FileJoker, K2S, …) or content word (Anal, Fetish, …).
+- Adult-enabled configs get a mixed "New files" row (mainstream and 18+ interleaved) instead of
+  whichever refresh batch happened to be newest.
+
+### Fixed
+
+- Index titles shed "Download file …"/">>> DOWNLOAD" prefixes and "Click here to watch" anchors
+  (they fall back to the file name), and links titled only with their hoster id leave the browse
+  rows.
+
 ## [1.12.0] - 2026-12-13
 
 ### Added

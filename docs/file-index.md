@@ -213,7 +213,9 @@ FileJoker results are ranked first in the merged file search.
 Where it is used:
 
 - The `Quantum · File search` and `Quantum · New files` catalogs (opt-in, see
-  [configuration.md](configuration.md#file-hosts-and-file-search)).
+  [configuration.md](configuration.md#file-hosts-and-file-search)). The "new" rows browse the
+  index newest-first in pages of 60 (`skip`), one row per release; their genre pills filter by
+  hoster or title word.
 - `/files?q=…&h=filejoker` (browser) and `/api/files?q=…` (JSON), which merge the index with live
   file sources and support `sort=newest`.
 

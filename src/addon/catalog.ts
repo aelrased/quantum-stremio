@@ -29,6 +29,22 @@ export interface CatalogExtra {
   skip?: number;
 }
 
+/** Genre pills that name a hoster; the rest of `FILE_GENRES` are content words. */
+const FILE_GENRE_HOSTER: Record<string, string> = {
+  FileJoker: "filejoker",
+  K2S: "keep2share",
+  TezFiles: "tezfiles",
+  GoFile: "gofile",
+  Bunkr: "bunkr",
+  "Turbo.cr": "turbo",
+};
+
+function fileGenreFilter(genre: string | undefined): { hoster?: string; word?: string } {
+  if (!genre) return {};
+  const hoster = FILE_GENRE_HOSTER[genre];
+  return hoster ? { hoster } : { word: genre };
+}
+
 export function sceneToMeta(scene: AdultScene): AddonMeta {
   return {
     id: scene.id,
@@ -190,18 +206,38 @@ async function handleCatalogInner(
   if (id === "quantum-adult" || id === "quantum-adult-recent") {
     const genre = extra.genre?.trim();
     const query = search || (genre && genre !== "Trending" ? genre : "");
-    const metas: AddonMeta[] = [];
     const seen = new Set<string>();
+    const dedupe = (metas: AddonMeta[]): AddonMeta[] => {
+      const out: AddonMeta[] = [];
+      for (const meta of metas) {
+        const key = meta.name.toLowerCase().replace(/\s+/g, " ").trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(meta);
+      }
+      return out;
+    };
 
-    const scenes = query ? await adultMetadata(config, query, deps, 25) : await adultRecent(config, genre, deps, 25);
-    for (const scene of scenes) {
-      if (seen.has(scene.id)) continue;
-      seen.add(scene.id);
-      metas.push(sceneToMeta(scene));
+    // Providers know release metadata but cannot page (and cap at 25). They lead the first page;
+    // the local index — where most FileJoker/K2S links live — fills it and supplies every
+    // following page, so "Adult new" is not stuck at a couple of dozen rows.
+    const scenes = query ? await adultMetadata(config, query, deps, 60) : await adultRecent(config, genre, deps, 60);
+    const providerMetas = dedupe(scenes.map(sceneToMeta));
+    const word = genre && genre !== "Trending" ? genre : undefined;
+    let metas: AddonMeta[];
+    if (search) {
+      // A text search is a metadata search; rows are not paged like the browse lists.
+      metas = skip === 0 ? providerMetas.slice(0, 60) : [];
+    } else {
+      const fromProviders = providerMetas.slice(skip);
+      const needed = Math.max(0, 60 - fromProviders.length);
+      const offset = Math.max(0, skip - providerMetas.length);
+      const indexed = await indexedRecent(needed, "adultOnly", offset, word ? { word } : {});
+      metas = dedupe([...fromProviders, ...indexed.map(candidateToMeta)]);
     }
 
     // Keyless fallback / extra variety: adult torrents as directly playable metas.
-    if (metas.length < 20) {
+    if (skip === 0 && metas.length < 20) {
       if (query) {
         const web = buildAdultProviders(config).find((provider) => provider.id === "web");
         if (web) {
@@ -217,10 +253,8 @@ async function handleCatalogInner(
               },
               12,
             );
-            for (const scene of scenes) {
-              if (seen.has(scene.id)) continue;
-              seen.add(scene.id);
-              metas.push(sceneToMeta(scene));
+            for (const meta of dedupe(scenes.map(sceneToMeta))) {
+              metas.push(meta);
               if (metas.length >= 25) break;
             }
           } catch (error) {
@@ -253,23 +287,22 @@ async function handleCatalogInner(
             candidate.protocol === "web" && candidate.metadataId?.startsWith("quantum:w:")
               ? candidate.metadataId
               : packReleaseMeta(candidate);
-          if (seen.has(packed)) continue;
-          seen.add(packed);
-          metas.push({
+          const meta: AddonMeta = {
             id: packed,
             type: "movie",
             name: candidate.title,
             ...(candidate.poster ? { poster: candidate.poster } : {}),
             ...(candidate.protocol === "web" ? { genres: ["Stream"] } : {}),
             ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
-          });
+          };
+          for (const fresh of dedupe([meta])) metas.push(fresh);
         }
       } catch (error) {
         deps.logger.debug({ err: String(error) }, "adult torrent catalog failed");
       }
     }
 
-    return { metas: metas.slice(skip, skip + 60) };
+    return { metas: metas.slice(0, 60) };
   }
 
   if (id === "quantum-files" || id === "quantum-files-recent") {
@@ -280,13 +313,15 @@ async function handleCatalogInner(
       ...(deps.signal ? { signal: deps.signal } : {}),
     };
     const genre = extra.genre?.trim();
-    let candidates: Candidate[];
+    const adult = adultEnabled(config);
+    const browsing = id === "quantum-files-recent" || !search;
+    let candidates: Candidate[] = [];
     try {
-      // File catalogs are safe unless the config also opted into adult content.
-      const adult = adultEnabled(config);
-      if ((id === "quantum-files-recent" && !search) || (!adult && !search && !genre)) {
-        candidates = await indexedRecent(40, adult ? "adult" : "safe");
-        if (adult) {
+      if (browsing) {
+        // Paged over the whole index, with one row per release. Adult-enabled configs get a mix
+        // of mainstream and adult rows instead of whichever refresh batch happened to be newest.
+        candidates = await indexedRecent(skip + 60, adult ? "mixed" : "safe", skip, fileGenreFilter(genre));
+        if (adult && skip === 0) {
           try {
             candidates.push(...(await pornddRecent({ config, ...ctx }, 20)));
           } catch (error) {
@@ -319,7 +354,8 @@ async function handleCatalogInner(
       if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
       return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
     });
-    return { metas: withPreviews.map(candidateToMeta).slice(skip, skip + 60) };
+    const metas = withPreviews.map(candidateToMeta);
+    return { metas: browsing ? metas.slice(0, 60) : metas.slice(skip, skip + 60) };
   }
 
   return { metas: [] };

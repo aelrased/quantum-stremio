@@ -1,4 +1,4 @@
-import { type ContentMode, entriesForMode, isSafeCandidate } from "./safety.js";
+import { entriesForMode, isSafeCandidate, safeIndexEntries } from "./safety.js";
 import { isBlockedContent } from "./blocklist.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
@@ -115,11 +115,17 @@ async function currentIndexEntries(): Promise<FileIndexEntry[]> {
   return state.entries;
 }
 
+/** Test hook: forget the cached index snapshot (the server keeps it for a minute). */
+export function resetIndexEntriesCache(): void {
+  cachedIndex = undefined;
+}
+
 function entryToCandidate(entry: FileIndexEntry): Candidate {
+  const title = indexEntryTitle(entry) || cleanIndexTitle(entry.title) || entry.title;
   return {
     key: `web:${entry.url}`,
-    title: entry.title,
-    parsed: parseReleaseName(entry.title),
+    title,
+    parsed: parseReleaseName(title),
     protocol: "web",
     sourceId: "index",
     sourceLabel: "Index",
@@ -130,15 +136,157 @@ function entryToCandidate(entry: FileIndexEntry): Candidate {
   };
 }
 
-/** Newest indexed links, for the "New files" catalog. Safe unless `mode` is "adult". */
-export async function indexedRecent(limit = 30, mode: ContentMode = "safe"): Promise<Candidate[]> {
+/** Anchors that name the action instead of the file ("Click here to watch"). */
+const GENERIC_TITLE = /^(?:click\s+here|click\s+to|watch\s+here|watch\s+now|download\s+now|play\s+now|stream\s+online|download\s+(?:from|via))\b/i;
+
+/** "Download file X" / "DOWNLOAD --->>> X" → "X"; a bare "Download" anchor carries no title. */
+export function cleanIndexTitle(title: string): string {
+  return title
+    .replace(/^\s*(?:download(?:ing)?|dl)\s+(?:file|link)\b\s*[:\-–—>.]*\s*/i, "")
+    .replace(/^\s*[>\-–—=»›.]+\s*/, "")
+    .replace(/^\s*download(?:ing)?\b\s*[-–—=>»›:.]*\s*/i, "")
+    .replace(/\s*[<>«»›]+\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function lastUrlSegment(url: string): string {
   try {
-    const entries = entriesForMode(await currentIndexEntries(), mode);
-    return entries
-      .slice()
-      .sort((a, b) => b.addedAt - a.addedAt)
-      .slice(0, Math.max(1, Math.min(100, limit)))
-      .map(entryToCandidate);
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    return (parts.pop() ?? "").replace(/\.[a-z0-9]{2,4}$/i, "");
+  } catch {
+    return "";
+  }
+}
+
+function urlFilename(url: string): string {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    const name = decodeURIComponent(parts.pop() ?? "");
+    return /\.[a-z0-9]{2,4}$/i.test(name) ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The title a browse row should show: cleaned anchor text, or the file name when the anchor is generic. */
+export function indexEntryTitle(entry: Pick<FileIndexEntry, "title" | "url">): string {
+  const title = cleanIndexTitle(entry.title);
+  const anchor = entry.title.replace(/^[^a-z0-9]+/i, "");
+  if (title && !GENERIC_TITLE.test(title) && !GENERIC_TITLE.test(anchor)) return title;
+  return urlFilename(entry.url);
+}
+
+/** A link titled only with its own hoster id ("nk9upbrkbhwo") tells a browser nothing. */
+function looksLikeHosterId(entry: FileIndexEntry): boolean {
+  const title = cleanIndexTitle(entry.title);
+  if (/\s/.test(title) || title.length < 6 || title.length > 20) return false;
+  const stem = lastUrlSegment(entry.url);
+  return stem.length > 0 && stem.toLowerCase() === title.toLowerCase();
+}
+
+/**
+ * Dedupe key for the "new files" rows: the release name without its extension, quality tags,
+ * brackets or punctuation. "Movie.2024.1080p.mkv" and "Movie.2024.2160p.mkv" collapse to one
+ * row, while episodes ("Show.S01E02…") stay distinct.
+ */
+export function recentTitleKey(title: string): string {
+  return cleanIndexTitle(title)
+    .toLowerCase()
+    .replace(/\.[a-z0-9]{2,4}$/, "")
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+    .replace(
+      /\b(?:480p|540p|576p|720p|1080p|1440p|2160p|4k|uhd|hdr(?:10)?|sdr|dv|remux|bluray|blu-ray|web-?dl|webrip|hdrip|dvdrip|bdrip|hdtv|hdts|x264|x265|h264|h265|hevc|avc|aac|ac3|eac3|ddp?\d*(?:[._]\d)?|flac|dts|10bit|8bit|proper|repack|internal|complete|extended|uncut)\b/g,
+      " ",
+    )
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Rows the "new files" catalogs may show: a usable title, newest first, one per release. */
+function recentList(entries: FileIndexEntry[]): FileIndexEntry[] {
+  const sorted = entries
+    .slice()
+    .sort((a, b) => b.addedAt - a.addedAt || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const seen = new Set<string>();
+  const out: FileIndexEntry[] = [];
+  for (const entry of sorted) {
+    if (looksLikeHosterId(entry)) continue;
+    const title = indexEntryTitle(entry);
+    if (!title) continue;
+    const key = recentTitleKey(title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
+  return out;
+}
+
+export type RecentMode = "safe" | "adult" | "adultOnly" | "mixed";
+
+export interface RecentFilter {
+  /** Only entries served by this hoster id (e.g. "filejoker"). */
+  hoster?: string;
+  /** Only entries whose title contains this word, case-insensitive. */
+  word?: string;
+}
+
+const recentCache = new WeakMap<FileIndexEntry[], Map<RecentMode, FileIndexEntry[]>>();
+
+function recentBase(entries: FileIndexEntry[], mode: RecentMode): FileIndexEntry[] {
+  let perMode = recentCache.get(entries);
+  if (!perMode) {
+    perMode = new Map();
+    recentCache.set(entries, perMode);
+  }
+  const cached = perMode.get(mode);
+  if (cached) return cached;
+  const safe = new Set(safeIndexEntries(entries));
+  let list: FileIndexEntry[];
+  if (mode === "safe") {
+    list = recentList(entries.filter((entry) => safe.has(entry)));
+  } else if (mode === "adultOnly") {
+    list = recentList(entries.filter((entry) => !safe.has(entry)));
+  } else if (mode === "mixed") {
+    // Interleave mainstream and adult rows: the index is adult-heavy, and one kind should not
+    // bury the other in a browse row.
+    const mainstream = recentList(entries.filter((entry) => safe.has(entry)));
+    const all = recentList(entries);
+    const mainstreamSet = new Set(mainstream);
+    const adult = all.filter((entry) => !mainstreamSet.has(entry));
+    list = [];
+    for (let index = 0; index < Math.max(mainstream.length, adult.length); index += 1) {
+      if (index < mainstream.length) list.push(mainstream[index]!);
+      if (index < adult.length) list.push(adult[index]!);
+    }
+  } else {
+    list = recentList(entries);
+  }
+  perMode.set(mode, list);
+  return list;
+}
+
+/**
+ * Newest indexed links, for the "New files" / "Adult new" catalogs. `mode` decides which
+ * entries may appear; `offset` and `limit` page through the stable, deduplicated list.
+ */
+export async function indexedRecent(
+  limit = 30,
+  mode: RecentMode = "safe",
+  offset = 0,
+  filter: RecentFilter = {},
+): Promise<Candidate[]> {
+  try {
+    const entries = await currentIndexEntries();
+    let list = recentBase(entries, mode);
+    if (filter.hoster) list = list.filter((entry) => entry.hoster === filter.hoster);
+    if (filter.word) {
+      const word = filter.word.toLowerCase();
+      list = list.filter((entry) => entry.title.toLowerCase().includes(word));
+    }
+    const start = Math.max(0, Math.trunc(offset));
+    const take = Math.max(1, Math.min(200, Math.trunc(limit)));
+    return list.slice(start, start + take).map(entryToCandidate);
   } catch {
     return [];
   }
