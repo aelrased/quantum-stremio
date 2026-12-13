@@ -161,6 +161,23 @@ function qualityRank(quality: string | undefined, order: string[]): number {
 
 const CAM_QUALITIES = new Set(["CAM", "HDCAM", "TS", "TC", "PDVD", "R5"]);
 
+/** Small ranking lifts inside one resolution: dynamic range, premium audio, remux. */
+const HDR_BONUS: Record<string, number> = { DV: 1.2, "HDR10+": 1, HDR10: 0.8, HDR: 0.6 };
+
+function formatBonus(candidate: Candidate): number {
+  const hdr = candidate.parsed.hdr ? (HDR_BONUS[candidate.parsed.hdr] ?? 0.6) : 0;
+  const audio =
+    candidate.parsed.audio === "Atmos"
+      ? 0.7
+      : candidate.parsed.audio === "TrueHD"
+        ? 0.35
+        : candidate.parsed.audio === "DTS-HD"
+          ? 0.2
+          : 0;
+  const remux = candidate.parsed.source === "REMUX" ? 0.3 : 0;
+  return hdr + audio + remux;
+}
+
 export function demoteQuality(candidate: Candidate): boolean {
   const quality = candidate.parsed.source ?? "";
   return CAM_QUALITIES.has(quality) || candidate.parsed.cam === true;
@@ -196,6 +213,7 @@ export function rankCandidates(
       if (candidate.size < 15 * 1_000_000 && !candidate.adult && query.type === "movie") continue;
     }
     if (filters.excludeCam && demoteQuality(candidate)) continue;
+    if (filters.exclude3d && candidate.parsed.threeD) continue;
     if (preferred.length && filters.languagesOnly && languageMatch(candidate.parsed, preferred) === 0) continue;
     if (filters.requireCached && !candidate.cachedBy?.length) continue;
 
@@ -247,8 +265,10 @@ export function rankCandidates(
     const qualityB = qualityRank(b.parsed.quality, order);
     const seederA = Math.log10((a.seeders ?? 0) + 1);
     const seederB = Math.log10((b.seeders ?? 0) + 1);
-    const totalA = (a.score ?? 0) * 100 + cachedA * 16 - qualityA * 2.2 + seederA * 1.4 + languageBonus(a);
-    const totalB = (b.score ?? 0) * 100 + cachedB * 16 - qualityB * 2.2 + seederB * 1.4 + languageBonus(b);
+    const totalA =
+      (a.score ?? 0) * 100 + cachedA * 16 - qualityA * 2.2 + seederA * 1.4 + languageBonus(a) + formatBonus(a);
+    const totalB =
+      (b.score ?? 0) * 100 + cachedB * 16 - qualityB * 2.2 + seederB * 1.4 + languageBonus(b) + formatBonus(b);
     if (Math.abs(totalA - totalB) > 0.001) return totalB - totalA;
     return (b.size ?? 0) - (a.size ?? 0);
   });

@@ -448,6 +448,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       </div>
       ${toggle("languagesOnly", "Only show my languages", "Hide releases in other languages; multi-language releases stay")}
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
+      ${toggle("exclude3d", "Exclude 3D rips", "SBS/HSBS releases need a 3D display; most players show them as a split image", true)}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
       ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to your own debrid account after a search, so the next one finds them cached", true)}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}

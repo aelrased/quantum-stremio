@@ -49,6 +49,22 @@ test("parseReleaseName extracts movie tags", () => {
   assert.equal(normalizeText(parsed.cleanTitle), "the matrix");
 });
 
+test("parseReleaseName extracts dynamic range and premium audio", () => {
+  const hdr = parseReleaseName("Dune.Part.Two.2024.2160p.WEB-DL.DV.HDR10.Atmos.TrueHD.7.1.x265-GRP");
+  assert.equal(hdr.quality, "2160p");
+  assert.equal(hdr.source, "WEB-DL");
+  assert.equal(hdr.hdr, "DV");
+  assert.equal(hdr.audio, "Atmos");
+  const hdr10 = parseReleaseName("The.Matrix.1999.2160p.UHD.BluRay.HDR10+.x265-GRP");
+  assert.equal(hdr10.hdr, "HDR10+");
+  const remux = parseReleaseName("Movie.2024.1080p.BluRay.REMUX.DTS-HD.MA.5.1.AVC-GRP");
+  assert.equal(remux.source, "REMUX");
+  assert.equal(remux.audio, "DTS-HD");
+  assert.equal(remux.hdr, undefined);
+  assert.match(normalizeText(remux.cleanTitle), /^movie$/);
+  assert.equal(parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GROUP").hdr, undefined);
+});
+
 test("parseReleaseName handles episodes, packs and hyphens", () => {
   const episode = parseReleaseName("Breaking.Bad.S01E02.720p.WEB-DL.x264");
   assert.equal(episode.season, 1);
@@ -166,6 +182,39 @@ test("ranking dedupes by hash and prefers cached / relevant results", () => {
   const ranked = rankCandidates([plain, cached, other], movieQuery, config);
   assert.equal(ranked[0]?.cachedBy?.[0], "torbox");
   assert.ok(ranked.length <= 2);
+});
+
+test("ranking prefers HDR and Atmos inside a resolution, but not over 4K", () => {
+  const config = normalizeConfig({});
+  const plain = candidate({
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    infoHash: "b".repeat(40),
+  });
+  const hdr = candidate({
+    title: "The.Matrix.1999.1080p.BluRay.HDR.Atmos.x265-GRP",
+    infoHash: "c".repeat(40),
+  });
+  const ultra = candidate({
+    title: "The.Matrix.1999.2160p.WEB-DL.H.265-GRP",
+    infoHash: "d".repeat(40),
+  });
+  assert.equal(rankCandidates([plain, hdr], movieQuery, config)[0]?.parsed.hdr, "HDR");
+  assert.equal(
+    rankCandidates([hdr, ultra], movieQuery, config)[0]?.parsed.quality,
+    "2160p",
+    "HDR never outranks a higher resolution",
+  );
+});
+
+test("3D releases are dropped by default and can be allowed", () => {
+  const config = normalizeConfig({});
+  const threeD = candidate({
+    title: "The.Matrix.1999.1080p.3D.HSBS.BluRay.x264-GRP",
+    infoHash: "e".repeat(40),
+  });
+  assert.equal(threeD.parsed.threeD, true);
+  assert.equal(rankCandidates([threeD], movieQuery, config).length, 0);
+  assert.equal(rankCandidates([threeD], movieQuery, config, { exclude3d: false }).length, 1);
 });
 
 test("adult site defaults and filters apply", () => {

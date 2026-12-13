@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format is based on
 - Previews are found more often: a single-post article's `og:image`/`twitter:image` cover stands in
   when the body has no picture, and the widest `srcset` candidate wins over a thumbnail.
 - `/files` pages search results (`?p=`) as well as browsing.
+- Stream cards show dynamic range (HDR, HDR10+, Dolby Vision), premium audio (Atmos, TrueHD,
+  DTS-HD) and REMUX, and rank them above a plain encode of the same resolution. Titles no longer
+  keep `DTS-HD MA`/`5.1` fragments.
+- When nothing playable is found, the stream list offers the official YouTube trailer instead of
+  an empty panel.
+- 3D SBS/HSBS releases are excluded by default (`filters.exclude3d`) and can be allowed in
+  Configure.
 
 ### Fixed
 

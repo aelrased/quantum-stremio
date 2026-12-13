@@ -85,6 +85,35 @@ test("manifest, health, catalog and stream routes respond", async () => {
   }
 });
 
+test("a trailer is offered when no source is playable", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("cinemeta") && url.includes("/meta/")) {
+      return {
+        meta: {
+          id: "tt0133093",
+          type: "movie",
+          name: "The Matrix",
+          year: "1999",
+          trailerStreams: [{ title: "The Matrix", ytId: "m8e-FF8MsqU", url: "https://youtu.be/m8e-FF8MsqU" }],
+        },
+      };
+    }
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const res = await app.inject({ url: "/stream/movie/tt0133093.json" });
+    assert.equal(res.statusCode, 200);
+    const streams = res.json().streams as Array<{ ytId?: string; name?: string; externalUrl?: string }>;
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0]?.ytId, "m8e-FF8MsqU");
+    assert.equal(streams[0]?.externalUrl, undefined, "one stream source, as the protocol asks");
+    assert.match(String(streams[0]?.name), /Trailer/);
+  } finally {
+    await app.close();
+  }
+});
+
 test("a config-prefixed manifest round-trips the config name", async () => {
   const config = normalizeConfig({ name: "My Quantum" });
   const encoded = Buffer.from(JSON.stringify({ name: "My Quantum", v: 1 })).toString("base64url");

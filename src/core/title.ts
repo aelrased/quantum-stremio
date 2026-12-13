@@ -24,8 +24,6 @@ const SOURCE_PATTERNS: Array<[RegExp, string]> = [
   [/\btc\b|\btelecine\b/i, "TC"],
   [/\bpdvd\b/i, "PDVD"],
   [/\br5\b/i, "R5"],
-  [/\bhdr10\+?\b/i, "HDR"],
-  [/\bdolby[ .]?vision\b|\bdv\b/i, "DV"],
 ];
 
 const CODEC_PATTERNS: Array<[RegExp, string]> = [
@@ -39,12 +37,14 @@ const CODEC_PATTERNS: Array<[RegExp, string]> = [
 const AUDIO_PATTERNS: Array<[RegExp, string]> = [
   [/\batmos\b/i, "Atmos"],
   [/\btrue-?hd\b/i, "TrueHD"],
-  [/\bdts-?hd\b/i, "DTS-HD"],
+  [/\bdts-?hd(?:[ .]?ma)?\b/i, "DTS-HD"],
   [/\bdts\b/i, "DTS"],
   [/\b(?:ddp?5[ .]?1|eac3|ac3|dd\+)\b/i, "DD"],
   [/\baac\b/i, "AAC"],
   [/\bflac\b/i, "FLAC"],
   [/\bmp3\b/i, "MP3"],
+  // Bare channel layouts, mainly so `stripKnownTags` removes "5.1"/"7.1" from the title.
+  [/\b[257][ .][01]\b/i, "Surround"],
 ];
 
 const ADULT_WORDS =
@@ -102,7 +102,7 @@ function stripKnownTags(input: string): string {
   for (const [re] of AUDIO_PATTERNS) text = text.replace(re, " ");
   text = text
     .replace(
-      /\b(?:10bit|8bit|hdr|sdr|proper|repack|extended|uncut|unrated|remastered|imax|multi|dual|subs?|dubbed|dub)\b/gi,
+      /\b(?:10bit|8bit|hdr10\+?|hdr|sdr|dovi|dv|dolby[ .]?vision|proper|repack|extended|uncut|unrated|remastered|imax|multi|dual|subs?|dubbed|dub)\b/gi,
       " ",
     )
     .replace(/\b(?:x|h)\.?26[45]\b/gi, " ")
@@ -216,6 +216,15 @@ export function parseReleaseName(rawTitle: string): ParsedRelease {
       break;
     }
   }
+  const hdr = /dolby[ .]?vision|\bdovi\b|\bdv\b/i.test(spaced)
+    ? "DV"
+    : /\bhdr10\s?\+/i.test(spaced)
+      ? "HDR10+"
+      : /\bhdr10\b/i.test(spaced)
+        ? "HDR10"
+        : /\bhdr\b/i.test(spaced)
+          ? "HDR"
+          : undefined;
   const clean = cleanTitle(spaced, year);
   const { languages, multi } = detectLanguages(spaced);
   return {
@@ -230,6 +239,7 @@ export function parseReleaseName(rawTitle: string): ParsedRelease {
     ...(source ? { source } : {}),
     ...(codec ? { codec } : {}),
     ...(audio ? { audio } : {}),
+    ...(hdr ? { hdr } : {}),
     group: findGroup(raw),
     ...(languages.length ? { languages } : {}),
     ...(multi ? { multi: true } : {}),

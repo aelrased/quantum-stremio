@@ -183,6 +183,8 @@ export interface FiltersConfig {
   qualities?: string[];
   /** Drop CAM / TS rips. */
   excludeCam?: boolean;
+  /** Drop 3D (SBS/HSBS) rips, which most players and TVs cannot show properly. */
+  exclude3d?: boolean;
   /** Preferred languages (ISO 639-1), best first; matching releases rank higher. */
   languages?: string[];
   /** Drop releases in none of the preferred languages (multi-language releases stay). */
@@ -276,6 +278,8 @@ export interface ParsedRelease {
   source?: string;
   codec?: string;
   audio?: string;
+  /** Dynamic range tag: "DV", "HDR10+", "HDR10" or "HDR". */
+  hdr?: string;
   group?: string;
   /** Language codes tagged in the name (ISO 639-1); untagged releases are usually English. */
   languages?: string[];
@@ -403,6 +407,10 @@ export interface AddonStream {
   /** Newer Stremio clients prefer `description`; `title` stays for older ones. */
   description?: string;
   url?: string;
+  /** YouTube video id; Stremio plays it in the built-in YouTube player. */
+  ytId?: string;
+  /** External page, for sources that play in the browser rather than in Stremio. */
+  externalUrl?: string;
   infoHash?: string;
   fileIdx?: number;
   sources?: string[];

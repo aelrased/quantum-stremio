@@ -250,6 +250,7 @@
     setVal("maxPerSource", filters.maxPerSource);
     setVal("cacheTimeout", filters.cacheCheckTimeoutMs);
     setChecked("excludeCam", filters.excludeCam !== false);
+    setChecked("exclude3d", filters.exclude3d !== false);
     const langs = filters.languages || [];
     setVal("lang1", langs[0] || "");
     setVal("lang2", langs[1] || "");
@@ -452,6 +453,7 @@
       if (n !== undefined && n !== DEF.filters[key]) f[key] = n;
     }
     if (checked("excludeCam") !== DEF.filters.excludeCam) f.excludeCam = checked("excludeCam");
+    if (checked("exclude3d") !== DEF.filters.exclude3d) f.exclude3d = checked("exclude3d");
     const languages = [val("lang1"), val("lang2")].filter((code, i, all) => code && all.indexOf(code) === i);
     if (languages.length) f.languages = languages;
     if (languages.length && checked("languagesOnly")) f.languagesOnly = true;

@@ -24,7 +24,16 @@ import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from 
 export function bingeGroup(kind: string, candidate: Pick<Candidate, "parsed">): string {
   const p = candidate.parsed;
   const part = (value: string | undefined) => (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  return ["quantum", kind, part(p.quality) || "auto", part(p.source), part(p.codec), part(p.group)]
+  return [
+    "quantum",
+    kind,
+    part(p.quality) || "auto",
+    part(p.hdr),
+    part(p.audio),
+    part(p.source),
+    part(p.codec),
+    part(p.group),
+  ]
     .filter(Boolean)
     .join("-");
 }
@@ -75,6 +84,12 @@ function p2pSupported(candidate: Candidate, config: Config): boolean {
   return !Object.values(config.debrid).some(Boolean);
 }
 
+/** Premium audio worth showing on the stream card; lossy codecs stay in the filename. */
+function audioBadge(candidate: Candidate): string | undefined {
+  const audio = candidate.parsed.audio;
+  return audio === "Atmos" || audio === "TrueHD" || audio === "DTS-HD" ? audio : undefined;
+}
+
 function streamEntry(
   config: Config,
   query: SearchQuery,
@@ -87,7 +102,12 @@ function streamEntry(
   const quality = candidate.parsed.quality ?? candidate.parsed.source ?? "";
   const details: string[] = [];
   if (quality) details.push(quality);
+  if (candidate.parsed.hdr) details.push(candidate.parsed.hdr);
+  if (candidate.parsed.source === "REMUX") details.push("REMUX");
+  if (candidate.parsed.threeD) details.push("3D");
   if (candidate.parsed.codec) details.push(candidate.parsed.codec);
+  const audio = audioBadge(candidate);
+  if (audio) details.push(audio);
   const languages = languageBadge(candidate.parsed);
   if (languages) details.push(languages);
   if (candidate.size) details.push(formatBytes(candidate.size));
@@ -132,6 +152,8 @@ function p2pEntry(candidate: Candidate): AddonStream | undefined {
   );
   const details = [
     candidate.parsed.quality ?? candidate.parsed.source,
+    candidate.parsed.hdr,
+    audioBadge(candidate),
     languageBadge(candidate.parsed) || undefined,
     candidate.size ? formatBytes(candidate.size) : undefined,
     candidate.seeders !== undefined ? `${candidate.seeders} seeders` : undefined,
@@ -150,6 +172,19 @@ function p2pEntry(candidate: Candidate): AddonStream | undefined {
   };
 }
 
+/** A YouTube trailer as a last resort when no playable source was found. */
+function trailerEntry(meta: AddonMeta | undefined): AddonStream | undefined {
+  const trailer = meta?.trailerStreams?.find((entry) => entry.ytId);
+  if (!trailer?.ytId) return undefined;
+  return {
+    name: "Quantum · Trailer",
+    title: `Trailer${trailer.title ? ` · ${trailer.title}` : ""} · YouTube`,
+    description: "No playable source yet. This opens the official trailer on YouTube.",
+    ytId: trailer.ytId,
+    behaviorHints: { bingeGroup: "quantum-trailer" },
+  };
+}
+
 export async function handleStream(
   config: Config,
   type: MediaType,
@@ -159,6 +194,7 @@ export async function handleStream(
   const { baseId, season, episode } = parseStremioId(id);
   let query: SearchQuery | undefined;
   let fixed: Candidate | undefined;
+  let titleMeta: AddonMeta | undefined;
 
   if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:")) {
     const scene = await findScene(config, id, deps);
@@ -193,6 +229,7 @@ export async function handleStream(
     const parsed = parseAnilistId(id);
     const meta = parsed ? await fetchAnimeMeta(deps.http, parsed.id, deps.signal) : undefined;
     if (!parsed || !meta) return { streams: [] };
+    titleMeta = meta;
     query = {
       type: meta.type,
       title: meta.name,
@@ -214,6 +251,7 @@ export async function handleStream(
     };
   } else {
     const meta = await fetchCinemetaMeta(deps.http, type, baseId, deps.signal);
+    titleMeta = meta;
     const title = meta?.name ?? baseId;
     const year = metaYear(meta);
     query = {
@@ -266,6 +304,11 @@ export async function handleStream(
     }
     streams.push(streamEntry(config, query, candidate, deps, "s"));
     if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+  }
+
+  if (!streams.length) {
+    const trailer = trailerEntry(titleMeta);
+    if (trailer) streams.push(trailer);
   }
 
   deps.logger.debug(

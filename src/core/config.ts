@@ -60,6 +60,7 @@ export const DEFAULT_FILTERS: Required<FiltersConfig> = {
   maxSizeGB: 200,
   qualities: ["2160p", "1080p", "720p", "480p"],
   excludeCam: true,
+  exclude3d: true,
   languages: [],
   languagesOnly: false,
   requireCached: false,
@@ -492,6 +493,7 @@ function normalizeFilters(raw: unknown): FiltersConfig {
   const maxSizeGB = cleanNumber(raw.maxSizeGB, 1, 2000);
   const qualities = cleanQualities(raw.qualities);
   const excludeCam = cleanBool(raw.excludeCam);
+  const exclude3d = cleanBool(raw.exclude3d);
   const languages = cleanStringArray(raw.languages, 4, 8)
     ?.map((code) => code.toLowerCase())
     .filter((code, i, all) => isLanguageCode(code) && all.indexOf(code) === i);
@@ -505,6 +507,7 @@ function normalizeFilters(raw: unknown): FiltersConfig {
   if (maxSizeGB !== undefined) out.maxSizeGB = maxSizeGB;
   if (qualities) out.qualities = qualities;
   if (excludeCam !== undefined) out.excludeCam = excludeCam;
+  if (exclude3d !== undefined) out.exclude3d = exclude3d;
   if (languages?.length) out.languages = languages;
   if (languagesOnly !== undefined) out.languagesOnly = languagesOnly;
   if (requireCached !== undefined) out.requireCached = requireCached;
