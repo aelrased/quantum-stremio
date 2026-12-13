@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Subtitles come in your preferred languages first (the ones picked under Results → Languages),
+  in the order you chose, with the rest after.
+
 ## [1.10.0] - 2026-12-13
 
 ### Added

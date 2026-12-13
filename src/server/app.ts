@@ -8,6 +8,7 @@ import {
   effectiveConfig,
   normalizeConfig,
   removeServerCredentials,
+  resolveFilters,
   resolvePlayback,
   shareServerKeysFromEnv,
   withoutCredentials,
@@ -664,7 +665,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!type) return reply.code(400).send({ err: "bad type" });
     const config = resolveConfig(params.cfg, publicConfig);
     if (config.subtitles === false) return sendJson(reply, { subtitles: [] });
-    const result = await handleSubtitles(http, type, params.id ?? "");
+    const result = await handleSubtitles(http, type, params.id ?? "", undefined, resolveFilters(config).languages);
     sendJson(reply, result);
   };
 

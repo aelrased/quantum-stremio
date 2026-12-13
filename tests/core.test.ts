@@ -623,3 +623,24 @@ test("next-episode prefetch picks NZBs for Usenet services and torrents for the 
   );
   assert.equal(choosePrefetch([nzb], [provider("realdebrid", true, false)]), undefined);
 });
+
+test("subtitles come in the preferred languages first, keeping OpenSubtitles' order", async () => {
+  const { sortSubtitles } = await import("../src/addon/subtitles.js");
+  const subs = [
+    { id: "1", lang: "eng" },
+    { id: "2", lang: "fre" },
+    { id: "3", lang: "spa" },
+    { id: "4", lang: "fra" },
+    { id: "5", lang: "eng" },
+    { id: "6", lang: "pob" },
+  ];
+  assert.deepEqual(
+    sortSubtitles(subs, ["fr", "pt"]).map((s) => s.id),
+    ["2", "4", "6", "1", "3", "5"],
+  );
+  assert.deepEqual(
+    sortSubtitles(subs, []).map((s) => s.id),
+    ["1", "2", "3", "4", "5", "6"],
+    "no preference, no change",
+  );
+});
