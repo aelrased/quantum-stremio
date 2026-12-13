@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-13
+
 ### Added
 
 - "Your debrid library" (opt-in, Configure → Catalogs): movie and series rows in Stremio with the
@@ -22,6 +24,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Next-episode prefetch also handles Usenet: on services that take NZBs (TorBox, Offcloud) the top
+  release can be an NZB, not only a torrent.
 - Source health tracks each source's last 20 requests. The status page, the Configure flags and
   alerts use that recent rate, so a source shows as recovered right away instead of carrying its
   error rate since the last restart (`/health` sources gain `recentRequests`, `recentErrorRate`).
@@ -445,7 +449,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.2...v1.8.0
 [1.7.2]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.1...v1.7.2

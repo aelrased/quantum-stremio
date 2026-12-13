@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { createCache } from "../core/cache.js";
 import { resolvePlayback } from "../core/config.js";
 import type { HttpClient } from "../core/http.js";
-import type { Config, Logger, SearchQuery } from "../core/types.js";
+import type { Candidate, Config, Logger, SearchQuery } from "../core/types.js";
 import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
+import type { DebridProvider } from "../debrid/types.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { runSearch } from "./search.js";
 
@@ -11,7 +12,8 @@ import { runSearch } from "./search.js";
  * Get the next episode ready.
  *
  * When an episode starts playing, look up the next one, pick the release Quantum would list first
- * and, if no debrid service has it cached yet, add it to the user's debrid account so it is ready
+ * (a torrent, or an NZB on services that take Usenet) and, if no debrid service has it cached yet,
+ * add it to the user's debrid account so it is ready
  * by the time the current episode ends. Runs in the background after the play redirect; failures
  * are logged at debug level and never affect playback. Each episode is prefetched at most once per
  * account every few hours.
@@ -56,6 +58,15 @@ export function nextEpisode(
   return next ? { season: next.season, episode: next.episode } : undefined;
 }
 
+/** The release Quantum would list first among those one of the user's services can fetch. */
+export function choosePrefetch(candidates: Candidate[], providers: DebridProvider[]): Candidate | undefined {
+  return candidates.find(
+    (candidate) =>
+      (candidate.protocol === "torrent" || candidate.protocol === "nzb") &&
+      providerChain(candidate, providers).length > 0,
+  );
+}
+
 export async function prefetchNextEpisode(
   config: Config,
   query: SearchQuery,
@@ -63,7 +74,10 @@ export async function prefetchNextEpisode(
 ): Promise<PrefetchOutcome> {
   if (query.type !== "series" || query.season === undefined || query.episode === undefined) return "skipped";
   if (!query.imdbId || query.adult || !resolvePlayback(config).prefetchNext) return "skipped";
-  const providers = createDebridProviders(config).filter((provider) => provider.supportsTorrent);
+  // Torrents everywhere; Usenet (NZB) too on services that take it (TorBox, Offcloud).
+  const providers = createDebridProviders(config).filter(
+    (provider) => provider.supportsTorrent || provider.supportsUsenet,
+  );
   if (!providers.length) return "skipped";
   const key = `${accountKey(config)}|${query.imdbId}|${query.season}|${query.episode}`;
   if (seen.get(key)) return "skipped";
@@ -80,11 +94,10 @@ export async function prefetchNextEpisode(
     ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
   };
   const candidates = await runSearch(config, nextQuery, ctx);
-  const best = candidates.find((candidate) => candidate.protocol === "torrent");
+  const best = choosePrefetch(candidates, providers);
   if (!best) return "none";
   if (best.cachedBy?.length) return "cached";
   const chain = providerChain(best, providers);
-  if (!chain.length) return "none";
   // Timing out here is the normal case, so keep the provider's failure warnings at debug level.
   const quiet: Logger = {
     debug: (obj, msg) => deps.logger.debug(obj, msg),

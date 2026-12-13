@@ -599,3 +599,27 @@ test("autoplay stays on the same release: bingeGroup follows group, quality, sou
   assert.match(bingeGroup("torrent", e1), /^quantum-torrent-1080p-.*ntb$/);
   assert.equal(bingeGroup("web", { parsed: parseReleaseName("Some Clip") }), "quantum-web-auto");
 });
+
+test("next-episode prefetch picks NZBs for Usenet services and torrents for the rest", async () => {
+  const { choosePrefetch } = await import("../src/pipeline/prefetch.js");
+  const provider = (id: string, torrent: boolean, usenet: boolean) =>
+    ({ id, label: id, supportsTorrent: torrent, supportsUsenet: usenet, supportsCacheCheck: false }) as never;
+  const nzb = candidate({
+    title: "Show.S01E02.1080p.WEB.h264-GRP",
+    protocol: "nzb",
+    infoHash: undefined,
+    key: "nzb:1",
+  });
+  const torrent = candidate({ title: "Show.S01E02.720p.WEB.h264-GRP", infoHash: "f".repeat(40), key: "t:1" });
+  assert.equal(
+    choosePrefetch([nzb, torrent], [provider("torbox", true, true)])?.key,
+    "nzb:1",
+    "Usenet first when ranked first",
+  );
+  assert.equal(
+    choosePrefetch([nzb, torrent], [provider("realdebrid", true, false)])?.key,
+    "t:1",
+    "torrent-only services skip NZBs",
+  );
+  assert.equal(choosePrefetch([nzb], [provider("realdebrid", true, false)]), undefined);
+});
