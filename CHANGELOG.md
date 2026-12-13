@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-13
+
 ### Added
 
 - FileJoker accounts work without an API key: a normal email and password is enough. Quantum logs in
