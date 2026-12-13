@@ -46,8 +46,8 @@ const ADULT_TITLE: RegExp[] = [
  * release names count; free-text titles ("Name - Clip (1080p)") never qualify on their own.
  */
 const MAINSTREAM: RegExp[] = [
-  // Scene style: Title.Words.2019.1080p…
-  /^[\w'&!+-]+(?:[._][\w'&!+-]+)*[._](19[2-9]\d|20[0-4]\d)(?:[._ ]|$)/,
+  // Scene style: Title.Words.2019.1080p… A bare "Name.2025.11.07" is a clip date, not a release.
+  /^[\w'&!+-]+(?:[._][\w'&!+-]+)*[._](?:19[2-9]\d|20[0-4]\d)[._ ](?:[\w.+-]+[._ ]){0,3}?(?:480p|720p|1080p|2160p|WEB(?:-?DL|Rip)?|BluRay|BDRip|BRRip|HDTV|DVDRip|HDRip|REMUX)\b/i,
   // Episodes and season packs: Show.S01E02, Show S03 Complete
   /[._ ]S\d{1,2}E\d{1,3}(?:[._ ]|$)/i,
   /[._ ]S\d{1,2}[._ ](?:complete|480p|720p|1080p|2160p)/i,

@@ -444,6 +444,7 @@ test("the safety classifier keeps safe mode clean", async () => {
     "Emma Hix And Blake Blossom Iris Episode 3 (1080p) HEVC x265",
     "Cecelia Taylor April 2025 Flavor Of The Month (720p) HEVC x265",
     "Amira_Mae_-_Fixing_Her_Pipes_28.11.2025_1080p",
+    "w4b.megan.longoria.2025.11.07",
     "FileJoker Exclusive - [18+] Strange Hair Salon (2015) 720p HDRip",
     "Some.Movie.2019.1080p.WEB",
   ]) {
