@@ -47,8 +47,9 @@ export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/", pages: 5 },
   { id: "scnlog-foreign", name: "SCNLOG Foreign", kind: "rss", url: "https://scnlog.me/foreign/feed/", pages: 3 },
   // Adult. Professional studio releases on Nitroflare/DDownload,
-  // and PornBB's studio, HD, movie, model and VR sections (rich in FileJoker and K2S links).
-  // Amateur/"homemade", celebrity and webcam sections are deliberately not indexed.
+  // and PornBB's studio, HD, movie, model, amateur, mega-thread, webcam, vintage and VR sections
+  // (rich in FileJoker and K2S links). JAV and idol sections are left out: their product codes are
+  // blocked as minor-coded material. Funny/off-topic boards are not indexed either.
   { id: "scnlog-xxx", name: "SCNLOG XXX", kind: "rss", url: "https://scnlog.me/xxx/feed/", pages: 5, adult: true },
   ...(
     [
@@ -57,6 +58,11 @@ export const INDEX_PRESETS: IndexPreset[] = [
       ["pornbb-movies", "PornBB XXX Movies", "xxx-movies-f1", 2],
       ["pornbb-models", "PornBB Model Videos", "erotic-and-porn-models-videos-f45", 2],
       ["pornbb-vr", "PornBB VR", "virtual-reality-and-3d-porn-f49", 1],
+      ["pornbb-amateur", "PornBB Amateur", "all-other-amateur-xxx-videos-f22", 2],
+      ["pornbb-movie-mega", "PornBB Movie Mega Threads", "xxx-movie-mega-threads-f46", 2],
+      ["pornbb-video-mega", "PornBB Video Mega Threads", "xxx-video-mega-threads-f2", 2],
+      ["pornbb-webcam", "PornBB Webcam", "webcam-girls-f48", 1],
+      ["pornbb-vintage", "PornBB Vintage", "vintage-videos-movies-f38", 1],
     ] as const
   ).map(
     ([id, name, slug, pages]): IndexPreset => ({

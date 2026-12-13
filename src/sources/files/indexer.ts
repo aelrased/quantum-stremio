@@ -4,7 +4,14 @@ import { decodeHtmlEntities, truncate } from "../../core/util.js";
 import { extractHosterLinks, HOSTER_LABELS, hosterIdForUrl } from "../hosters/index.js";
 import { fetchHtml } from "../hosters/scrape.js";
 import { indexerMayFetch } from "./robots.js";
-import { DORK_POOL, resolveDorkProvider, runDork, type ScheduledDork, scheduleDorks } from "./discovery.js";
+import {
+  DORK_POOL,
+  resolveDorkProvider,
+  runDork,
+  type DorkProvider,
+  type ScheduledDork,
+  scheduleDorks,
+} from "./discovery.js";
 import { presetFeeds, presetPages, smgFeedSources, type IndexPreset } from "./presets.js";
 import {
   fileIndexFilename,
@@ -17,7 +24,7 @@ import {
 } from "./index-store.js";
 import { parseFeed } from "./rss.js";
 import { isBlockedContent } from "./blocklist.js";
-import { firstImage, imageForLink, pageImages, postStarts } from "./post-images.js";
+import { firstImage, imageForLink, pageImages, postStarts, socialImage } from "./post-images.js";
 
 /**
  * Builds the local hoster index from two operator-controlled inputs:
@@ -58,6 +65,14 @@ export interface RefreshOptions {
 
 const MAX_DORK_PAGE_FETCHES = 40;
 
+const DORK_PROVIDERS: ReadonlySet<string> = new Set(["google", "brave_api", "searx", "brave"]);
+
+/** An optional second search backend, run in the same refresh as the primary one. */
+function extraDorkProvider(): DorkProvider | undefined {
+  const value = process.env.FILE_INDEX_EXTRA_SEARCH?.trim().toLowerCase();
+  return value && DORK_PROVIDERS.has(value) ? (value as DorkProvider) : undefined;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -88,6 +103,19 @@ function uniqueFeeds(feeds: RssFeedConfig[]): RssFeedConfig[] {
 }
 
 const GENERIC_ANCHOR = /^(?:download|dl|here|link|links|click|click here|source|mirror|file|files?)$/i;
+
+/** Anchors that name an action ("Download or WATCH ONLINE - 143.6 MB") instead of the release. */
+function isActionAnchor(anchor: string): boolean {
+  const text = anchor
+    .replace(/\b\d{3,4}p\b|\b4k\b/gi, " ")
+    .replace(/[\d.,]+\s*(?:b|kb|mb|gb|tb)\b/gi, " ")
+    .replace(/[^a-z]+/gi, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  return /^(?:dl|download|watch|stream|play)(?: (?:or|and|download|watch|stream|play|online|now|here|fast|video|link|file|part|full|hd|sd|mkv|mp4))*$/i.test(
+    text,
+  );
+}
 const MAX_ARTICLE_FETCHES = 25;
 
 /**
@@ -240,7 +268,8 @@ export function expandInitials(filename: string, heading: string): string {
 
 /**
  * Best title for one hoster link given its context (post heading or feed item title): the
- * filename when it is a full release name, expanded when abbreviated, else the context.
+ * filename when it is a full release name, expanded when abbreviated, a long descriptive filename
+ * (adult posts often title with the file itself), else the context.
  */
 export function titleForLink(url: string, context: string): string {
   const filename = releaseFilename(url);
@@ -248,7 +277,14 @@ export function titleForLink(url: string, context: string): string {
   const expanded = expandInitials(filename, context);
   if (expanded) return expanded;
   if (/^(?:[A-Za-z0-9]\.){2,}/.test(filename)) return context || filename;
-  return /(?:19|20)\d\d|S\d{2}E\d{2}|\d{3,4}p/i.test(filename) ? filename : context || filename;
+  if (/(?:19|20)\d\d|S\d{2}E\d{2}|\d{3,4}p/i.test(filename)) return filename;
+  // "0001 - 960122 - Drinking Cream Pie From A Glass.mp4" names the release better than
+  // "Download or WATCH ONLINE - 143.6 MB".
+  const words = filename
+    .replace(/\.[a-z0-9]{2,4}$/i, "")
+    .split(/\s+/)
+    .filter((word) => /[a-z]{2,}/i.test(word));
+  return filename.length >= 20 && words.length >= 4 ? filename : context || filename;
 }
 
 /** A release-style filename from a hoster URL ("Show.S01E02.1080p.mkv"), or "" when there is none. */
@@ -308,27 +344,42 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     return best;
   };
 
-  // Preview pictures: the first content image of the post each link sits in.
+  // Preview pictures: the first content image of the post each link sits in. A single-post
+  // article (WordPress `og:type=article`, one `<article>`) often carries its cover only in the
+  // social-card tags, so that picture stands in for links that have none of their own.
   const images = pageImages(html, pageUrl);
   const boundaries = [...headings.map((h) => h.at), ...postStarts(html)].sort((a, b) => a - b);
   const imageAt = (at: number) => imageForLink(images, at, boundaries);
+  const articleLike =
+    /<meta[^>]+(?:property|name)=["']og:type["'][^>]*content=["']article["']/i.test(html) ||
+    (html.match(/<article\b/gi)?.length ?? 0) === 1;
+  const cover = articleLike ? socialImage(html, pageUrl) : undefined;
 
   for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,400}?)<\/a>/gi)) {
     const href = absoluteUrl(match[1] ?? "", pageUrl);
     if (!href || !hosterIdForUrl(href)) continue;
     const anchor = cleanAnchorText(match[2] ?? "");
-    const image = imageAt(match.index ?? 0);
-    if (isHosterAnchor(anchor)) {
-      push(href, titleForLink(href, headingBefore(match.index ?? 0)), image);
+    const image = imageAt(match.index ?? 0) ?? cover;
+    if (GENERIC_ANCHOR.test(anchor)) {
+      // "Download" alone: the post heading, or the page title, names the release.
+      push(href, headingBefore(match.index ?? 0), image);
+      continue;
+    }
+    if (isHosterAnchor(anchor) || isActionAnchor(anchor)) {
+      push(href, titleForLink(href, headingBefore(match.index ?? 0) || pageTitle), image);
       continue;
     }
     // "Download" inside a thread: the thread title names the release.
-    push(href, GENERIC_ANCHOR.test(anchor) ? "" : anchor, image);
+    push(href, anchor, image);
   }
 
-  // Links that only appear in scripts, JSON blobs or plain text.
+  // Links pasted as plain text or hidden in scripts/JSON blobs: give each one the preview and
+  // heading of the post it sits in, the same way an anchor is handled.
   for (const link of extractHosterLinks(html)) {
-    push(link.url, pageTitle, images.length === 1 ? images[0]?.url : undefined);
+    const at = html.indexOf(link.url);
+    const image = at >= 0 ? imageAt(at) : images.length === 1 ? images[0]?.url : cover;
+    const context = at >= 0 ? headingBefore(at) : "";
+    push(link.url, context || pageTitle, image);
   }
   return out;
 }
@@ -558,42 +609,77 @@ export async function refreshFileIndex(
   const dorks = scheduled;
   if (dorks.length) {
     const provider = resolveDorkProvider(config);
+    // A metered backend (Brave) can be paired with a free one (a local SearxNG) so every dork
+    // reaches two indexes without spending more quota. FILE_INDEX_EXTRA_SEARCH names it.
+    const extra = extraDorkProvider();
+    const extraProvider = extra && extra !== provider ? extra : undefined;
     const perDork = config.files?.index?.maxResultsPerDork ?? 10;
-    let pageBudget = MAX_DORK_PAGE_FETCHES;
+    const budgetRaw = Math.round(Number(process.env.FILE_INDEX_DORK_PAGE_FETCHES ?? ""));
+    let pageBudget = Math.min(
+      200,
+      Math.max(1, Number.isFinite(budgetRaw) && budgetRaw > 0 ? budgetRaw : MAX_DORK_PAGE_FETCHES),
+    );
+    const visitedHits = new Set<string>();
+    /** Turn search hits into index entries, following result pages within the shared budget. */
+    const collect = async (hits: Array<{ url: string; title?: string }>, label: string): Promise<number> => {
+      let hitsFound = 0;
+      for (const hit of hits) {
+        if (hosterIdForUrl(hit.url)) {
+          const entry = entryFromLink(hit.url, hit.title ?? "", label, now);
+          if (entry) {
+            found.push(entry);
+            hitsFound += 1;
+          }
+          continue;
+        }
+        if (visitedHits.has(hit.url)) continue;
+        visitedHits.add(hit.url);
+        if (pageBudget <= 0) continue;
+        pageBudget -= 1;
+        try {
+          const html = await politeHtml(hit.url, ctx);
+          const entries = extractPageEntries(html, hit.url, label, now);
+          found.push(...entries);
+          hitsFound += entries.length;
+        } catch (error) {
+          ctx.logger.debug({ err: String(error), url: hit.url }, "dork result page failed");
+        }
+      }
+      return hitsFound;
+    };
+    let primaryRateLimited = false;
+    let extraRateLimited = false;
     for (const { query: dork, page: dorkPage } of dorks) {
+      const label = `Dork: ${dork}`;
       scanned += 1;
       try {
         const hits = await runDork(dork, provider, ctx, perDork, dorkPage);
-        let hitsFound = 0;
-        for (const hit of hits) {
-          if (hosterIdForUrl(hit.url)) {
-            const entry = entryFromLink(hit.url, hit.title ?? "", `Dork: ${dork}`, now);
-            if (entry) {
-              found.push(entry);
-              hitsFound += 1;
-            }
-            continue;
-          }
-          if (pageBudget <= 0) continue;
-          pageBudget -= 1;
-          try {
-            const html = await politeHtml(hit.url, ctx);
-            const entries = extractPageEntries(html, hit.url, `Dork: ${dork}`, now);
-            found.push(...entries);
-            hitsFound += entries.length;
-          } catch (error) {
-            ctx.logger.debug({ err: String(error), url: hit.url }, "dork result page failed");
-          }
-        }
-        sources.push({ name: `Dork: ${dork}`, found: hitsFound });
+        const hitsFound = await collect(hits, label);
+        sources.push({ name: label, found: hitsFound });
       } catch (error) {
-        sources.push({ name: `Dork: ${dork}`, found: 0, error: truncate(String(error), 200) });
+        sources.push({ name: label, found: 0, error: truncate(String(error), 200) });
         // Search engines punish bursts; keep what we have and stop this run.
         if (/HTTP 429|429/.test(String(error))) {
           ctx.logger.warn({ provider }, "dork backend rate-limited; stopping this run");
-          break;
+          primaryRateLimited = true;
         }
       }
+      if (extraProvider && !extraRateLimited) {
+        const extraLabel = `Extra (${extraProvider}): ${dork}`;
+        scanned += 1;
+        try {
+          const hits = await runDork(dork, extraProvider, ctx, perDork, dorkPage);
+          const hitsFound = await collect(hits, extraLabel);
+          sources.push({ name: extraLabel, found: hitsFound });
+        } catch (error) {
+          sources.push({ name: extraLabel, found: 0, error: truncate(String(error), 200) });
+          if (/HTTP 429|429/.test(String(error))) {
+            ctx.logger.warn({ provider: extraProvider }, "extra dork backend rate-limited; skipping it");
+            extraRateLimited = true;
+          }
+        }
+      }
+      if (primaryRateLimited) break;
       // Keep automated queries gentle; Brave's HTML endpoint is rate-limited.
       await sleep(provider === "brave" ? 12_000 : 1_200);
     }

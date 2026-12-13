@@ -878,6 +878,10 @@ test("dork rotation walks every query and deeper result pages a few at a time", 
   assert.deepEqual(scheduleDorks(pool, 4, 7, 3), scheduleDorks(pool, 4, 7, 3), "deterministic per slot");
   assert.ok(DORK_POOL.length >= 40, "the auto pool has adult and mainstream dorks");
   assert.ok(DORK_POOL.some((d) => d.includes("rapidgator")) && DORK_POOL.some((d) => d.includes("k2s.cc")));
+  assert.ok(
+    DORK_POOL.some((d) => d.includes("site:planetsuzy.org")) && DORK_POOL.some((d) => d.includes("site:vintage")),
+    "forums with no crawlable listing are reached through a search engine",
+  );
 });
 
 test("paged sources: offset listings, phpBB threads, paged feeds and a fair thread budget", async () => {
@@ -1032,6 +1036,12 @@ test("index search: prefixes, typo tolerance, phrase ranking and filters", async
   assert.equal(searchFileIndex(entries, "interstellar", { kind: "series" }).length, 0);
   assert.equal(filterFileIndex(entries, { kind: "series" }).length, 2);
   assert.equal(filterFileIndex(entries, { quality: "2160p" }).length, 1);
+  // Paging: the first result of page 2 must not repeat the last result of page 1.
+  const firstPage = searchFileIndex(entries, "boston", { limit: 1 }).map((x) => x.title);
+  const secondPage = searchFileIndex(entries, "boston", { limit: 1, offset: 1 }).map((x) => x.title);
+  assert.equal(firstPage.length, 1);
+  assert.equal(secondPage.length, 1);
+  assert.notEqual(secondPage[0], firstPage[0]);
 });
 
 test("posters, RSS, OpenSearch and source health are served safely", async () => {
@@ -1169,6 +1179,31 @@ test("preview pictures: each link keeps the first content image of its own post"
   assert.equal(
     firstImage('<p><img src="https://picimg.net/feed-cover.png"/></p>', "https://blog.example/"),
     "https://picimg.net/feed-cover.png",
+  );
+
+  // Articles that only carry their cover in the social-card tags, and thumbnails that put the
+  // full picture in `srcset`, still yield a preview for every link in the post.
+  const article = `<!doctype html><html><head>
+    <meta property="og:type" content="article"/>
+    <meta property="og:image" content="https://picimg.net/featured.jpg"/>
+    </head><body><article><h1>Movie.2024.1080p.WEB</h1>
+    <img src="data:image/gif;base64,R0lGOD" srcset="https://picimg.net/small.jpg 320w, https://picimg.net/large.jpg 1200w"/>
+    <p><a href="https://rapidgator.net/file/aaaaaaaaaaaa1/Movie.2024.1080p.mkv">RAPiDGATOR</a>
+    <a href="https://nitroflare.com/view/BBBBBBBBBBBB2/Movie.2024.1080p.mkv">NF</a></p>
+    </article></body></html>`;
+  const articleImages = extractPageEntries(article, "https://blog.example/movie", "Blog").map((e) => e.image);
+  assert.deepEqual(articleImages, ["https://picimg.net/large.jpg", "https://picimg.net/large.jpg"]);
+  const metaOnly = article.replace(/<img[^>]+>/, "");
+  assert.deepEqual(
+    extractPageEntries(metaOnly, "https://blog.example/movie", "Blog").map((e) => e.image),
+    ["https://picimg.net/featured.jpg", "https://picimg.net/featured.jpg"],
+    "the article's social-card cover stands in when the body has no picture",
+  );
+  const listing = metaOnly.replace(/<article>|<\/article>/g, "").replace(/<meta property="og:type"[^>]*>/, "");
+  assert.deepEqual(
+    extractPageEntries(listing, "https://blog.example/", "Blog").map((e) => e.image),
+    [undefined, undefined],
+    "a listing page does not copy one cover onto every post",
   );
 });
 
@@ -1609,7 +1644,10 @@ test("new-file catalogs page the whole index, dedupe releases and drop id-only l
     assert.equal(cleanIndexTitle("Download file Prime.Evil.1988.mkv"), "Prime.Evil.1988.mkv");
     assert.equal(cleanIndexTitle("DOWNLOAD --->>> flexi-girls-195"), "flexi-girls-195");
     assert.equal(
-      indexEntryTitle({ title: ">>>Download from Filejoker (796.35 MB)<<<", url: "https://filejoker.net/wldoghyeydii" }),
+      indexEntryTitle({
+        title: ">>>Download from Filejoker (796.35 MB)<<<",
+        url: "https://filejoker.net/wldoghyeydii",
+      }),
       "",
       "a size-only anchor with an id-only link has no title worth showing",
     );
@@ -1654,6 +1692,114 @@ test("new-file catalogs page the whole index, dedupe releases and drop id-only l
     assert.deepEqual(
       (await indexedRecent(10, "mixed", 0, { word: "prime" })).map((candidate) => candidate.title),
       ["Prime.Evil.1988.1080p.mkv"],
+    );
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
+test("browse rows filter by resolution and by film/TV", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { indexedRecent, resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-filters-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  const entry = (title: string, i: number) => ({
+    url: `https://rapidgator.net/file/${String(i).padStart(12, "0")}/${title}`,
+    title,
+    hoster: "rapidgator" as const,
+    source: "RlsBB",
+    addedAt: now - i,
+  });
+  await saveFileIndex(
+    {
+      entries: [
+        entry("Show.S01E01.1080p.WEB.mkv", 1),
+        entry("Show.S01E02.2160p.WEB.mkv", 2),
+        entry("Film.2024.2160p.BluRay.mkv", 3),
+        entry("Film.2025.720p.WEB.mkv", 4),
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  try {
+    assert.deepEqual((await indexedRecent(10, "safe", 0, { quality: "2160p" })).map((c) => c.title).sort(), [
+      "Film.2024.2160p.BluRay.mkv",
+      "Show.S01E02.2160p.WEB.mkv",
+    ]);
+    assert.deepEqual((await indexedRecent(10, "safe", 0, { kind: "series" })).map((c) => c.title).sort(), [
+      "Show.S01E01.1080p.WEB.mkv",
+      "Show.S01E02.2160p.WEB.mkv",
+    ]);
+    assert.deepEqual((await indexedRecent(10, "safe", 0, { kind: "movie" })).map((c) => c.title).sort(), [
+      "Film.2024.2160p.BluRay.mkv",
+      "Film.2025.720p.WEB.mkv",
+    ]);
+    assert.deepEqual(
+      (await indexedRecent(10, "safe", 0, { quality: "2160p", kind: "series" })).map((c) => c.title),
+      ["Show.S01E02.2160p.WEB.mkv"],
+    );
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
+test("file catalogs: quality genres and a poster for mainstream releases", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-catalog-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa1/Interstellar.2014.2160p.mkv",
+          title: "Interstellar.2014.2160p.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB Movies",
+          addedAt: now,
+        },
+        {
+          url: "https://rapidgator.net/file/aaaaaaaaaaaa2/Interstellar.2014.1080p.mkv",
+          title: "Interstellar.2014.1080p.mkv",
+          hoster: "rapidgator",
+          source: "RlsBB Movies",
+          addedAt: now - 1,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const config = normalizeConfig({ files: { enabled: true } });
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const manifest = buildManifest("https://qntm.sh", config);
+    const catalog = manifest.catalogs.find((c) => c.id === "quantum-files-recent");
+    assert.ok(catalog?.genres?.includes("4K"), "resolution is a browse genre");
+    assert.ok(catalog?.genres?.includes("TV"), "film/TV is a browse genre");
+    const page = await handleCatalog(config, "movie", "quantum-files-recent", { genre: "4K", skip: 0 }, deps);
+    assert.deepEqual(
+      page.metas.map((m) => m.name),
+      ["Interstellar.2014.2160p.mkv"],
+    );
+    assert.ok(
+      page.metas[0]?.poster?.startsWith("https://qntm.sh/files/poster?t=Interstellar"),
+      `mainstream rows get a lazy Cinemeta poster, got ${page.metas[0]?.poster}`,
     );
   } finally {
     delete process.env.FILE_INDEX_FILE;

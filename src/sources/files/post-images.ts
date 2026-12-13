@@ -74,6 +74,36 @@ function attr(tag: string, name: string): string | undefined {
   return match ? (match[1] ?? match[2] ?? match[3]) : undefined;
 }
 
+/**
+ * The widest candidate in a `srcset`. Forums and blogs often put a small thumbnail in `src`
+ * (or a transparent placeholder) and the full picture in `srcset`/`data-srcset`.
+ */
+export function srcsetUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  let best: { url: string; size: number } | undefined;
+  for (const candidate of value.split(",")) {
+    const [rawUrl, descriptor] = candidate.trim().split(/\s+/, 2);
+    if (!rawUrl) continue;
+    const size = Number((descriptor ?? "").replace(/[^\d.]/g, "")) || 1;
+    if (!best || size > best.size) best = { url: rawUrl, size };
+  }
+  return best?.url;
+}
+
+/** The page's social-card picture (`og:image` / `twitter:image`), when it is a usable raster. */
+export function socialImage(html: string, base: string): string | undefined {
+  const patterns = [
+    /<meta[^>]+(?:property|name)=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:image(?::secure_url)?["']/i,
+    /<meta[^>]+(?:property|name)=["']twitter:image(?::src)?["'][^>]*content=["']([^"']+)["']/i,
+  ];
+  for (const pattern of patterns) {
+    const url = cleanImageUrl(html.match(pattern)?.[1], base);
+    if (url) return url;
+  }
+  return undefined;
+}
+
 export interface PageImage {
   /** Offset of the <img> tag in the page. */
   at: number;
@@ -96,6 +126,8 @@ export function pageImages(html: string, base: string): PageImage[] {
       attr(tag, "data-src") ??
       attr(tag, "data-lazy-src") ??
       attr(tag, "data-original") ??
+      srcsetUrl(attr(tag, "data-srcset")) ??
+      srcsetUrl(attr(tag, "srcset")) ??
       attr(tag, "data-url") ??
       attr(tag, "src");
     const url = cleanImageUrl(raw, base);
@@ -119,7 +151,7 @@ export function firstImage(html: string | undefined, base: string): string | und
 export function postStarts(html: string): number[] {
   const starts: number[] = [];
   for (const match of html.matchAll(
-    /<article\b|<(?:div|li|section|table)\b[^>]*\bclass=["'](?:[^"']*\s)?(?:post|message|postbit|postcontainer)(?:\s[^"']*)?["']/gi,
+    /<article\b|<(?:div|li|section|table)\b[^>]*\bclass=["'](?:[^"']*\s)?(?:post[\w-]*|message[\w-]*)(?:\s[^"']*)?["']/gi,
   )) {
     starts.push(match.index ?? 0);
   }

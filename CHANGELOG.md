@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format is based on
   Fetish, …).
 - Adult-enabled configs get a mixed "New files" row (mainstream and 18+ interleaved) instead of
   whichever refresh batch happened to be newest.
+- File catalogs gain resolution (`4K`, `1080p`, `720p`) and type (`TV`, `Films`) genre pills, and
+  mainstream rows without a post picture get a Cinemeta poster.
+- The index reaches more of the catalogue: five more PornBB sections (amateur, movie and video
+  mega-threads, webcam, vintage), a bigger rotating dork pool (K2S/TezFiles formats, 4K, forum
+  dorks), and `FILE_INDEX_EXTRA_SEARCH` to ask a second search backend in the same refresh.
+- Previews are found more often: a single-post article's `og:image`/`twitter:image` cover stands in
+  when the body has no picture, and the widest `srcset` candidate wins over a thumbnail.
+- `/files` pages search results (`?p=`) as well as browsing.
 
 ### Fixed
 

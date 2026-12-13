@@ -881,6 +881,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const { quality, kind, lang } = fileFilters(req);
     // 18+ mode searches deeper: adult forums and tubes are queried and more results are kept.
     const limit = adult ? 120 : 60;
+    const page = Math.max(1, Number((req.query as { p?: string }).p ?? 1) || 1);
     // A visitor can bring their addon config (`?cfg=`) so pairing labels reflect their own accounts.
     const cfg = String((req.query as { cfg?: string }).cfg ?? "")
       .trim()
@@ -896,11 +897,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
-      candidates = q ? await searchFiles(viewConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+      candidates = q && page === 1 ? await searchFiles(viewConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
-    const filtered = candidates.filter((candidate) => {
+    // Live sources are queried once, for the first page; later pages page the index alone.
+    const filtered = (q && page > 1 ? [] : candidates).filter((candidate) => {
       if (!adult && !isSafeCandidate(candidate)) return false;
       if (!liveMatchesFilters(candidate.title, quality, kind, lang)) return false;
       const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
@@ -933,15 +935,17 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       });
 
     const state = await getIndex();
+    // One page of matches at a time: the index is paged for both browsing and searching.
+    const pageSize = adult ? 90 : 60;
     const searchOpts = {
-      limit,
+      limit: pageSize + 1,
+      offset: (page - 1) * pageSize,
       ...(hosterFilter ? { hoster: hosterFilter } : {}),
       ...(quality ? { quality } : {}),
       ...(kind ? { kind } : {}),
       ...(lang ? { lang } : {}),
     };
     const visible = entriesForMode(state.entries, mode);
-    const page = Math.max(1, Number((req.query as { p?: string }).p ?? 1) || 1);
     const browse = q
       ? undefined
       : browseFileIndex(
@@ -955,14 +959,30 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
             page,
           },
         );
-    const indexedEntries = q ? searchFileIndex(visible, q, searchOpts) : (browse?.entries ?? []);
+    const searched = q ? searchFileIndex(visible, q, searchOpts) : [];
+    const indexedEntries = q ? searched.slice(0, pageSize) : (browse?.entries ?? []);
     // Tell safe-mode visitors that more exists, without showing any of it.
     const hidden =
-      q && !adult ? Math.max(0, searchFileIndex(state.entries, q, searchOpts).length - indexedEntries.length) : 0;
+      q && !adult
+        ? Math.max(
+            0,
+            searchFileIndex(state.entries, q, { ...searchOpts, offset: 0, limit: 200 }).length -
+              searchFileIndex(visible, q, { ...searchOpts, offset: 0, limit: 200 }).length,
+          )
+        : 0;
     if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
     const indexed = indexedEntries.map((entry) => entryToView(base, entry, viewConfig));
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
-    const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, adult ? 150 : 80);
+    const firstPage = !q || page === 1;
+    const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(
+      0,
+      firstPage ? (adult ? 150 : 80) : pageSize,
+    );
+    const paged = q
+      ? { page, hasMore: searched.length > pageSize }
+      : browse
+        ? { page: browse.page, hasMore: browse.hasMore }
+        : undefined;
 
     reply.header("x-robots-tag", "noindex, nofollow").header("cache-control", "private, no-store");
     sendHtml(
@@ -975,7 +995,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         ...(kind ? { kind } : {}),
         ...(lang ? { lang } : {}),
         hidden,
-        ...(browse ? { browse: { page: browse.page, hasMore: browse.hasMore } } : {}),
+        ...(paged ? { browse: paged } : {}),
         ...(lastRefresh ? { health: lastRefresh } : {}),
         overview: {
           ...fileIndexOverview(visible),

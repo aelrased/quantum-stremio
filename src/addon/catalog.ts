@@ -7,7 +7,9 @@ import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/an
 import { adultEnabled, animeEnabled } from "../core/config.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
-import { indexedRecent, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
+import { indexedRecent, isSafeCandidate, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
+import { looksMainstream } from "../sources/files/safety.js";
+import { posterQueryFor } from "../server/posters.js";
 import { archiveSource } from "../sources/torrent/archive.js";
 import { runSearch } from "../pipeline/search.js";
 import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
@@ -29,20 +31,45 @@ export interface CatalogExtra {
   skip?: number;
 }
 
-/** Genre pills that name a hoster; the rest of `FILE_GENRES` are content words. */
+/** Genre pills that name a hoster; the rest of `FILE_GENRES` are content or quality words. */
 const FILE_GENRE_HOSTER: Record<string, string> = {
   FileJoker: "filejoker",
   K2S: "keep2share",
   TezFiles: "tezfiles",
   GoFile: "gofile",
   Bunkr: "bunkr",
+  Turbo: "turbo",
   "Turbo.cr": "turbo",
 };
 
-function fileGenreFilter(genre: string | undefined): { hoster?: string; word?: string } {
+/** Genre pills that filter the release instead of its title text. */
+const FILE_GENRE_QUALITY: Record<string, string> = {
+  "4K": "2160p",
+  "1080p": "1080p",
+  "720p": "720p",
+};
+
+const FILE_GENRE_KIND: Record<string, "movie" | "series"> = {
+  TV: "series",
+  Films: "movie",
+};
+
+/** Read the browse-row filters a genre pill asks for, and any word to add to a text search. */
+function fileGenreFilter(genre: string | undefined): {
+  hoster?: string;
+  word?: string;
+  quality?: string;
+  kind?: "movie" | "series";
+  extraTerms?: string[];
+} {
   if (!genre) return {};
   const hoster = FILE_GENRE_HOSTER[genre];
-  return hoster ? { hoster } : { word: genre };
+  if (hoster) return { hoster };
+  const quality = FILE_GENRE_QUALITY[genre];
+  if (quality) return { quality };
+  const kind = FILE_GENRE_KIND[genre];
+  if (kind) return { kind };
+  return { word: genre, extraTerms: [genre] };
 }
 
 export function sceneToMeta(scene: AdultScene): AddonMeta {
@@ -332,12 +359,13 @@ async function handleCatalogInner(
     const genre = extra.genre?.trim();
     const adult = adultEnabled(config);
     const browsing = id === "quantum-files-recent" || !search;
+    const { extraTerms, ...recentFilter } = fileGenreFilter(genre);
     let candidates: Candidate[] = [];
     try {
       if (browsing) {
         // Paged over the whole index, with one row per release. Adult-enabled configs get a mix
         // of mainstream and adult rows instead of whichever refresh batch happened to be newest.
-        candidates = await indexedRecent(skip + 60, adult ? "mixed" : "safe", skip, fileGenreFilter(genre));
+        candidates = await indexedRecent(skip + 60, adult ? "mixed" : "safe", skip, recentFilter);
         if (adult && skip === 0) {
           try {
             candidates.push(...(await pornddRecent({ config, ...ctx }, 20)));
@@ -350,9 +378,9 @@ async function handleCatalogInner(
           config,
           {
             type: "movie",
-            title: search || genre || "onlyfans",
+            title: search || recentFilter.word || "onlyfans",
             adult,
-            ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
+            ...(search && extraTerms ? { extraTerms } : {}),
           },
           ctx,
           Math.min(200, skip + 60),
@@ -371,7 +399,20 @@ async function handleCatalogInner(
       if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
       return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
     });
-    const metas = withPreviews.map(candidateToMeta);
+    // Mainstream releases without a post picture get a Cinemeta poster, resolved lazily by the
+    // poster route when Stremio asks for the image. Adult rows never get a poster lookup.
+    const withArt = withPreviews.map((candidate) => {
+      if (candidate.poster || !isSafeCandidate(candidate) || !looksMainstream(candidate.title)) return candidate;
+      const query = posterQueryFor(candidate.title);
+      if (!query) return candidate;
+      const params = new URLSearchParams({
+        t: query.title,
+        k: query.type,
+        ...(query.year ? { y: String(query.year) } : {}),
+      });
+      return { ...candidate, poster: `${deps.baseUrl}/files/poster?${params.toString()}` };
+    });
+    const metas = withArt.map(candidateToMeta);
     return { metas: browsing ? metas.slice(0, 60) : metas.slice(skip, skip + 60) };
   }
 

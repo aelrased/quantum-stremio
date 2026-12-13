@@ -179,6 +179,8 @@ function cleanEntryTitle(title: string, url: string): string {
 
 export interface FileIndexSearchOptions {
   limit?: number;
+  /** Skip this many ranked matches, for paging. */
+  offset?: number;
   hoster?: string;
   minCoverage?: number;
   /** Only this resolution: "2160p", "1080p", "720p" or "sd" (anything lower or unknown). */
@@ -281,6 +283,7 @@ export function searchFileIndex(
   const tokens = significantTokens(query);
   if (!tokens.length) return [];
   const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
+  const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
   const minCoverage = opts.minCoverage ?? 0.6;
   const phrase = normalizeText(query);
   const run = (fuzzy: boolean) => {
@@ -302,7 +305,7 @@ export function searchFileIndex(
   };
   let scored = run(false);
   if (!scored.length) scored = run(true);
-  return scored.slice(0, limit).map((hit) => hit.entry);
+  return scored.slice(offset, offset + limit).map((hit) => hit.entry);
 }
 
 /** Entries matching only the quality/kind filters, for browsing without a query. */

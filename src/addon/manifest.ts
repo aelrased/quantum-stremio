@@ -95,15 +95,20 @@ const ADULT_GENRES = [
 ];
 
 const FILE_GENRES = [
+  "4K",
+  "1080p",
+  "720p",
+  "TV",
+  "Films",
   "FileJoker",
-  "OnlyFans",
-  "Megathreads",
-  "Fetish",
   "K2S",
   "TezFiles",
   "GoFile",
   "Bunkr",
   "Turbo.cr",
+  "OnlyFans",
+  "Megathreads",
+  "Fetish",
 ];
 
 /** "user/my-list-slug" -> "My list slug". */

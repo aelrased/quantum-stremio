@@ -8,7 +8,13 @@ import { hosterPlayable } from "../hosters/index.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
-import { loadFileIndex, normalizeFileUrl, searchFileIndex, type FileIndexEntry } from "./index-store.js";
+import {
+  filterFileIndex,
+  loadFileIndex,
+  normalizeFileUrl,
+  searchFileIndex,
+  type FileIndexEntry,
+} from "./index-store.js";
 
 export function filesEnabled(config: Config): boolean {
   return config.files?.enabled !== false;
@@ -137,7 +143,8 @@ function entryToCandidate(entry: FileIndexEntry): Candidate {
 }
 
 /** Anchors that name the action instead of the file ("Click here to watch"). */
-const GENERIC_TITLE = /^(?:click\s+here|click\s+to|watch\s+here|watch\s+now|download\s+now|play\s+now|stream\s+online|download\s+(?:from|via))\b/i;
+const GENERIC_TITLE =
+  /^(?:click\s+here|click\s+to|watch\s+here|watch\s+now|download\s+now|play\s+now|stream\s+online|download\s+(?:from|via))\b/i;
 
 /** "Download file X" / "DOWNLOAD --->>> X" → "X"; a bare "Download" anchor carries no title. */
 export function cleanIndexTitle(title: string): string {
@@ -205,9 +212,7 @@ export function recentTitleKey(title: string): string {
 
 /** Rows the "new files" catalogs may show: a usable title, newest first, one per release. */
 function recentList(entries: FileIndexEntry[]): FileIndexEntry[] {
-  const sorted = entries
-    .slice()
-    .sort((a, b) => b.addedAt - a.addedAt || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const sorted = entries.slice().sort((a, b) => b.addedAt - a.addedAt || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
   const seen = new Set<string>();
   const out: FileIndexEntry[] = [];
   for (const entry of sorted) {
@@ -229,6 +234,10 @@ export interface RecentFilter {
   hoster?: string;
   /** Only entries whose title contains this word, case-insensitive. */
   word?: string;
+  /** Only this resolution: "2160p", "1080p", "720p" or "sd". */
+  quality?: string;
+  /** Only films (no season/episode marker) or only TV (has one). */
+  kind?: "movie" | "series";
 }
 
 const recentCache = new WeakMap<FileIndexEntry[], Map<RecentMode, FileIndexEntry[]>>();
@@ -283,6 +292,12 @@ export async function indexedRecent(
     if (filter.word) {
       const word = filter.word.toLowerCase();
       list = list.filter((entry) => entry.title.toLowerCase().includes(word));
+    }
+    if (filter.quality || filter.kind) {
+      list = filterFileIndex(list, {
+        ...(filter.quality ? { quality: filter.quality } : {}),
+        ...(filter.kind ? { kind: filter.kind } : {}),
+      });
     }
     const start = Math.max(0, Math.trunc(offset));
     const take = Math.max(1, Math.min(200, Math.trunc(limit)));

@@ -65,7 +65,8 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `scnlog-movies` / `scnlog-tv` | RSS, 5 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
 | `scnlog-foreign` | RSS, 3 feed pages, articles followed | SCNLOG foreign-language film and TV |
 | `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
-| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
+| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). |
+| `pornbb-amateur`, `pornbb-movie-mega`, `pornbb-video-mega`, `pornbb-webcam`, `pornbb-vintage` | page (`{offset}`, step 50), follow | PornBB amateur, mega-thread, webcam and vintage sections (adult). The JAV and idol sections are left out because their product codes are blocked as minor-coded material. |
 
 Paged RSS presets read WordPress feed pages (`?paged=2…`); listing presets use `{page}` (1, 2, 3…)
 or `{offset}` (0, `step`, 2·`step`…, for phpBB-style `f3-50.html` listings) — operators can use
@@ -73,6 +74,13 @@ both templates in `FILE_INDEX_PAGES` too. These sites change addresses often; ch
 relying on a preset. For a one-off deep
 backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm run index:files --
 --presets` (max 50).
+
+### Browsing
+
+`/files` pages the newest index entries 60 at a time (`?p=2…`), and a search is paged the same way
+instead of stopping at the first screen. In Stremio, "New files" and "Adult new" page the whole
+index with `skip`, one row per release, and their genre pills filter by hoster or word and by
+resolution (`4K`, `1080p`, `720p`) or type (`TV`, `Films`).
 
 Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
 StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
@@ -88,7 +96,7 @@ and searchable.
 
 A dork is a search query, such as `"filejoker" 1080p`, sent to a search backend. Hits that are
 file-host URLs are recorded directly. Hits on other (third-party) pages are fetched and scanned for
-hoster links, at most 40 page fetches per refresh.
+hoster links, at most 40 page fetches per refresh (`FILE_INDEX_DORK_PAGE_FETCHES`, 1–200).
 
 | Backend | Configure | Notes |
 | --- | --- | --- |
@@ -100,6 +108,12 @@ hoster links, at most 40 page fetches per refresh.
 `FILE_INDEX_SEARCH` picks a backend. When unset, the order is `google` → `brave_api` → `searx` →
 `brave`, depending on which credentials exist.
 
+`FILE_INDEX_EXTRA_SEARCH` asks a **second** backend the same dorks in the same refresh, labelled
+`Extra (<backend>): <dork>` in the source report. Pair a metered backend (`brave_api`) with a free
+local one (`searx`) to reach two indexes without spending more quota; the result pages share the
+same fetch budget, and each URL is only fetched once. A 429 from the extra backend skips it for the
+rest of the run.
+
 `FILE_INDEX_DORKS` accepts a JSON array, one query per line, or `auto` for the built-in starter list
 (12 queries such as `site:filejoker.net 1080p` and `"filejoker" 2160p`). Up to 40 dorks of at most
 200 characters each. `FILE_INDEX_DORK_RESULTS` (1–50, default 10) caps results per dork.
@@ -107,9 +121,10 @@ hoster links, at most 40 page fetches per refresh.
 
 ### Rotation
 
-`FILE_INDEX_DORKS=auto` rotates through a built-in pool of about 50 dorks — FileJoker by format,
-FileJoker/K2S/TezFiles by studio and niche, and mainstream Rapidgator/Nitroflare/DDownload/1fichier
-film and TV queries — together with their first three result pages. Each refresh runs
+`FILE_INDEX_DORKS=auto` rotates through a built-in pool of about 70 dorks — FileJoker by format,
+FileJoker/K2S/TezFiles by studio, niche and forum (`site:planetsuzy.org`, `site:vipergirls.to`,
+…), and mainstream Rapidgator/Nitroflare/DDownload/1fichier/GoFile/Pixeldrain film and TV queries —
+together with their first three result pages. Each refresh runs
 `FILE_INDEX_DORKS_PER_RUN` of those (query, page) pairs (4 for `auto`), chosen from the clock, so the
 whole pool is covered every few days without any stored state and within a small API quota
 (4 per 2-hour refresh ≈ 1,450 Brave API queries a month). An explicit list without
@@ -126,7 +141,7 @@ whole pool is covered every few days without any stored state and within a small
 | Listing pages | 1–50 (templated) or up to 20 (`rel=next`). |
 | Threads followed | 20 per listing page, `FILE_INDEX_THREAD_BUDGET` per refresh (180 default, 2000 max), split evenly between the sources that follow threads (unused shares roll over). Thread links: XenForo `/threads/`, phpBB `viewtopic` and `-t123.html`, vBulletin `showthread.php`. |
 | Repeat fetches | Articles and threads already harvested are remembered (up to 50,000 per process) and skipped on later refreshes, so each run spends its budget on new posts. |
-| Dork result pages fetched | 40 per refresh. |
+| Dork result pages fetched | `FILE_INDEX_DORK_PAGE_FETCHES` per refresh (40 default, 200 max), shared by the primary and extra backend. |
 | robots.txt | Checked before every feed, listing, thread and result-page fetch (RFC 9309: our `quantumstremio` group, else `*`; longest rule wins; `*`/`$` wildcards). Missing robots.txt allows; an unreachable one (network error, 5xx) skips that fetch. Cached 6 h per origin. |
 | File hosts | Never fetched by the indexer, whatever robots.txt says. |
 | Pause between dorks | 1.2 s. |
@@ -158,7 +173,9 @@ Each link goes through these checks before it is stored:
    Akiba and idol sources; JAV product codes, FC2, gravure and Japanese-script titles among adult
    results). The same rule drops such entries when the index is read and from live results.
 6. **Preview (optional):** the first content image of the post the link sits in (the post starts at
-   its heading or forum post container), or the first image of a feed item. Logos, avatars,
+   its heading or forum post container), or the first image of a feed item. On a single-post
+   article, the cover in `og:image`/`twitter:image` stands in when the body has no picture. The
+   widest `srcset`/`data-srcset` candidate wins over a thumbnail placeholder. Logos, avatars,
    smilies, images under 100 px, file-host branding, private hosts and images repeated three or
    more times on the page are skipped. Only the image's address is stored, never the picture.
 
