@@ -114,7 +114,7 @@ function listTitle(ref: string): string {
 }
 
 export function buildManifest(baseUrl: string, config: Config, name?: string): Manifest {
-  const logo = `${baseUrl}/assets/icon.png`;
+  const logo = `${baseUrl}/assets/icon-256.png`;
   const adult = adultEnabled(config);
   const files = fileCatalogsEnabled(config);
   const catalogs: Manifest["catalogs"] = [

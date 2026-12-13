@@ -129,7 +129,7 @@ function feature(iconName: IconName, title: string, text: string): string {
 function heroMockup(baseUrl: string): string {
   const stream = (quality: string, lines: string[], badges: string[], primary = false) =>
     `<li class="mock-stream${primary ? " primary" : ""}">
-      <span class="mock-q"><img src="${esc(assetUrl(baseUrl, "icon.webp"))}" alt="" width="18" height="18"/>Quantum<b>${esc(quality)}</b></span>
+      <span class="mock-q"><img src="${esc(assetUrl(baseUrl, "icon-64.webp"))}" alt="" width="18" height="18"/>Quantum<b>${esc(quality)}</b></span>
       <span class="mock-lines">${lines.map((l) => `<span>${esc(l)}</span>`).join("")}</span>
       <span class="mock-badges">${badges.map((b) => `<i>${esc(b)}</i>`).join("")}</span>
     </li>`;

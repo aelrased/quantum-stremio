@@ -421,7 +421,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .send(asset.body);
   });
 
-  app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon.png", 301));
+  app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon-64.png", 301));
 
   app.get("/sitemap.xml", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
@@ -953,7 +953,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   <ShortName>Quantum files</ShortName>
   <Description>Search the Quantum file-host index</Description>
   <InputEncoding>UTF-8</InputEncoding>
-  <Image width="64" height="64" type="image/png">${xml(base)}/assets/icon.png</Image>
+  <Image width="64" height="64" type="image/png">${xml(base)}/assets/icon-64.png</Image>
   <Url type="text/html" method="get" template="${xml(base)}/files?q={searchTerms}"/>
   <Url type="application/rss+xml" template="${xml(base)}/files/feed.xml?q={searchTerms}"/>
 </OpenSearchDescription>

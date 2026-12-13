@@ -221,7 +221,14 @@ test("SEO, assets and footer surfaces are served", async () => {
 
     const home = await app.inject({ url: "/" });
     assert.ok(home.body.includes("site-footer"));
-    assert.ok(home.body.includes("assets/icon.webp"));
+    // Pages use the small icon, never the 512 px originals (kept only for old links).
+    assert.ok(home.body.includes("assets/icon-64.webp"));
+    assert.ok(!/assets\/icon\.(?:png|webp)/.test(home.body), "no 512 px icon on pages");
+    for (const name of ["icon-64.png", "icon-64.webp", "icon-180.png", "icon-256.png"]) {
+      assert.equal((await app.inject({ url: `/assets/${name}` })).statusCode, 200, name);
+    }
+    const manifest = (await app.inject({ url: "/manifest.json" })).json();
+    assert.match(manifest.logo, /\/assets\/icon-256\.png$/);
     assert.ok(home.body.includes("Skip to content"));
     assert.ok(home.body.includes("files indexed") || home.body.includes("Index warming up"));
   } finally {

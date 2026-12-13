@@ -132,6 +132,31 @@ if (deep) {
       },
     },
     {
+      name: "performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB)",
+      run: async () => {
+        const timed = async (path: string) => {
+          const started = Date.now();
+          await (await get(path)).arrayBuffer();
+          return Date.now() - started;
+        };
+        // The Matrix was just searched above, so this one is served warm.
+        const warm = await timed("/stream/movie/tt0133093.json");
+        assert(warm <= 2_000, `warm stream took ${warm} ms`);
+        const files = await timed("/files?q=matrix");
+        assert(files <= 2_000, `file search took ${files} ms`);
+        const page = await get("/configure");
+        const html = await page.text();
+        let bytes = html.length;
+        const assets = new Set(
+          [...html.matchAll(/(?:src|href)="(?:https?:\/\/[^/"]+)?(\/assets\/[^"]+)"/g)]
+            .map((m) => m[1] as string)
+            .filter((a) => !a.includes("icon-180")),
+        );
+        for (const asset of assets) bytes += (await (await get(asset)).arrayBuffer()).byteLength;
+        assert(bytes <= 200_000, `Configure weighs ${Math.round(bytes / 1000)} KB`);
+      },
+    },
+    {
       name: "a file preview loads",
       run: async () => {
         for (const mode of ["safe", "adult"]) {

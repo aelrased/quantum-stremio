@@ -58,7 +58,7 @@ function header(baseUrl: string, active: NavKey): string {
     `<a href="${esc(href)}"${active === key ? ' aria-current="page"' : ""}>${esc(label)}</a>`;
   return `<header class="site-header">
   <div class="container">
-    <a class="brand" href="${esc(baseUrl)}/" aria-label="Quantum home"><img src="${esc(assetUrl(baseUrl, "icon.webp"))}" alt="" width="30" height="30"/><span>Quantum</span></a>
+    <a class="brand" href="${esc(baseUrl)}/" aria-label="Quantum home"><img src="${esc(assetUrl(baseUrl, "icon-64.webp"))}" alt="" width="30" height="30"/><span>Quantum</span></a>
     <nav class="nav" aria-label="Main">
       ${link(`${baseUrl}/`, "Overview", "home")}
       ${link(`${baseUrl}/configure`, "Configure", "configure")}
@@ -106,7 +106,7 @@ const DEFAULT_DESCRIPTION =
 export function shell(opts: ShellOptions): string {
   const { baseUrl } = opts;
   const description = opts.description ?? DEFAULT_DESCRIPTION;
-  const png = `${baseUrl}/assets/icon.png`;
+  const png = `${baseUrl}/assets/icon-256.png`;
   const scripts = ["site.js", ...(opts.scripts ?? [])]
     .map((name) => `<script src="${esc(assetUrl(baseUrl, name))}" defer></script>`)
     .join("");
@@ -118,8 +118,8 @@ export function shell(opts: ShellOptions): string {
 <meta name="theme-color" content="#0a0c10"/>
 <meta name="color-scheme" content="dark"/>
 ${opts.noindex ? '<meta name="robots" content="noindex,nofollow"/>' : ""}
-<link rel="icon" type="image/png" href="${esc(png)}"/>
-<link rel="apple-touch-icon" href="${esc(png)}"/>
+<link rel="icon" type="image/png" sizes="64x64" href="${esc(assetUrl(baseUrl, "icon-64.png"))}"/>
+<link rel="apple-touch-icon" href="${esc(assetUrl(baseUrl, "icon-180.png"))}"/>
 <link rel="stylesheet" href="${esc(assetUrl(baseUrl, "site.css"))}"/>
 <link rel="search" type="application/opensearchdescription+xml" title="Quantum files" href="${esc(baseUrl)}/opensearch.xml"/>
 <meta property="og:type" content="website"/>

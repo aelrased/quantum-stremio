@@ -12,6 +12,11 @@ export interface StaticAsset {
 const TYPES: Record<string, string> = {
   "icon.png": "image/png",
   "icon.webp": "image/webp",
+  // Sized copies of the icon: pages use these instead of the 512 px originals (kept for old links).
+  "icon-64.png": "image/png",
+  "icon-64.webp": "image/webp",
+  "icon-180.png": "image/png",
+  "icon-256.png": "image/png",
   "background.svg": "image/svg+xml",
   "site.css": "text/css; charset=utf-8",
   "site.js": "text/javascript; charset=utf-8",

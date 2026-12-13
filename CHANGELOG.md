@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Pages load a 3 KB icon instead of the 512 px originals (92 KB WebP plus a 370 KB PNG as the
+  favicon): sized copies for the header (64 px WebP), favicon (64 px PNG), touch icon (180 px)
+  and Stremio logo / link previews (256 px). The originals stay available for old links.
+- Performance budgets are written down (AGENTS.md) from measurements on qntm.sh, and
+  `npm run smoke -- <url> --deep` now enforces the warm-stream, file-search and page-weight ones.
+
 - Subtitles come in your preferred languages first (the ones picked under Results → Languages),
   in the order you chose, with the rest after.
 
