@@ -360,6 +360,11 @@ export function extractPageEntries(html: string, pageUrl: string, source: string
     if (!href || !hosterIdForUrl(href)) continue;
     const anchor = cleanAnchorText(match[2] ?? "");
     const image = imageAt(match.index ?? 0) ?? cover;
+    // Some forums paste the hoster URL as the link text ("https://filejoker.net/abc123").
+    if (/^https?:\/\//i.test(anchor)) {
+      push(href, titleForLink(href, headingBefore(match.index ?? 0) || pageTitle), image);
+      continue;
+    }
     if (GENERIC_ANCHOR.test(anchor)) {
       // "Download" alone: the post heading, or the page title, names the release.
       push(href, headingBefore(match.index ?? 0), image);

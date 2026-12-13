@@ -1159,6 +1159,15 @@ test("preview pictures: each link keeps the first content image of its own post"
   assert.equal(byFile["Show.S01E02.1080p.mkv"], "https://picimg.net/cover-two.jpg");
   assert.equal(byFile["Show.S01E03.1080p.mkv"], undefined, "no picture is borrowed from another post");
 
+  // A link whose text is the hoster URL takes the post or page title instead of a file id.
+  const urlAnchor = extractPageEntries(
+    `<html><head><title>Collection Films Feature Vignettes</title></head><body>
+      <a href="https://filejoker.net/84dxqdorou33">https://filejoker.net/84dxqdorou33</a></body></html>`,
+    "https://forum.example/183980-collection-films.html",
+    "Forum",
+  );
+  assert.equal(urlAnchor[0]?.title, "Collection Films Feature Vignettes");
+
   // Chrome is skipped: logos, avatars, smilies, tiny images, file-host branding, private hosts.
   assert.deepEqual(
     pageImages(html, "https://forum.example/").map((i) => i.url),
