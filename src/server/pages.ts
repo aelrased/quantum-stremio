@@ -531,9 +531,11 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         ${field("tpdb", "ThePornDB API key", secret("tpdb"))}
         ${field("stashKey", "StashDB API key", secret("stashKey"))}
         ${field("stashUrl", "StashDB GraphQL URL", input("stashUrl", 'type="url" inputmode="url" placeholder="https://stashdb.org/graphql"'))}
+        ${field("fansdb", "FansDB API key", secret("fansdb"), "Creator-focused metadata (OnlyFans, Fansly, ManyVids). Invite-only; find the key in your FansDB profile.")}
       </div>
       ${toggle("webAdult", "Direct site search", "Searches tube sites via yt-dlp on the server")}
       ${toggle("showInMain", "Include adult sources in ordinary movie searches")}
+      ${toggle("discreet", "Discreet catalog covers", "Show a neutral 18+ cover in catalog rows; the detail page still shows the real poster and metadata")}
     </section>
   </form>
 

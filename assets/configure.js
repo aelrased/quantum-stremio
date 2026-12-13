@@ -269,6 +269,7 @@
         adult.showInMain === true ||
         adult.web?.enabled === true ||
         Boolean(adult.tpdb) ||
+        Boolean(adult.fansdb) ||
         Boolean(adult.stashdb?.key));
     setChecked("adultCatalogs", adultOn);
     // An existing link with adult content on was already confirmed when it was made.
@@ -279,10 +280,12 @@
     );
     setChecked("libraryCatalog", cfg.library === true);
     setVal("tpdb", adult.tpdb || "");
+    setVal("fansdb", adult.fansdb || "");
     setVal("stashKey", adult.stashdb?.key || "");
     setVal("stashUrl", adult.stashdb?.url || "");
     setChecked("webAdult", adult.web?.enabled === true);
     setChecked("showInMain", adult.showInMain === true);
+    setChecked("discreet", adult.discreet === true);
 
     setVal("smgCookie", files.smgCookie || "");
     setChecked("pornddEnabled", files.porndd !== false);
@@ -474,18 +477,23 @@
     // Adult (opt-in).
     const adult = clone(cfg.adult) || {};
     const tpdb = val("tpdb");
+    const fansdb = val("fansdb");
     const stashKey = val("stashKey");
     const stashUrl = val("stashUrl");
     markInvalid($("stashUrl"), Boolean(stashUrl) && !validUrl(stashUrl));
     if (stashUrl && !validUrl(stashUrl)) errors.push("StashDB: enter a valid http(s) URL.");
     if (tpdb) adult.tpdb = tpdb;
     else delete adult.tpdb;
+    if (fansdb) adult.fansdb = fansdb;
+    else delete adult.fansdb;
     if (stashKey) adult.stashdb = { ...(stashUrl && validUrl(stashUrl) ? { url: stashUrl } : {}), key: stashKey };
     else delete adult.stashdb;
     if (checked("webAdult")) adult.web = { ...(adult.web || {}), enabled: true };
     else if (adult.web) adult.web.enabled = false;
     if (checked("showInMain")) adult.showInMain = true;
     else delete adult.showInMain;
+    if (checked("discreet")) adult.discreet = true;
+    else delete adult.discreet;
     delete adult.enabled;
     if (checked("adultCatalogs") && !checked("adultAge")) {
       errors.push("Confirm you are 18 or older to turn on adult catalogs.");
@@ -979,7 +987,7 @@
   });
 
   // Entering adult credentials is an explicit opt-in; reflect it in the catalog switch.
-  for (const id of ["tpdb", "stashKey", "webAdult", "showInMain"]) {
+  for (const id of ["tpdb", "fansdb", "stashKey", "webAdult", "showInMain"]) {
     $(id)?.addEventListener("change", () => {
       const el = $(id);
       const on = el.type === "checkbox" ? el.checked : Boolean(el.value.trim());

@@ -3,6 +3,7 @@ import { parseReleaseName } from "../../core/title.js";
 import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
 
 const DEFAULT_URL = "https://stashdb.org/graphql";
+const FANSDB_URL = "https://fansdb.cc/graphql";
 const CACHE_TTL = 10 * 60_000;
 
 const searchCache = createCache<AdultScene[]>({ max: 400, ttlMs: CACHE_TTL });
@@ -69,15 +70,15 @@ const FIND_QUERY = `
 `;
 
 const RECENT_QUERY = `
-  query QuantumRecent($perPage: Int!) {
-    queryScenes(input: { page: 1, per_page: $perPage, direction: DESC, sort: DATE }) {
+  query QuantumRecent($perPage: Int!, $page: Int!) {
+    queryScenes(input: { page: $page, per_page: $perPage, direction: DESC, sort: DATE }) {
       count
       scenes { ${SCENE_FIELDS} }
     }
   }
 `;
 
-function mapScene(item: StashScene): AdultScene {
+function mapScene(item: StashScene, provider: "stashdb" | "fansdb", prefix: "s" | "f"): AdultScene {
   const id = item.id ?? "unknown";
   const title = item.title ?? "Untitled";
   const parsed = parseReleaseName(title);
@@ -89,8 +90,8 @@ function mapScene(item: StashScene): AdultScene {
   const date = item.date;
   const year = date ? Number(date.slice(0, 4)) : parsed.year;
   return {
-    provider: "stashdb",
-    id: `quantum:s:${id}`,
+    provider,
+    id: `quantum:${prefix}:${id}`,
     title,
     ...(date ? { date } : {}),
     ...(year ? { year } : {}),
@@ -111,6 +112,7 @@ async function graphql(
   key: string,
   query: string,
   variables: Record<string, unknown>,
+  label: string,
 ): Promise<StashSearchResponse | undefined> {
   try {
     const response = await ctx.http.json<StashSearchResponse>(url, {
@@ -127,62 +129,101 @@ async function graphql(
       publicOnly: true,
     });
     if (response.errors?.length) {
-      ctx.logger.debug({ errors: response.errors, source: "stashdb" }, "StashDB GraphQL errors");
+      ctx.logger.debug({ errors: response.errors, source: label }, `${label} GraphQL errors`);
       return undefined;
     }
     return response;
   } catch (error) {
-    ctx.logger.debug({ err: String(error), source: "stashdb" }, "StashDB request failed");
+    ctx.logger.debug({ err: String(error), source: label }, `${label} request failed`);
     return undefined;
   }
 }
 
-export function createStashdbProvider(key: string | undefined, url: string | undefined): AdultProvider {
+export interface StashboxOptions {
+  id: "stashdb" | "fansdb";
+  label: string;
+  endpoint: string;
+  key: string | undefined;
+  prefix: "s" | "f";
+}
+
+/** Shared client for StashDB and FansDB: same GraphQL protocol, different endpoint and ids. */
+export function createStashboxProvider(options: StashboxOptions): AdultProvider {
+  const { id, label, endpoint, key, prefix } = options;
+  const cacheKeyFor = (...parts: Array<string | number | undefined>) =>
+    cacheKey([id, endpoint, ...parts.filter((part): part is string | number => part !== undefined)]);
   return {
-    id: "stashdb",
-    label: "StashDB",
+    id,
+    label,
     enabled(_config) {
       return Boolean(key);
     },
     async search(query, ctx, limit): Promise<AdultScene[]> {
-      // The key and the URL always come as a pair; see buildAdultProviders.
-      const apiKey = key;
-      const endpoint = url ?? DEFAULT_URL;
-      if (!apiKey || !query.trim()) return [];
-      return searchCache.getOrSet(cacheKey(["stashdb", endpoint, query.toLowerCase(), limit]), CACHE_TTL, async () => {
-        const response = await graphql(ctx, endpoint, apiKey, SEARCH_QUERY, {
-          term: query,
-          limit: Math.min(40, Math.max(10, limit)),
-        });
-        return (response?.data?.searchScenes?.scenes ?? []).map(mapScene);
+      if (!key || !query.trim()) return [];
+      return searchCache.getOrSet(cacheKeyFor("search", query.toLowerCase(), limit), CACHE_TTL, async () => {
+        const response = await graphql(
+          ctx,
+          endpoint,
+          key,
+          SEARCH_QUERY,
+          { term: query, limit: Math.min(40, Math.max(10, limit)) },
+          label,
+        );
+        return (response?.data?.searchScenes?.scenes ?? []).map((scene) => mapScene(scene, id, prefix));
       });
     },
     async find(metaId, ctx): Promise<AdultScene | undefined> {
-      if (!metaId.startsWith("quantum:s:")) return undefined;
-      const id = metaId.slice("quantum:s:".length);
-      // The key and the URL always come as a pair; see buildAdultProviders.
-      const apiKey = key;
-      const endpoint = url ?? DEFAULT_URL;
-      if (!apiKey || !id) return undefined;
-      return findCache.getOrSet(cacheKey(["stashdb-find", endpoint, id]), 6 * 60 * 60_000, async () => {
-        const response = await graphql(ctx, endpoint, apiKey, FIND_QUERY, { id });
-        return response?.data?.findScene ? mapScene(response.data.findScene) : undefined;
+      if (!metaId.startsWith(`quantum:${prefix}:`)) return undefined;
+      const sceneId = metaId.slice(`quantum:${prefix}:`.length);
+      if (!key || !sceneId) return undefined;
+      return findCache.getOrSet(cacheKeyFor("find", sceneId), 6 * 60 * 60_000, async () => {
+        const response = await graphql(ctx, endpoint, key, FIND_QUERY, { id: sceneId }, label);
+        return response?.data?.findScene ? mapScene(response.data.findScene, id, prefix) : undefined;
       });
     },
-    async recent(ctx, limit, genre): Promise<AdultScene[]> {
-      // The key and the URL always come as a pair; see buildAdultProviders.
-      const apiKey = key;
-      const endpoint = url ?? DEFAULT_URL;
-      if (!apiKey) return [];
-      if (genre) return this.search ? this.search(genre, ctx, limit) : [];
-      return searchCache.getOrSet(cacheKey(["stashdb-recent", endpoint, limit]), CACHE_TTL, async () => {
-        const response = await graphql(ctx, endpoint, apiKey, RECENT_QUERY, {
-          perPage: Math.min(40, Math.max(10, limit)),
-        });
-        return (response?.data?.queryScenes?.scenes ?? []).map(mapScene);
+    async recent(ctx, limit, genre, page = 1): Promise<AdultScene[]> {
+      if (!key) return [];
+      if (genre) {
+        const scenes = this.search ? await this.search(genre, ctx, Math.min(40, Math.max(10, limit * page))) : [];
+        return scenes.slice((page - 1) * limit, page * limit);
+      }
+      return searchCache.getOrSet(cacheKeyFor("recent", limit, page), CACHE_TTL, async () => {
+        const response = await graphql(
+          ctx,
+          endpoint,
+          key,
+          RECENT_QUERY,
+          {
+            perPage: Math.min(40, Math.max(10, limit)),
+            page: Math.max(1, Math.trunc(page)),
+          },
+          label,
+        );
+        return (response?.data?.queryScenes?.scenes ?? []).map((scene) => mapScene(scene, id, prefix));
       });
     },
   };
 }
 
+export function createStashdbProvider(key: string | undefined, url: string | undefined): AdultProvider {
+  return createStashboxProvider({
+    id: "stashdb",
+    label: "StashDB",
+    endpoint: url ?? DEFAULT_URL,
+    key,
+    prefix: "s",
+  });
+}
+
+export function createFansdbProvider(key: string | undefined): AdultProvider {
+  return createStashboxProvider({
+    id: "fansdb",
+    label: "FansDB",
+    endpoint: FANSDB_URL,
+    key,
+    prefix: "f",
+  });
+}
+
 export const STASHDB_DEFAULT_URL = DEFAULT_URL;
+export const FANSDB_DEFAULT_URL = FANSDB_URL;

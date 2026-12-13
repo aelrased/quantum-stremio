@@ -43,6 +43,8 @@ interface TpdbScene {
   background?: TpdbImage;
   posters?: TpdbImage;
   duration?: number | null;
+  trailer?: string | null;
+  rating?: number | null;
   url?: string;
   performers?: TpdbPerformer[];
   site?: TpdbSite;
@@ -88,6 +90,7 @@ function mapScene(item: TpdbScene, kind: TpdbKind): AdultScene {
   const background = firstUrl(item.background?.full, item.background?.large, poster);
   const performers = (item.performers ?? []).map((p) => p.name).filter((name): name is string => Boolean(name));
   const tags = (item.tags ?? []).map((t) => t.name).filter((name): name is string => Boolean(name));
+  const trailer = firstUrl(item.trailer);
   return {
     provider: "tpdb",
     id: `quantum:a:tpdb:${kind}:${id}`,
@@ -101,6 +104,8 @@ function mapScene(item: TpdbScene, kind: TpdbKind): AdultScene {
     ...(item.site?.name ? { site: item.site.name } : {}),
     tags,
     ...(item.duration ? { durationMinutes: Math.round(item.duration / 60) } : {}),
+    ...(trailer ? { trailer } : {}),
+    ...(typeof item.rating === "number" && Number.isFinite(item.rating) ? { rating: item.rating } : {}),
     ...(item.url ? { url: item.url } : {}),
     protocol: "metadata",
   };
@@ -180,19 +185,20 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
         }
       }) as Promise<AdultScene | undefined>;
     },
-    async recent(ctx, limit, genre): Promise<AdultScene[]> {
+    async recent(ctx, limit, genre, page = 1): Promise<AdultScene[]> {
       const apiKey = ctx.config.adult?.tpdb ?? key;
       if (!apiKey) return [];
       const kind: TpdbKind = "scenes";
       const url = new URL(`${API}/${kind}`);
       url.searchParams.set("per_page", String(Math.min(25, Math.max(10, limit))));
+      url.searchParams.set("page", String(Math.max(1, Math.trunc(page))));
       if (genre) {
         url.searchParams.set("q", genre);
         url.searchParams.set("orderBy", "most_relevant");
       } else {
         url.searchParams.set("orderBy", "recently_released");
       }
-      return searchCache.getOrSet(cacheKey(["tpdb-recent", kind, genre, limit]), TPDB_TTL, async () => {
+      return searchCache.getOrSet(cacheKey(["tpdb-recent", kind, genre, limit, page]), TPDB_TTL, async () => {
         try {
           const response = await ctx.http.json<TpdbListResponse>(url.toString(), {
             timeoutMs: 10_000,

@@ -77,7 +77,11 @@ export interface AdultConfig {
     url?: string;
     key?: string;
   };
+  /** FansDB API key. Fixed https://fansdb.cc/graphql stash-box endpoint. */
+  fansdb?: string;
   web?: WebAdultConfig;
+  /** Neutral 18+ covers in catalog rows; the detail page still shows the real art. */
+  discreet?: boolean;
   /** Also run the adult sources for ordinary movie/series searches. */
   showInMain?: boolean;
 }
@@ -381,6 +385,7 @@ export interface AddonMeta {
   description?: string;
   releaseInfo?: string;
   year?: string;
+  released?: string;
   runtime?: string;
   genres?: string[];
   website?: string;
@@ -388,6 +393,7 @@ export interface AddonMeta {
   cast?: string[];
   director?: string[];
   awards?: string;
+  links?: Array<{ name: string; category: string; url: string }>;
   trailerStreams?: Array<{ title?: string; ytId?: string; url?: string }>;
   videos?: Array<{
     id: string;

@@ -117,11 +117,17 @@ test("packed leak releases keep the hoster", () => {
     webExtractor: "gofile",
     hoster: "gofile",
     adult: true,
+    performers: ["Alex"],
+    site: "Studio",
+    tags: ["Tag One"],
   };
   const unpacked = unpackReleaseMeta(packReleaseMeta(candidate));
   assert.equal(unpacked?.hoster, "gofile");
   assert.equal(unpacked?.webUrl, "https://gofile.io/d/AbC123");
   assert.equal(unpacked?.protocol, "web");
+  assert.deepEqual(unpacked?.performers, ["Alex"]);
+  assert.equal(unpacked?.site, "Studio");
+  assert.deepEqual(unpacked?.tags, ["Tag One"]);
 });
 
 test("porndd search parses KVS result cards", async () => {
@@ -1412,6 +1418,10 @@ test("minor-coded, JAV and idol material is never indexed or shown", async () =>
     ["YAKO-103 The Girl I Found. 143 cm", "Search"],
     ["SSIS-123 Uncensored 1080p", "Dork"],
     ["FC2-PPV-1234567 amateur", "Dork"],
+    ["Hidden cam dressing room", "PornBB HD Videos"],
+    ["OnlyFans leaked scene", "Dork"],
+    ["Deepfake celebrity clip", "Search"],
+    ["Upskirt in the street", "Dork"],
     ["花井美理 – Empress Rose", "Search"],
     ["Any title at all", "Akiba-Online latest posts"],
     ["Any title at all", "JAV-Load"],
@@ -1432,6 +1442,7 @@ test("minor-coded, JAV and idol material is never indexed or shown", async () =>
     ["The.Karate.Kid.1984.2160p.UHD.BluRay.REMUX", "RlsBB Movies"],
     ["Children.of.Men.2006.1080p.BluRay.x264", "SCNLOG Movies"],
     ["Godzilla.Minus.One.2023.JAPANESE.1080p.WEB-DL", "RlsBB Movies"],
+    ["The.Leak.2024.1080p.WEB-DL", "RlsBB Movies"],
     ["Brazzers.23.03.19.Some.Name.XXX.1080p.MP4", "Dork"],
     ["LetsDoeIt-2024 Some Scene 1080p", "Dork"],
   ] as const) {

@@ -263,6 +263,10 @@ test("adult and file catalogs are opt-in", async () => {
   assert.equal(adultEnabled(normalizeConfig({})), false);
   assert.equal(adultEnabled(normalizeConfig({ adult: { enabled: true } })), true);
   assert.equal(adultEnabled(normalizeConfig({ adult: { tpdb: "key" } })), true);
+  assert.equal(adultEnabled(normalizeConfig({ adult: { fansdb: "key" } })), true);
+  const fansEnv = configFromEnv({ FANSDB_KEY: "FANS-ENV" });
+  assert.equal(fansEnv.adult?.fansdb, "FANS-ENV");
+  assert.equal(adultEnabled(normalizeConfig({ adult: { discreet: true } })), false);
   assert.equal(adultEnabled(normalizeConfig({ adult: { enabled: false, tpdb: "key" } })), false);
 
   assert.equal(fileCatalogsEnabled(normalizeConfig({})), false);

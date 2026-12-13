@@ -11,6 +11,8 @@ import { isAdultText } from "./safety.js";
  *      A scene-style release such as "Abbott.Elementary.S06E08.720p…" is left alone.
  * 2. JAV and idol material, an operator decision: JAV/idol forums and feeds, JAV product codes
  *    (SSIS-123), FC2, gravure and Japanese-script titles among adult results.
+ * 3. Non-consensual material: leaks, hidden/spy cameras, deepfakes, revenge porn and similar
+ *    markers in an adult title.
  *
  * Deliberately conservative: some adult roleplay titles are dropped too.
  */
@@ -31,6 +33,10 @@ const BLOCKED_SOURCE = /\b(?:idol|jav|akiba)\b/i;
 const JAV_WORDS = /jav(?!a)|\b(?:fc2(?:-?ppv)?|gravure|uncensored\s+leak(?:ed)?)\b/i;
 const JAV_CODE = /\b[A-Z]{2,6}-\d{3}\b/;
 const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/;
+
+/** Material that violates consent: leaks, hidden cameras, deepfakes and revenge porn. */
+const NON_CONSENSUAL =
+  /\b(?:leak(?:ed|s)?|deep[ -]?fake|hidden[ -]?cam(?:era)?|spy[ -]?cam(?:era)?|creepshot|up[ -]?skirt|revenge\s+porn|non[ -]?consensual|passed\s+out|sleeping\s+(?:girl|woman|teen)|drunk\s+(?:girl|woman|teen)|forced\s+(?:sex|scene|to))\b/i;
 
 /** A scene-style film or TV release name. */
 const MAINSTREAM_RELEASE =
@@ -54,5 +60,11 @@ export function isBlockedContent(title: string, source = "", url?: string): bool
   // Film and TV releases keep ordinary words ("Abbott Elementary"); adult titles never do.
   const adultContext = !MAINSTREAM_RELEASE.test(title) || isAdultText(text, source);
   if (!adultContext) return false;
-  return SCHOOL_AGE.test(text) || JAV_WORDS.test(text) || JAV_CODE.test(text) || JAPANESE_SCRIPT.test(text);
+  return (
+    SCHOOL_AGE.test(text) ||
+    JAV_WORDS.test(text) ||
+    JAV_CODE.test(text) ||
+    JAPANESE_SCRIPT.test(text) ||
+    NON_CONSENSUAL.test(text)
+  );
 }

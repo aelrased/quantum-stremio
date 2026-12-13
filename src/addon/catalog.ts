@@ -4,7 +4,7 @@ import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/ty
 import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
-import { adultEnabled, animeEnabled } from "../core/config.js";
+import { adultEnabled, animeEnabled, fileCatalogsEnabled } from "../core/config.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import { indexedRecent, isSafeCandidate, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
@@ -73,6 +73,7 @@ function fileGenreFilter(genre: string | undefined): {
 }
 
 export function sceneToMeta(scene: AdultScene): AddonMeta {
+  const rating = scene.rating ? Math.min(10, scene.rating > 10 ? scene.rating / 10 : scene.rating) : undefined;
   return {
     id: scene.id,
     type: "movie",
@@ -81,10 +82,71 @@ export function sceneToMeta(scene: AdultScene): AddonMeta {
     ...(scene.background ? { background: scene.background } : {}),
     ...(scene.description ? { description: truncate(scene.description, 600) } : {}),
     ...(scene.year ? { year: String(scene.year) } : {}),
+    ...(scene.date && /^\d{4}-\d{2}-\d{2}$/.test(scene.date) ? { released: `${scene.date}T00:00:00.000Z` } : {}),
     ...(scene.durationMinutes ? { runtime: `${scene.durationMinutes} min` } : {}),
+    ...(scene.performers.length ? { cast: scene.performers } : {}),
     ...(scene.tags.length ? { genres: scene.tags.slice(0, 5) } : {}),
+    ...(rating ? { imdbRating: rating.toFixed(1) } : {}),
     ...(scene.url ? { website: scene.url } : {}),
+    ...(scene.url ? { links: [{ name: scene.site ?? "Source", category: "studio", url: scene.url }] } : {}),
+    ...(scene.trailer ? { trailerStreams: [{ title: "Trailer", url: scene.trailer }] } : {}),
   };
+}
+
+/**
+ * Fill missing art and cast on indexed adult rows from the metadata providers. Only a handful of
+ * rows per page are looked up, and the provider caches answers by title, so a browse page never
+ * turns into dozens of API calls.
+ */
+async function enrichAdultCandidates(
+  candidates: Candidate[],
+  config: Config,
+  deps: CatalogDeps,
+  max = 8,
+): Promise<Candidate[]> {
+  const providers = metadataProviders(config);
+  const missing = candidates.filter((candidate) => !candidate.poster).slice(0, max);
+  if (!providers.length || !missing.length) return candidates;
+  const ctx = {
+    config,
+    http: deps.http,
+    logger: deps.logger,
+    baseUrl: deps.baseUrl,
+    ...(deps.signal ? { signal: deps.signal } : {}),
+  };
+  const settled = await Promise.allSettled(
+    missing.map(async (candidate) => {
+      for (const provider of providers) {
+        try {
+          const scenes = await provider.search(candidate.title, ctx, 1);
+          const scene = scenes.find((entry) => entry.poster);
+          if (scene) return { key: candidate.key, scene };
+        } catch (error) {
+          deps.logger.debug({ err: String(error), provider: provider.id }, "adult index enrichment failed");
+        }
+      }
+      return undefined;
+    }),
+  );
+  const byKey = new Map<string, AdultScene>();
+  for (const result of settled) {
+    if (result.status === "fulfilled" && result.value) byKey.set(result.value.key, result.value.scene);
+  }
+  if (!byKey.size) return candidates;
+  return candidates.map((candidate) => {
+    const scene = byKey.get(candidate.key);
+    if (!scene) return candidate;
+    return {
+      ...candidate,
+      ...(scene.poster ? { poster: scene.poster } : {}),
+      ...(scene.background ? { background: scene.background } : {}),
+      ...(scene.description ? { description: scene.description } : {}),
+      ...(scene.year ? { year: scene.year } : {}),
+      performers: scene.performers,
+      ...(scene.site ? { site: scene.site } : {}),
+      tags: scene.tags,
+    };
+  });
 }
 
 async function adultMetadata(config: Config, query: string, deps: CatalogDeps, limit: number): Promise<AdultScene[]> {
@@ -119,8 +181,9 @@ function candidateToMeta(candidate: Candidate): AddonMeta {
     ...(candidate.poster ? { poster: candidate.poster } : {}),
     ...(candidate.description ? { description: truncate(candidate.description, 700) } : {}),
     ...(candidate.year ? { year: String(candidate.year) } : {}),
+    ...(candidate.performers?.length ? { cast: candidate.performers } : {}),
     ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
-    genres: [candidate.sourceLabel],
+    genres: candidate.tags?.length ? candidate.tags.slice(0, 5) : [candidate.sourceLabel],
   };
 }
 
@@ -230,6 +293,27 @@ async function handleCatalogInner(
     return { metas: metas.slice(skip, skip + 60) };
   }
 
+  if (id === "quantum-adult-files") {
+    if (!adultEnabled(config) || !fileCatalogsEnabled(config)) return { metas: [] };
+    const genre = extra.genre?.trim();
+    const filter = fileGenreFilter(genre);
+    let candidates: Candidate[] = [];
+    try {
+      candidates = await indexedRecent(skip + 60, "adultOnly", skip, filter);
+      candidates = await enrichAdultCandidates(candidates, config, deps);
+    } catch (error) {
+      deps.logger.debug({ err: String(error) }, "adult file catalog failed");
+    }
+    const withPreviews = candidates.map((candidate) => {
+      const link = candidate.webUrl;
+      if (!link) return candidate;
+      const fromIndex = candidate.sourceId === "index" ? candidate.poster : undefined;
+      if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
+      return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
+    });
+    return { metas: withPreviews.slice(0, 60).map(candidateToMeta) };
+  }
+
   if (id === "quantum-adult" || id === "quantum-adult-recent") {
     const genre = extra.genre?.trim();
     const query = search || (genre && genre !== "Trending" ? genre : "");
@@ -245,10 +329,14 @@ async function handleCatalogInner(
       return out;
     };
 
-    // Providers know release metadata but cannot page (and cap at 25). They lead the first page;
-    // the local index — where most FileJoker/K2S links live — fills it and supplies every
-    // following page, so "Adult new" is not stuck at a couple of dozen rows.
-    const scenes = query ? await adultMetadata(config, query, deps, 60) : await adultRecent(config, genre, deps, 60);
+    // Providers page by date (25–40 scenes each) and the index supplies the full file-host
+    // catalogue in its own "Adult files" row. When no metadata key is configured, "Adult new"
+    // falls back to the index so the row is never empty.
+    const page = Math.floor(skip / 60) + 1;
+    const hasProviders = metadataProviders(config).length > 0;
+    const scenes = query
+      ? await adultMetadata(config, query, deps, 60)
+      : await adultRecent(config, genre, deps, 60, page);
     const providerMetas = dedupe(scenes.map(sceneToMeta));
     const word = genre && genre !== "Trending" ? genre : undefined;
     let metas: AddonMeta[];
@@ -272,12 +360,11 @@ async function handleCatalogInner(
         deps.logger.debug({ err: String(error) }, "adult index search failed");
       }
       metas = [...providerMetas, ...dedupe(found.map(candidateToMeta))].slice(skip, skip + 60);
+    } else if (!hasProviders || providerMetas.length === 0) {
+      const indexed = await indexedRecent(60, "adultOnly", skip, word ? { word } : {});
+      metas = dedupe(indexed.map(candidateToMeta));
     } else {
-      const fromProviders = providerMetas.slice(skip);
-      const needed = Math.max(0, 60 - fromProviders.length);
-      const offset = Math.max(0, skip - providerMetas.length);
-      const indexed = await indexedRecent(needed, "adultOnly", offset, word ? { word } : {});
-      metas = dedupe([...fromProviders, ...indexed.map(candidateToMeta)]);
+      metas = providerMetas;
     }
 
     // Keyless fallback / extra variety: adult torrents as directly playable metas.
@@ -428,7 +515,20 @@ export async function handleCatalog(
   deps: CatalogDeps,
 ): Promise<{ metas: AddonMeta[] }> {
   const result = await handleCatalogInner(config, type, id, extra, deps);
-  return { metas: result.metas.map((meta) => proxyAddonImage(deps.baseUrl, meta)) };
+  const metas = result.metas.map((meta) => proxyAddonImage(deps.baseUrl, meta));
+  // Discreet mode: catalog rows show a neutral 18+ cover; opening the item still shows the real
+  // poster, backdrop and metadata on the detail page.
+  if (config.adult?.discreet === true && id.startsWith("quantum-adult")) {
+    const cover = `${deps.baseUrl}/assets/adult-cover.png`;
+    return {
+      metas: metas.map((meta) => {
+        const next: AddonMeta = { ...meta, poster: cover };
+        delete next.background;
+        return next;
+      }),
+    };
+  }
+  return { metas };
 }
 
 async function adultRecent(
@@ -436,6 +536,7 @@ async function adultRecent(
   genre: string | undefined,
   deps: CatalogDeps,
   limit: number,
+  page = 1,
 ): Promise<AdultScene[]> {
   const providers = buildAdultProviders(config).filter((provider) => provider.id !== "web" && provider.recent);
   if (!providers.length) return [];
@@ -447,7 +548,7 @@ async function adultRecent(
     ...(deps.signal ? { signal: deps.signal } : {}),
   };
   const settled = await Promise.allSettled(
-    providers.map((provider) => provider.recent!(ctx, limit, genre && genre !== "Trending" ? genre : undefined)),
+    providers.map((provider) => provider.recent!(ctx, limit, genre && genre !== "Trending" ? genre : undefined, page)),
   );
   const scenes: AdultScene[] = [];
   for (const result of settled) if (result.status === "fulfilled") scenes.push(...result.value);

@@ -309,6 +309,8 @@ function normalizeAdult(raw: unknown): AdultConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const enabled = cleanBool(raw.enabled);
   const tpdb = cleanKey(raw.tpdb);
+  const fansdb = cleanKey(raw.fansdb);
+  const discreet = cleanBool(raw.discreet);
   const showInMain = cleanBool(raw.showInMain);
   let stashdb: AdultConfig["stashdb"];
   if (isRecord(raw.stashdb)) {
@@ -317,12 +319,23 @@ function normalizeAdult(raw: unknown): AdultConfig | undefined {
     if (url || key) stashdb = { ...(url ? { url } : {}), ...(key ? { key } : {}) };
   }
   const web = normalizeWeb(raw.web);
-  if (!tpdb && !stashdb && !web && showInMain === undefined && enabled === undefined) return undefined;
+  if (
+    !tpdb &&
+    !fansdb &&
+    !stashdb &&
+    !web &&
+    discreet === undefined &&
+    showInMain === undefined &&
+    enabled === undefined
+  )
+    return undefined;
   return {
     ...(enabled !== undefined ? { enabled } : {}),
     ...(tpdb ? { tpdb } : {}),
+    ...(fansdb ? { fansdb } : {}),
     ...(stashdb ? { stashdb } : {}),
     ...(web ? { web } : {}),
+    ...(discreet !== undefined ? { discreet } : {}),
     ...(showInMain !== undefined ? { showInMain } : {}),
   };
 }
@@ -644,8 +657,10 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
   if (config.easynews) out.easynews = true;
   if (config.anime?.enabled === false) out.anime = false;
   if (config.adult?.tpdb) out.tpdb = true;
+  if (config.adult?.fansdb) out.fansdb = true;
   if (config.adult?.stashdb) out.stashdb = true;
   if (config.adult?.web) out.webAdult = true;
+  if (config.adult?.discreet) out.discreet = true;
   if (config.files?.porndd === false) out.porndd = false;
   if (config.files?.smg === false) out.smg = false;
   if (config.files?.feeds?.length) out.feeds = config.files.feeds.map((feed) => feed.name);
@@ -665,6 +680,7 @@ export interface ServerEnv {
   TPDB_KEY?: string;
   STASHDB_KEY?: string;
   STASHDB_URL?: string;
+  FANSDB_KEY?: string;
   PROWLARR_URL?: string;
   PROWLARR_KEY?: string;
   EASYNEWS_USERNAME?: string;
@@ -748,6 +764,7 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   }
   const adult: Record<string, unknown> = {};
   if (env.TPDB_KEY) adult.tpdb = env.TPDB_KEY;
+  if (env.FANSDB_KEY) adult.fansdb = env.FANSDB_KEY;
   if (env.STASHDB_KEY || env.STASHDB_URL) {
     adult.stashdb = {
       ...(env.STASHDB_URL ? { url: env.STASHDB_URL } : {}),
@@ -834,6 +851,7 @@ export function withoutCredentials(config: Config): Config {
   if (config.adult) {
     const adult = { ...config.adult };
     delete adult.tpdb;
+    delete adult.fansdb;
     delete adult.stashdb;
     if (Object.keys(adult).length) out.adult = adult;
     else delete out.adult;
@@ -862,6 +880,7 @@ export function removeServerCredentials(config: Config, server: Config): Config 
       server.listKeys?.trakt,
       server.listKeys?.mdblist,
       server.adult?.tpdb,
+      server.adult?.fansdb,
       server.adult?.stashdb?.key,
       server.files?.smgCookie,
       server.files?.hosters?.filejoker?.apiKey,
@@ -891,6 +910,7 @@ export function removeServerCredentials(config: Config, server: Config): Config 
   if (config.adult) {
     const adult = { ...config.adult };
     if (adult.tpdb && serverKeys.has(adult.tpdb)) delete adult.tpdb;
+    if (adult.fansdb && serverKeys.has(adult.fansdb)) delete adult.fansdb;
     if (adult.stashdb?.key && serverKeys.has(adult.stashdb.key)) delete adult.stashdb;
     out.adult = adult;
   }
@@ -962,6 +982,7 @@ export function effectiveConfig(config: Config, envConfig: Config): Config {
       ...envConfig.adult,
       ...(config.adult ?? {}),
       stashdb: config.adult?.stashdb ?? envConfig.adult.stashdb,
+      fansdb: config.adult?.fansdb ?? envConfig.adult.fansdb,
       web: config.adult?.web ?? envConfig.adult.web,
     };
   }
@@ -1008,6 +1029,7 @@ export function adultEnabled(config: Config): boolean {
     config.adult?.showInMain === true ||
     config.adult?.web?.enabled === true ||
     Boolean(config.adult?.tpdb) ||
+    Boolean(config.adult?.fansdb) ||
     Boolean(config.adult?.stashdb?.key)
   );
 }

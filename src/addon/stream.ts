@@ -195,10 +195,12 @@ export async function handleStream(
   let query: SearchQuery | undefined;
   let fixed: Candidate | undefined;
   let titleMeta: AddonMeta | undefined;
+  let adultScene: AdultScene | undefined;
 
-  if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:")) {
+  if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:") || id.startsWith("quantum:f:")) {
     const scene = await findScene(config, id, deps);
     if (!scene) return { streams: [] };
+    adultScene = scene;
     query = {
       type: "movie",
       title: scene.title,
@@ -304,6 +306,16 @@ export async function handleStream(
     }
     streams.push(streamEntry(config, query, candidate, deps, "s"));
     if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+  }
+
+  if (adultScene?.trailer) {
+    streams.push({
+      name: "Quantum · Preview",
+      title: `Preview${adultScene.site ? ` · ${adultScene.site}` : ""}`,
+      description: "Scene trailer. The full release is in the other streams.",
+      url: adultScene.trailer,
+      behaviorHints: { bingeGroup: "quantum-preview" },
+    });
   }
 
   if (!streams.length) {

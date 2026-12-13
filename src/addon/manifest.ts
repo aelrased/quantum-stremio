@@ -92,7 +92,17 @@ const ADULT_GENRES = [
   "POV",
   "Teen",
   "Threesome",
+  "OnlyFans",
+  "Brazzers",
+  "Reality Kings",
+  "Blacked",
+  "Tushy",
+  "Vixen",
+  "TeamSkeet",
+  "Mofos",
 ];
+
+const ADULT_FILE_GENRES = ["4K", "1080p", "720p", "FileJoker", "K2S", "TezFiles", "OnlyFans", "Megathreads", "Fetish"];
 
 const FILE_GENRES = [
   "4K",
@@ -237,6 +247,17 @@ export function buildManifest(
         extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
         genres: ADULT_GENRES,
       },
+      ...(files
+        ? [
+            {
+              type: "movie" as const,
+              id: "quantum-adult-files",
+              name: "Quantum · Adult files",
+              extra: [{ name: "genre", options: ADULT_FILE_GENRES }, { name: "skip" }],
+              genres: ADULT_FILE_GENRES,
+            },
+          ]
+        : []),
     );
   }
 

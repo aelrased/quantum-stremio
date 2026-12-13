@@ -31,6 +31,17 @@ All notable changes to this project are documented here. The format is based on
   an empty panel.
 - 3D SBS/HSBS releases are excluded by default (`filters.exclude3d`) and can be allowed in
   Configure.
+- Adult scenes gain cast, studio, release date, tags, source links and the provider trailer;
+  TPDB-sourced scenes offer the trailer as a preview stream.
+- FansDB is supported as a second stash-box: creator scenes (OnlyFans/Fansly/ManyVids) appear in
+  adult search and recent rows when a key is configured.
+- `Quantum · Adult files` browses the full local file-host index with resolution and hoster
+  filters, and “Adult new” pages metadata providers instead of stopping after the first 60 scenes.
+- Adult file rows without a post picture are enriched with TPDB/FansDB posters, cast and tags.
+- `adult.discreet` shows a neutral 18+ cover in adult catalog rows while the detail page keeps the
+  real art.
+- Adult titles and index entries with non-consensual markers (leaks, hidden/spy cameras,
+  deepfakes, upskirt, revenge porn) are blocked in every mode.
 
 ### Fixed
 

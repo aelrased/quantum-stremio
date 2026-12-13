@@ -25,6 +25,7 @@ export function isAdultId(id: string): boolean {
   return (
     id.startsWith("quantum:a:") ||
     id.startsWith("quantum:s:") ||
+    id.startsWith("quantum:f:") ||
     id.startsWith("quantum:w:") ||
     id.startsWith("quantum:r:")
   );
@@ -50,6 +51,12 @@ export interface PackedRelease {
   x?: string;
   /** File-hoster id. */
   hs?: string;
+  /** Adult scene performers, for the detail page. */
+  pf?: string[];
+  /** Adult scene studio/site. */
+  si?: string;
+  /** Adult scene tags, for genres. */
+  tg?: string[];
 }
 
 export function packReleaseMeta(candidate: Candidate): string {
@@ -68,6 +75,9 @@ export function packReleaseMeta(candidate: Candidate): string {
     ...(candidate.direct ? { v: 1 } : {}),
     ...(candidate.webExtractor ? { x: candidate.webExtractor } : {}),
     ...(candidate.hoster ? { hs: candidate.hoster } : {}),
+    ...(candidate.performers?.length ? { pf: candidate.performers.slice(0, 8) } : {}),
+    ...(candidate.site ? { si: candidate.site } : {}),
+    ...(candidate.tags?.length ? { tg: candidate.tags.slice(0, 8) } : {}),
   };
   return `quantum:r:${packId(payload)}`;
 }
@@ -96,5 +106,8 @@ export function unpackReleaseMeta(id: string): Candidate | undefined {
     ...(payload.a ? { adult: true } : {}),
     ...(payload.y ? { year: payload.y } : {}),
     ...(payload.p ? { poster: payload.p } : {}),
+    ...(payload.pf?.length ? { performers: payload.pf } : {}),
+    ...(payload.si ? { site: payload.si } : {}),
+    ...(payload.tg?.length ? { tags: payload.tg } : {}),
   };
 }

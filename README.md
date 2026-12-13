@@ -53,8 +53,9 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **Playback:** AES-256-GCM play tokens that survive restarts, plus a built-in proxy for HLS/web
   sources and downloads. Stream cards label HDR, Dolby Vision, Atmos and REMUX, and an official
   trailer is offered when no source is playable.
-- **Adult (opt-in):** ThePornDB, StashDB and direct site search; catalogs are only advertised when
-  enabled.
+- **Adult (opt-in):** ThePornDB, StashDB, FansDB and direct site search; scene pages carry cast,
+  studio and trailers, file-host rows get metadata fallback, and catalogs are only advertised when
+  enabled. Discreet covers and a consent blocklist are built in.
 - **No accounts, no database:** the configuration lives in the addon URL; the server keeps no
   per-user state.
 

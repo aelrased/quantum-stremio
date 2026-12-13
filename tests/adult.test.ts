@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImageHostResolverForTests } from "../src/core/images.js";
+import { normalizeConfig, adultEnabled } from "../src/core/config.js";
+import type { HttpClient, HttpOptions } from "../src/core/http.js";
+import { createLogger } from "../src/core/logger.js";
+import { handleCatalog, sceneToMeta } from "../src/addon/catalog.js";
+import { handleMeta } from "../src/addon/meta.js";
+import { handleStream } from "../src/addon/stream.js";
+import { createFansdbProvider } from "../src/sources/adult/stashdb.js";
+import { createTpdbProvider } from "../src/sources/adult/tpdb.js";
+import { buildAdultProviders, metadataProviders } from "../src/sources/index.js";
+
+const logger = createLogger({ module: "test" });
+setImageHostResolverForTests(async () => ["203.0.113.10"]);
+
+function fakeHttp(handler: (url: string, opts?: HttpOptions) => unknown): HttpClient {
+  const make = (url: string, opts?: HttpOptions) => handler(url, opts);
+  return {
+    json: async <T>(url: string, opts?: HttpOptions): Promise<T> => make(url, opts) as T,
+    text: async (url: string) => ({
+      status: 200,
+      headers: new Headers(),
+      body: JSON.stringify(make(url)),
+      url,
+    }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => new Response(JSON.stringify(make(url)), { status: 200 }),
+  };
+}
+
+const tpdbScene = {
+  id: "scene-1",
+  uuid: "scene-uuid",
+  title: "Studio Scene",
+  date: "2026-01-02",
+  duration: 1200,
+  trailer: "https://cdn.example/trailer.mp4",
+  rating: 8.4,
+  url: "https://tpdb.example/scene-1",
+  image: "https://img.example/poster.jpg",
+  performers: [{ name: "Alex" }, { name: "Sam" }],
+  site: { name: "Studio" },
+  tags: [{ name: "Tag One" }, { name: "Tag Two" }],
+};
+
+test("TPDB scenes carry cast, studio, date and a trailer into the meta", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("/scenes")) return { data: [tpdbScene] };
+    return {};
+  });
+  const config = normalizeConfig({ adult: { tpdb: "KEY" } });
+  const ctx = { config, http, logger, baseUrl: "https://qntm.sh" };
+  const provider = createTpdbProvider("KEY");
+  const scenes = await provider.search("studio scene", ctx, 5);
+  assert.equal(scenes.length, 1);
+  const scene = scenes[0];
+  assert.ok(scene);
+  assert.equal(scene.trailer, "https://cdn.example/trailer.mp4");
+  assert.deepEqual(scene.performers, ["Alex", "Sam"]);
+  assert.equal(scene.site, "Studio");
+  const meta = sceneToMeta(scene);
+  assert.deepEqual(meta.cast, ["Alex", "Sam"]);
+  assert.equal(meta.released, "2026-01-02T00:00:00.000Z");
+  assert.equal(meta.trailerStreams?.[0]?.url, "https://cdn.example/trailer.mp4");
+  assert.equal(meta.links?.[0]?.name, "Studio");
+  assert.equal(meta.imdbRating, "8.4");
+});
+
+test("TPDB recent pages by the page the catalog asks for", async () => {
+  let requested = "";
+  const http = fakeHttp((url) => {
+    requested = url;
+    return { data: [] };
+  });
+  const config = normalizeConfig({ adult: { tpdb: "KEY" } });
+  const provider = createTpdbProvider("KEY");
+  await provider.recent?.({ config, http, logger, baseUrl: "https://qntm.sh" }, 25, undefined, 3);
+  assert.match(requested, /[?&]page=3(?:&|$)/);
+});
+
+test("FansDB uses the stash-box protocol with its own scene ids", async () => {
+  const seen: Array<{ url: string; body: string }> = [];
+  const scene = {
+    id: "fan-1",
+    title: "Creator Scene",
+    date: "2026-02-03",
+    details: "Details",
+    duration: 900,
+    images: [{ url: "https://img.example/fan.jpg" }],
+    studio: { name: "Creator Studio" },
+    performers: [{ performer: { name: "Alex" } }],
+    tags: [{ name: "Creator" }],
+    urls: [{ url: "https://fansdb.example/fan-1" }],
+  };
+  const http = fakeHttp((url, opts) => {
+    seen.push({ url, body: String(opts?.body ?? "") });
+    if (String(opts?.body ?? "").includes("findScene")) return { data: { findScene: scene } };
+    return { data: { searchScenes: { count: 1, scenes: [scene] } } };
+  });
+  const config = normalizeConfig({ adult: { fansdb: "FANS" } });
+  const ctx = { config, http, logger, baseUrl: "https://qntm.sh" };
+  const provider = createFansdbProvider("FANS");
+  const scenes = await provider.search("creator", ctx, 5);
+  assert.equal(scenes[0]?.provider, "fansdb");
+  assert.equal(scenes[0]?.id, "quantum:f:fan-1");
+  assert.equal(seen[0]?.url, "https://fansdb.cc/graphql");
+  const found = await provider.find?.(scenes[0]!.id, ctx);
+  assert.equal(found?.title, "Creator Scene");
+  const built = buildAdultProviders(config).map((entry) => entry.id);
+  assert.ok(built.includes("fansdb"));
+  assert.deepEqual(
+    metadataProviders(config).map((entry) => entry.id),
+    ["fansdb"],
+  );
+  assert.equal(adultEnabled(config), true);
+});
+
+test("discreet mode hides catalog art but not the detail page", async () => {
+  const http = fakeHttp((url) => {
+    if (/\/scenes\/[^/?]+(?:\?.*)?$/.test(url)) return { data: tpdbScene };
+    if (url.includes("/scenes")) return { data: [tpdbScene] };
+    return {};
+  });
+  const config = normalizeConfig({ adult: { enabled: true, tpdb: "KEY", discreet: true } });
+  const deps = { http, logger, baseUrl: "https://qntm.sh" };
+  const catalog = await handleCatalog(config, "movie", "quantum-adult-recent", {}, deps);
+  assert.equal(catalog.metas[0]?.poster, "https://qntm.sh/assets/adult-cover.png");
+  assert.equal(catalog.metas[0]?.background, undefined);
+  const meta = await handleMeta(config, "movie", catalog.metas[0]!.id, deps);
+  assert.ok(meta.meta?.poster);
+  assert.notEqual(meta.meta?.poster, "https://qntm.sh/assets/adult-cover.png");
+  assert.deepEqual(meta.meta?.cast, ["Alex", "Sam"]);
+});
+
+test("an adult scene offers its trailer as a preview stream", async () => {
+  const http = fakeHttp((url) => {
+    if (/\/scenes\/scene-1$/.test(url)) return { data: tpdbScene };
+    return {};
+  });
+  const config = normalizeConfig({
+    adult: { enabled: true, tpdb: "KEY" },
+    torrent: { apibay: false, knaben: false, torrentscsv: false, yts: false, eztv: false, nyaa: false, archive: false },
+  });
+  const result = await handleStream(config, "movie", "quantum:a:tpdb:scenes:scene-1", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  const preview = result.streams.find((stream) => stream.name === "Quantum · Preview");
+  assert.equal(preview?.url, "https://cdn.example/trailer.mp4");
+});
+
+test("the adult file catalog pages the index and has its own manifest row", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-files-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  const entries = Array.from({ length: 120 }, (_, index) => ({
+    url: `https://filejoker.net/abcdef${String(index).padStart(6, "0")}/Amira_Mae_${index}.mp4`,
+    title: `Amira_Mae_${index}_28.11.2025_1080p.mp4`,
+    hoster: "filejoker" as const,
+    source: "PornBB HD Videos",
+    addedAt: now - index,
+  }));
+  await saveFileIndex({ entries, updatedAt: now }, path);
+  resetIndexEntriesCache();
+  const config = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const manifest = buildManifest("https://qntm.sh", config);
+    assert.ok(manifest.catalogs.some((catalog) => catalog.id === "quantum-adult-files"));
+    const first = await handleCatalog(config, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    const second = await handleCatalog(config, "movie", "quantum-adult-files", { skip: 60 }, deps);
+    assert.equal(first.metas.length, 60);
+    assert.equal(second.metas.length, 60);
+    assert.notEqual(first.metas[0]?.name, second.metas[0]?.name);
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});

@@ -166,11 +166,12 @@ NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.
 
 Adult catalogs are only advertised (and `behaviorHints.adult` only set) when `adultEnabled` is true:
 `adult.enabled === true`, or `adult.showInMain === true`, or `adult.web.enabled === true`, or a
-ThePornDB key or StashDB key is present. `adult.enabled: false` always wins and turns them off.
+ThePornDB, StashDB or FansDB key is present. `adult.enabled: false` always wins and turns them off.
 
-`Quantum · Adult` searches ThePornDB/StashDB when keys are present and falls back to adult torrents
-plus direct site search; `Quantum · Adult new` lists recent scenes. Web scenes are resolved with
-`yt-dlp` on playback and proxied with the right `Referer`.
+`Quantum · Adult` searches ThePornDB/StashDB/FansDB when keys are present and falls back to adult
+torrents plus direct site search; `Quantum · Adult new` lists recent scenes; `Quantum · Adult files`
+browses the full local file-host index with its own resolution and hoster filters. Web scenes are
+resolved with `yt-dlp` on playback and proxied with the right `Referer`.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -178,10 +179,16 @@ plus direct site search; `Quantum · Adult new` lists recent scenes. Web scenes 
 | `adult.tpdb` | string | ThePornDB API key. |
 | `adult.stashdb.url` | http(s) URL | StashDB GraphQL endpoint (default `https://stashdb.org/graphql`). |
 | `adult.stashdb.key` | string | StashDB API key. |
+| `adult.fansdb` | string | FansDB API key (fixed endpoint `https://fansdb.cc/graphql`). Creator-focused metadata for OnlyFans/Fansly/ManyVids scenes. |
 | `adult.web.enabled` | boolean | Direct site search via `yt-dlp` (on by default once adult is enabled; requires `yt-dlp` on the server). |
 | `adult.web.sites` | string[] | Up to 10 of: `pornhub`, `xvideos`, `xhamster`, `eporner`, `spankbang`, `xnxx`, `hqporner`, `motherless`, `redtube`, `youporn`, `txxx`. Default: all. |
 | `adult.web.maxPerSite` | integer 1–30 | Results per site (the search clamps it to 2–20; default 8). |
+| `adult.discreet` | boolean | Show a neutral 18+ cover in adult catalog rows; the detail page still shows the real poster, cast and metadata. |
 | `adult.showInMain` | boolean | Counts as opt-in for the adult catalogs. |
+
+Adult titles and index entries are also screened for minor-coded material, JAV/idol markers and
+non-consensual markers (leaks, hidden/spy cameras, deepfakes, revenge porn, upskirt and similar).
+Those entries are never indexed or shown, in any mode.
 
 ## File hosts and file search
 

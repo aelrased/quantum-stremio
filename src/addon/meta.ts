@@ -20,7 +20,7 @@ async function handleMetaInner(
   id: string,
   deps: MetaDeps,
 ): Promise<{ meta?: AddonMeta }> {
-  if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:")) {
+  if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:") || id.startsWith("quantum:f:")) {
     const providers = buildAdultProviders(config).filter((provider) => provider.find);
     const ctx = {
       config,
@@ -66,7 +66,12 @@ async function handleMetaInner(
         ...(candidate.poster ? { poster: candidate.poster } : {}),
         ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
         ...(candidate.year ? { year: String(candidate.year) } : {}),
-        ...(candidate.adult ? { genres: ["Adult"] } : {}),
+        ...(candidate.performers?.length ? { cast: candidate.performers } : {}),
+        ...(candidate.tags?.length
+          ? { genres: candidate.tags.slice(0, 5) }
+          : candidate.adult
+            ? { genres: ["Adult"] }
+            : {}),
       },
     };
   }

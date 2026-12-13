@@ -8,7 +8,7 @@ import { torrentsCsvSource } from "./torrent/torrentscsv.js";
 import { createTorznabSource } from "./torrent/torznab.js";
 import { ytsSource } from "./torrent/yts.js";
 import { createNewznabSource, createProwlarrSource } from "./nzb/newznab.js";
-import { createStashdbProvider } from "./adult/stashdb.js";
+import { createFansdbProvider, createStashdbProvider } from "./adult/stashdb.js";
 import { createTpdbProvider } from "./adult/tpdb.js";
 import { createWebAdultProvider } from "./adult/web.js";
 import { fileSources } from "./files/index.js";
@@ -49,8 +49,10 @@ export function buildAdultProviders(config: Config): AdultProvider[] {
   // configured alongside it, never to a URL from somewhere else.
   const tpdbKey = config.adult?.tpdb;
   const stash = config.adult?.stashdb;
+  const fansdbKey = config.adult?.fansdb;
   if (tpdbKey) providers.push(createTpdbProvider(tpdbKey));
   if (stash?.key) providers.push(createStashdbProvider(stash.key, stash.url));
+  if (fansdbKey) providers.push(createFansdbProvider(fansdbKey));
   providers.push(createWebAdultProvider());
   return providers.filter((provider) => provider.enabled(config));
 }

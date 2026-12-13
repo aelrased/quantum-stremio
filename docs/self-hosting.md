@@ -77,7 +77,7 @@ router (Traefik ≥ 3.1). Quantum itself logs errors by route pattern only.
 
 Every variable is optional. Credential variables (`RD_KEY`, `TB_KEY`, `AD_KEY`, `DL_KEY`,
 `OC_KEY`, `PM_KEY`, `NZB_INDEXERS`, `TORZNAB_INDEXERS`, `PROWLARR_*`, `TPDB_KEY`, `STASHDB_KEY`,
-`FILEJOKER_API_KEY`, `K2S_*`, `TEZFILES_*`, `GOFILE_TOKEN`, `SMG_COOKIE`) are used only by the
+`FANSDB_KEY`, `FILEJOKER_API_KEY`, `K2S_*`, `TEZFILES_*`, `GOFILE_TOKEN`, `SMG_COOKIE`) are used only by the
 server's own background jobs (the file indexer). They are **not** lent to users unless you set:
 
 | Variable | Description |
@@ -160,13 +160,14 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | --- | --- |
 | `TPDB_KEY` | ThePornDB API key |
 | `STASHDB_KEY` / `STASHDB_URL` | StashDB API key and GraphQL endpoint (default `https://stashdb.org/graphql`) |
+| `FANSDB_KEY` | FansDB API key (fixed endpoint `https://fansdb.cc/graphql`) |
 | `YTDLP_PATH` | `yt-dlp` binary (default `yt-dlp` on `PATH`) |
 | `YTDLP_COOKIES` | Cookie file passed to `yt-dlp --cookies` |
 | `YTDLP_ARGS` | Extra `yt-dlp` arguments, whitespace-separated |
 
-`TPDB_KEY` / `STASHDB_KEY` only turn adult catalogs on for users when `SHARE_SERVER_KEYS=true`
-(a shared key counts as adult opt-in). Without sharing, each user opts in with their own key or the
-Adult catalogs switch.
+`TPDB_KEY` / `STASHDB_KEY` / `FANSDB_KEY` only turn adult catalogs on for users when
+`SHARE_SERVER_KEYS=true` (a shared key counts as adult opt-in). Without sharing, each user opts in
+with their own key or the Adult catalogs switch.
 
 ### Gotchas
 

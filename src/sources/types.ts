@@ -19,7 +19,7 @@ export interface Source {
 }
 
 export interface AdultScene {
-  provider: "tpdb" | "stashdb" | "web";
+  provider: "tpdb" | "stashdb" | "fansdb" | "web";
   /** Full addon meta id, e.g. quantum:a:tpdb:scene:<uuid>. */
   id: string;
   title: string;
@@ -32,6 +32,10 @@ export interface AdultScene {
   site?: string;
   tags: string[];
   durationMinutes?: number;
+  /** Direct scene trailer, when the metadata provider has one. */
+  trailer?: string;
+  /** Provider rating, 0–10. */
+  rating?: number;
   url?: string;
   webUrl?: string;
   extractor?: string;
@@ -40,12 +44,12 @@ export interface AdultScene {
 }
 
 export interface AdultProvider {
-  id: "tpdb" | "stashdb" | "web";
+  id: "tpdb" | "stashdb" | "fansdb" | "web";
   label: string;
   enabled(config: Config): boolean;
   search(query: string, ctx: SourceContext, limit: number): Promise<AdultScene[]>;
   find?(metaId: string, ctx: SourceContext): Promise<AdultScene | undefined>;
-  recent?(ctx: SourceContext, limit: number, genre?: string): Promise<AdultScene[]>;
+  recent?(ctx: SourceContext, limit: number, genre?: string, page?: number): Promise<AdultScene[]>;
 }
 
 export function isAdultType(type: MediaType): boolean {

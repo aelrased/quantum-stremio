@@ -388,7 +388,7 @@ test("operator credentials are never lent to users unless sharing is switched on
   const envConfig = normalizeConfig({
     debrid: { realdebrid: "SERVER-RD" },
     newznab: [{ name: "n", url: "https://nzb.example/api", key: "SERVER-NZB" }],
-    adult: { tpdb: "SERVER-TPDB" },
+    adult: { tpdb: "SERVER-TPDB", fansdb: "SERVER-FANSDB" },
     files: { smgCookie: "xf_session=SERVER", hosters: { filejoker: { apiKey: "SERVER-FJ" } } },
   });
 
@@ -396,6 +396,7 @@ test("operator credentials are never lent to users unless sharing is switched on
   assert.deepEqual(stripped.debrid, {});
   assert.equal(stripped.newznab, undefined);
   assert.equal(stripped.adult?.tpdb, undefined);
+  assert.equal(stripped.adult?.fansdb, undefined);
   assert.equal(stripped.files?.smgCookie, undefined);
   assert.equal(stripped.files?.hosters, undefined);
   assert.ok(!JSON.stringify(stripped).includes("SERVER-"));
