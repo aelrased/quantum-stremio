@@ -75,6 +75,7 @@ import {
 import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { selectPresets } from "../sources/files/presets.js";
 import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
+import { isLanguageCode, languageBadge } from "../core/languages.js";
 import { formatBytes } from "../core/util.js";
 import { parseReleaseName } from "../core/title.js";
 
@@ -448,6 +449,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     sendHtml(
       reply,
       configurePage(publicConfig, base, {
+        sourceHealth: sourceHealth(),
         indexed: state.entries.length,
         updatedAt: state.updatedAt,
         ...(user ? { user } : {}),
@@ -691,18 +693,30 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   });
 
   /** `quality` (2160p, 1080p, 720p, sd) and `type` (movie, series) filters from the query string. */
-  const fileFilters = (req: FastifyRequest): { quality?: string; kind?: "movie" | "series" } => {
-    const q = req.query as { quality?: string; type?: string };
+  const fileFilters = (req: FastifyRequest): { quality?: string; kind?: "movie" | "series"; lang?: string } => {
+    const q = req.query as { quality?: string; type?: string; lang?: string };
     const quality = String(q.quality ?? "").toLowerCase();
     const kind = String(q.type ?? "").toLowerCase();
+    const lang = String(q.lang ?? "").toLowerCase();
     return {
       ...(["2160p", "1080p", "720p", "sd"].includes(quality) ? { quality } : {}),
       ...(kind === "movie" || kind === "series" ? { kind } : {}),
+      ...(lang === "multi" || isLanguageCode(lang) ? { lang } : {}),
     };
   };
-  const liveMatchesFilters = (title: string, quality?: string, kind?: "movie" | "series"): boolean => {
-    if (!quality && !kind) return true;
+  const liveMatchesFilters = (title: string, quality?: string, kind?: "movie" | "series", lang?: string): boolean => {
+    if (!quality && !kind && !lang) return true;
     const parsed = parseReleaseName(title);
+    if (lang) {
+      const tagged = parsed.languages ?? [];
+      const ok =
+        lang === "multi"
+          ? parsed.multi === true
+          : lang === "en"
+            ? tagged.includes("en") || (!tagged.length && !parsed.multi)
+            : tagged.includes(lang);
+      if (!ok) return false;
+    }
     const series = parsed.season !== undefined || parsed.episode !== undefined;
     if (kind && (kind === "series") !== series) return false;
     if (!quality) return true;
@@ -716,6 +730,14 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
    */
   const previewFor = (base: string, link: string, image: string | undefined, safe: boolean) =>
     image || hasHostPreview(link) ? { thumb: previewProxyUrl(base, link, image), ...(safe ? {} : { blur: true }) } : {};
+
+  /** Language flags and codes for a release tagged with languages. */
+  const langFields = (parsed: { languages?: string[]; multi?: boolean }) => {
+    const badge = languageBadge(parsed);
+    return badge
+      ? { languages: badge, langCodes: [...(parsed.languages ?? []), ...(parsed.multi ? ["multi"] : [])] }
+      : {};
+  };
 
   /** Cinemeta poster lookup URL for mainstream film/TV results only. */
   const posterFor = (base: string, title: string, mainstream: boolean): { poster?: string; stremioUrl?: string } => {
@@ -752,6 +774,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       ...posterFor(base, entry.title, safe),
       ...previewFor(base, entry.url, entry.image, safe),
       ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
+      ...langFields(parseReleaseName(entry.title)),
       pageUrl: entry.url,
       playUrl: `${base}/l/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
     };
@@ -770,7 +793,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!adult && hosterFilter === "porndd") hosterFilter = "";
     const sort =
       String((req.query as { sort?: string }).sort ?? "").toLowerCase() === "newest" ? "newest" : "relevance";
-    const { quality, kind } = fileFilters(req);
+    const { quality, kind, lang } = fileFilters(req);
     // 18+ mode searches deeper: adult forums and tubes are queried and more results are kept.
     const limit = adult ? 120 : 60;
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
@@ -782,7 +805,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
     const filtered = candidates.filter((candidate) => {
       if (!adult && !isSafeCandidate(candidate)) return false;
-      if (!liveMatchesFilters(candidate.title, quality, kind)) return false;
+      if (!liveMatchesFilters(candidate.title, quality, kind, lang)) return false;
       const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
       if (hosterFilter) return hoster === hosterFilter;
       // Default view is file-host links; direct video sources are a chip away.
@@ -799,6 +822,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           hosterLabel: hosterLabel(hoster),
           source: candidate.sourceLabel,
           ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
+          ...langFields(candidate.parsed),
           ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
@@ -814,15 +838,23 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       ...(hosterFilter ? { hoster: hosterFilter } : {}),
       ...(quality ? { quality } : {}),
       ...(kind ? { kind } : {}),
+      ...(lang ? { lang } : {}),
     };
     const visible = entriesForMode(state.entries, mode);
     const page = Math.max(1, Number((req.query as { p?: string }).p ?? 1) || 1);
     const browse = q
       ? undefined
-      : browseFileIndex(filterFileIndex(visible, { ...(quality ? { quality } : {}), ...(kind ? { kind } : {}) }), {
-          ...(hosterFilter ? { hoster: hosterFilter } : {}),
-          page,
-        });
+      : browseFileIndex(
+          filterFileIndex(visible, {
+            ...(quality ? { quality } : {}),
+            ...(kind ? { kind } : {}),
+            ...(lang ? { lang } : {}),
+          }),
+          {
+            ...(hosterFilter ? { hoster: hosterFilter } : {}),
+            page,
+          },
+        );
     const indexedEntries = q ? searchFileIndex(visible, q, searchOpts) : (browse?.entries ?? []);
     // Tell safe-mode visitors that more exists, without showing any of it.
     const hidden =
@@ -841,6 +873,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         mode,
         ...(quality ? { quality } : {}),
         ...(kind ? { kind } : {}),
+        ...(lang ? { lang } : {}),
         hidden,
         ...(browse ? { browse: { page: browse.page, hasMore: browse.hasMore } } : {}),
         ...(lastRefresh ? { health: lastRefresh } : {}),
@@ -892,11 +925,12 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const hosterFilter = String((req.query as { h?: string }).h ?? "")
       .trim()
       .toLowerCase();
-    const { quality, kind } = fileFilters(req);
+    const { quality, kind, lang } = fileFilters(req);
     const state = await getIndex();
     const safe = filterFileIndex(entriesForMode(state.entries, "safe"), {
       ...(quality ? { quality } : {}),
       ...(kind ? { kind } : {}),
+      ...(lang ? { lang } : {}),
     });
     const items = (
       q
@@ -1045,12 +1079,12 @@ ${items
           : modeFromCookie(req.headers.cookie);
     const adult = mode === "adult";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
-    const { quality, kind } = fileFilters(req);
+    const { quality, kind, lang } = fileFilters(req);
     try {
       const found = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         if (!adult && !isSafeCandidate(candidate)) return false;
-        if (!liveMatchesFilters(candidate.title, quality, kind)) return false;
+        if (!liveMatchesFilters(candidate.title, quality, kind, lang)) return false;
         const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "");
         if (hosterFilter) return hoster === hosterFilter;
         return hoster !== "porndd";
@@ -1076,11 +1110,13 @@ ${items
             ...(hosterFilter ? { hoster: hosterFilter } : {}),
             ...(quality ? { quality } : {}),
             ...(kind ? { kind } : {}),
+            ...(lang ? { lang } : {}),
           })
         : browseFileIndex(
             filterFileIndex(entriesForMode(state.entries, mode), {
               ...(quality ? { quality } : {}),
               ...(kind ? { kind } : {}),
+              ...(lang ? { lang } : {}),
             }),
             {
               ...(hosterFilter ? { hoster: hosterFilter } : {}),

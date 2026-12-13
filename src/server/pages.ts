@@ -1,4 +1,4 @@
-import { LANGUAGES } from "../core/languages.js";
+import { LANGUAGES, languageName } from "../core/languages.js";
 import { DEFAULT_DEBRID_ORDER, DEFAULT_FILTERS, DEFAULT_PLAYBACK, DEFAULT_TORRENT_SOURCES } from "../core/config.js";
 import type { Config, DebridId } from "../core/types.js";
 import { VERSION } from "../version.js";
@@ -81,6 +81,15 @@ function toggle(id: string, label: string, note?: string, checked = false): stri
   return `<label class="toggle" for="${id}"><input type="checkbox" id="${id}"${checked ? " checked" : ""}/><span class="text">${esc(label)}${
     note ? `<small>${esc(note)}</small>` : ""
   }</span></label>`;
+}
+
+/** " · down right now" / " · slow lately" for a public source, from live health; "" when fine. */
+export function sourceNote(health: ConfigurePageOptions["sourceHealth"], id: string): string {
+  const stat = health?.find((s) => s.id === id);
+  if (!stat || stat.requests < 3) return "";
+  if (stat.errorRate >= 0.5) return " · down right now";
+  if (stat.p95Ms >= 6000) return ` · slow lately (${(stat.p95Ms / 1000).toFixed(0)} s)`;
+  return "";
 }
 
 function field(id: string, label: string, control: string, hint?: string): string {
@@ -253,6 +262,8 @@ export interface ConfigurePageOptions {
   sealed?: string;
   /** Shown when the configuration in the URL could not be decoded. */
   error?: string;
+  /** Live health of the public sources (from /health), to flag slow or failing ones. */
+  sourceHealth?: Array<{ id: string; requests: number; errorRate: number; p95Ms: number }>;
 }
 
 /**
@@ -369,7 +380,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <header><div><h2 id="sources-h">Sources &amp; metadata</h2><p>Public sources queried on every search. Turn off the ones you don't need for faster results.</p></div>
         <div class="row"><button class="btn small ghost" type="button" data-all="src" data-value="1">All</button><button class="btn small ghost" type="button" data-all="src" data-value="0">None</button></div></header>
       <div class="toggles-2">
-        ${TORRENT_SOURCES.map((s) => toggle(s.id, s.label, s.note, DEFAULT_TORRENT_SOURCES[s.key])).join("")}
+        ${TORRENT_SOURCES.map((s) => toggle(s.id, s.label, `${s.note}${sourceNote(opts.sourceHealth, s.key)}`, DEFAULT_TORRENT_SOURCES[s.key])).join("")}
       </div>
       <h3 class="subhead">Extras</h3>
       <div class="toggles-2">
@@ -603,6 +614,10 @@ export interface FileResultView {
   description?: string;
   size?: string;
   quality?: string;
+  /** Language flags ("🇫🇷 🇩🇪", "🌐 Multi") for releases tagged with languages. */
+  languages?: string;
+  /** Tagged language codes (and "multi"), for the language chips. */
+  langCodes?: string[];
 }
 
 /** Hosts whose links are adult-only; their filter is hidden outside 18+ mode. */
@@ -626,6 +641,8 @@ export function filesPage(
     quality?: string;
     /** Films or TV only. */
     kind?: "movie" | "series";
+    /** Release language (ISO 639-1) or "multi". */
+    lang?: string;
     /** Browsing the index without a query. */
     browse?: { page: number; hasMore: boolean };
     /** Per-source results of the last refresh. */
@@ -644,6 +661,7 @@ export function filesPage(
   const adult = opts.mode === "adult";
   const quality = opts.quality ?? "";
   const kind = opts.kind ?? "";
+  const lang = opts.lang ?? "";
   const here = (() => {
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
@@ -651,19 +669,22 @@ export function filesPage(
       ...(sort === "newest" ? { sort } : {}),
       ...(quality ? { quality } : {}),
       ...(kind ? { type: kind } : {}),
+      ...(lang ? { lang } : {}),
     }).toString();
     return `/files${search ? `?${search}` : ""}`;
   })();
   // Links keep the current quality/type filters unless they set them explicitly.
-  const href = (params: { h?: string; sort?: string; p?: number; quality?: string; kind?: string }) => {
+  const href = (params: { h?: string; sort?: string; p?: number; quality?: string; kind?: string; lang?: string }) => {
     const q2 = params.quality ?? quality;
     const k2 = params.kind ?? kind;
+    const l2 = params.lang ?? lang;
     const search = new URLSearchParams({
       ...(query ? { q: query } : {}),
       ...(params.h ? { h: params.h } : {}),
       ...(params.sort === "newest" ? { sort: "newest" } : {}),
       ...(q2 ? { quality: q2 } : {}),
       ...(k2 ? { type: k2 } : {}),
+      ...(l2 ? { lang: l2 } : {}),
       ...(params.p && params.p > 1 ? { p: String(params.p) } : {}),
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
@@ -682,6 +703,23 @@ export function filesPage(
     chip("", "All hosts", opts.overview?.total),
     ...hostIds.map((id) => chip(id, hosterLabel(id), hostCounts[id] ?? 0)),
   ].join("");
+
+  // Language chips: the languages tagged in these results (busiest first), plus the active one.
+  const langCounts = new Map<string, number>();
+  for (const r of results) for (const code of r.langCodes ?? []) langCounts.set(code, (langCounts.get(code) ?? 0) + 1);
+  const langIds = [...langCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([code]) => code);
+  if (lang && !langIds.includes(lang)) langIds.push(lang);
+  const langChoices: Array<[string, string]> = langIds.length
+    ? [
+        ["en", "English"],
+        ...langIds
+          .filter((code) => code !== "en")
+          .map((code): [string, string] => [code, code === "multi" ? "Multi" : languageName(code)]),
+      ]
+    : [];
 
   // One card per release: the same file posted on several hosts becomes one card with a button
   // per host (first = primary). Grouped by a case- and punctuation-insensitive release name.
@@ -716,6 +754,7 @@ export function filesPage(
     .map((g) => {
       const first = g.items[0] as FileResultView;
       const quality = g.items.find((i) => i.quality)?.quality;
+      const languages = g.items.find((i) => i.languages)?.languages;
       const size = g.items.find((i) => i.size)?.size;
       const sources = [...new Set(g.items.map((i) => i.source).filter(Boolean))].slice(0, 2);
       const hostButtons = g.items
@@ -744,6 +783,7 @@ export function filesPage(
   <div class="title" title="${esc(g.title)}">${esc(displayTitle(g.title))}</div>
   <div class="meta">
     ${quality ? `<span class="tag strong">${esc(quality)}</span>` : ""}
+    ${languages ? `<span class="tag" title="Languages tagged in the release name">${esc(languages)}</span>` : ""}
     ${size ? `<span class="tag">${esc(size)}</span>` : ""}
     ${sources.map((src) => `<span class="tag">${esc(src)}</span>`).join("")}
     ${g.items.length > 1 ? `<span class="tag">${g.items.length} hosts</span>` : ""}
@@ -844,6 +884,8 @@ export function filesPage(
     ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
     ${quality ? `<input type="hidden" name="quality" value="${esc(quality)}"/>` : ""}
     ${kind ? `<input type="hidden" name="type" value="${esc(kind)}"/>` : ""}
+  ${lang ? `<input type="hidden" name="lang" value="${esc(lang)}"/>` : ""}
+    ${lang ? `<input type="hidden" name="lang" value="${esc(lang)}"/>` : ""}
     <label class="hint m0" for="sort">Sort</label>
     <select id="sort" name="sort" data-autosubmit>
       <option value="relevance"${sort === "relevance" ? " selected" : ""}>Relevance</option>
@@ -899,6 +941,16 @@ ${modeBar}
         `<a class="chip small" href="${esc(href({ h: hoster, sort, kind: id ?? "" }))}"${kind === id ? ' aria-current="true"' : ""}>${esc(label ?? "")}</a>`,
     )
     .join("")}
+  ${
+    langChoices.length
+      ? `<span class="divider" aria-hidden="true"></span>${[["", "Any language"], ...langChoices]
+          .map(
+            ([id, label]) =>
+              `<a class="chip small" href="${esc(href({ h: hoster, sort, lang: id ?? "" }))}"${lang === id ? ' aria-current="true"' : ""}>${esc(label ?? "")}</a>`,
+          )
+          .join("")}`
+      : ""
+  }
 </nav>
 <div class="toolbar">
   <p class="hint m0" role="status">${status}</p>

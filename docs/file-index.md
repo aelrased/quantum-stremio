@@ -231,8 +231,10 @@ Where it is used:
 `searchFileIndex` scores each entry by token coverage — exact tokens, prefixes (`S02` → `S02E07`,
 `2160` → `2160p`) and substrings — adds a bonus for the exact phrase and for 2160p/1080p/720p, and
 breaks ties by recency. When nothing matches, a second pass tolerates one or two typos per word
-(`interstelar`). `quality` (`2160p`, `1080p`, `720p`, `sd`) and `type` (`movie`, `series`) filter
-both search and browsing on `/files`, `/api/files` and `/files/feed.xml`.
+(`interstelar`). `quality` (`2160p`, `1080p`, `720p`, `sd`), `type` (`movie`, `series`) and `lang`
+(an ISO 639-1 code such as `fr`, or `multi`; untagged releases count as English) filter both search
+and browsing on `/files`, `/api/files` and `/files/feed.xml`. Result cards show the languages
+tagged in the release name as flags, and the page offers chips for the languages in the results.
 
 ### In Stremio
 

@@ -185,6 +185,8 @@ export interface FileIndexSearchOptions {
   quality?: string;
   /** Only films (no season/episode marker) or only TV (has one). */
   kind?: "movie" | "series";
+  /** Only releases in this language (ISO 639-1; untagged counts as English), or "multi". */
+  lang?: string;
 }
 
 interface SearchDoc {
@@ -193,6 +195,8 @@ interface SearchDoc {
   tokenSet: Set<string>;
   quality?: string;
   series: boolean;
+  languages: string[];
+  multi: boolean;
 }
 
 const docCache = new WeakMap<FileIndexEntry, SearchDoc>();
@@ -209,6 +213,8 @@ function docFor(entry: FileIndexEntry): SearchDoc {
       tokenSet: new Set(tokens),
       ...(parsed.quality ? { quality: parsed.quality } : {}),
       series: parsed.season !== undefined || parsed.episode !== undefined || /\bs\d{1,2}e\d{1,3}\b/.test(text),
+      languages: parsed.languages ?? [],
+      multi: parsed.multi === true,
     };
     docCache.set(entry, doc);
   }
@@ -248,6 +254,14 @@ function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
 
 const QUALITY_BONUS: Record<string, number> = { "2160p": 0.06, "1080p": 0.04, "720p": 0.02 };
 
+/** Release language filter: tagged languages, "multi", and untagged names count as English. */
+function languageMatches(doc: SearchDoc, wanted: string | undefined): boolean {
+  if (!wanted) return true;
+  if (wanted === "multi") return doc.multi;
+  if (wanted === "en") return doc.languages.includes("en") || (!doc.languages.length && !doc.multi);
+  return doc.languages.includes(wanted);
+}
+
 function qualityMatches(doc: SearchDoc, wanted: string | undefined): boolean {
   if (!wanted) return true;
   if (wanted === "sd") return !doc.quality || !/^(2160p|1080p|720p)$/.test(doc.quality);
@@ -275,7 +289,7 @@ export function searchFileIndex(
       if (opts.hoster && entry.hoster !== opts.hoster) continue;
       const doc = docFor(entry);
       if (opts.kind && (opts.kind === "series") !== doc.series) continue;
-      if (!qualityMatches(doc, opts.quality)) continue;
+      if (!qualityMatches(doc, opts.quality) || !languageMatches(doc, opts.lang)) continue;
       let hits = 0;
       for (const token of tokens) hits += tokenScore(token, doc, fuzzy);
       const coverage = hits / tokens.length;
@@ -294,13 +308,13 @@ export function searchFileIndex(
 /** Entries matching only the quality/kind filters, for browsing without a query. */
 export function filterFileIndex(
   entries: FileIndexEntry[],
-  opts: Pick<FileIndexSearchOptions, "quality" | "kind">,
+  opts: Pick<FileIndexSearchOptions, "quality" | "kind" | "lang">,
 ): FileIndexEntry[] {
-  if (!opts.quality && !opts.kind) return entries;
+  if (!opts.quality && !opts.kind && !opts.lang) return entries;
   return entries.filter((entry) => {
     const doc = docFor(entry);
     if (opts.kind && (opts.kind === "series") !== doc.series) return false;
-    return qualityMatches(doc, opts.quality);
+    return qualityMatches(doc, opts.quality) && languageMatches(doc, opts.lang);
   });
 }
 

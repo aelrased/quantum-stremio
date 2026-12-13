@@ -1217,3 +1217,70 @@ test("check my keys covers file hosts, Easynews, indexers and list keys", async 
     net.setHostResolverForTests();
   }
 });
+
+test("Configure flags public sources that are down or slow", async () => {
+  const { sourceNote } = await import("../src/server/pages.js");
+  const health = [
+    { id: "yts", requests: 5, errorRate: 1, p95Ms: 200 },
+    { id: "knaben", requests: 5, errorRate: 0, p95Ms: 7400 },
+    { id: "apibay", requests: 5, errorRate: 0, p95Ms: 300 },
+    { id: "nyaa", requests: 1, errorRate: 1, p95Ms: 100 },
+  ];
+  assert.equal(sourceNote(health, "yts"), " · down right now");
+  assert.equal(sourceNote(health, "knaben"), " · slow lately (7 s)");
+  assert.equal(sourceNote(health, "apibay"), "");
+  assert.equal(sourceNote(health, "nyaa"), "", "one failure is not enough to flag");
+  assert.equal(sourceNote(undefined, "yts"), "");
+});
+
+test("file search shows language flags and filters by language", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-lang-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  const entry = (n: number, title: string) => ({
+    url: `https://rapidgator.net/file/aaaaaaaaaaa${n}/x${n}.mkv.html`,
+    title,
+    hoster: "rapidgator",
+    source: "RlsBB Movies",
+    addedAt: now - n,
+  });
+  await saveFileIndex(
+    {
+      entries: [
+        entry(1, "Quiet.Harbor.2024.FRENCH.1080p.WEB.x264-GRP"),
+        entry(2, "Quiet.Harbor.2024.GERMAN.DL.1080p.WEB.x264-GRP"),
+        entry(3, "Quiet.Harbor.2024.1080p.WEB.x264-GRP"),
+        entry(4, "Quiet.Harbor.2024.MULTi.1080p.WEB.x264-GRP"),
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const all = await app.inject({ url: "/files?q=quiet%20harbor" });
+    assert.match(all.body, /🇫🇷/);
+    assert.match(all.body, /🌐 Multi/);
+    assert.match(all.body, />French</, "language chips list what the results contain");
+    const french = await app.inject({ url: "/files?q=quiet%20harbor&lang=fr" });
+    assert.match(french.body, /FRENCH/);
+    assert.ok(!french.body.includes("GERMAN"), "other languages are filtered out");
+    assert.match(french.body, /name="lang" value="fr"/, "the search form keeps the filter");
+    const english = (await app.inject({ url: "/api/files?q=quiet%20harbor&lang=en" })).json();
+    assert.deepEqual(
+      english.results.map((r: { title: string }) => r.title),
+      ["Quiet.Harbor.2024.1080p.WEB.x264-GRP"],
+      "untagged releases count as English",
+    );
+    const bogus = await app.inject({ url: "/files?q=quiet%20harbor&lang=xx" });
+    assert.match(bogus.body, /GERMAN/, "an unknown language is ignored");
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+  }
+});

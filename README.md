@@ -190,7 +190,7 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 | `/l/:token` · `/:config/l/:token` | Resolve a file-hoster link and redirect (the second form unlocks through the visitor's own accounts) |
 | `/files` · `/api/files` | Browser · JSON file search (safe by default; `nsfw=1` or 18+ mode for adult) |
 | `/files/adult` · `POST /files/mode` | 18+ confirmation · set or clear the file-search mode cookie |
-| `/files/feed.xml` | RSS of the newest safe matches for any search or filter (`q`, `h`, `quality`, `type`) |
+| `/files/feed.xml` | RSS of the newest safe matches for any search or filter (`q`, `h`, `quality`, `type`, `lang`) |
 | `/files/poster` | Cinemeta poster for a mainstream release name (redirects to the image proxy) |
 | `/files/preview/:token` | A file result's preview picture, passed straight through (never cached or stored) |
 | `/opensearch.xml` | Add Quantum file search to a browser's search engines |
