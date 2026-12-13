@@ -338,7 +338,7 @@ async function handleCatalogInner(
             ...(genre && genre !== "FileJoker" && search ? { extraTerms: [genre] } : {}),
           },
           ctx,
-          40,
+          Math.min(200, skip + 60),
         );
       }
     } catch (error) {
