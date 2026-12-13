@@ -659,6 +659,7 @@ public class MainActivity extends Activity {
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setBackgroundColor(Color.rgb(28, 33, 42));
             image.setClipToOutline(true);
+            image.setContentDescription(result.title);
             row.addView(image, new LinearLayout.LayoutParams(dp(58), dp(82)));
 
             LinearLayout copy = new LinearLayout(MainActivity.this);
