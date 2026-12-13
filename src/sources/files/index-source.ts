@@ -1,7 +1,7 @@
 import { parseReleaseName } from "../../core/title.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import { configuredDebrids } from "../../core/config.js";
-import { DEBRID_ONLY_HOSTERS, type HosterId } from "../hosters/index.js";
+import { DEBRID_ONLY_HOSTERS, hosterPlayable, type HosterId } from "../hosters/index.js";
 import type { Source, SourceContext } from "../types.js";
 import { type FileIndexEntry, loadFileIndex, searchFileIndex } from "./index-store.js";
 import { safeIndexEntries } from "./safety.js";
@@ -40,7 +40,15 @@ export function resetIndexSourceCache(): void {
 
 export function indexStreamsEnabled(config: Config): boolean {
   if (config.files?.enabled === false || config.files?.streams === false) return false;
-  return configuredDebrids(config).length > 0;
+  if (configuredDebrids(config).length > 0) return true;
+  // A host login is enough for its links, and keyless hosts need nothing at all.
+  const hosters = config.files?.hosters;
+  return Boolean(
+    (hosters?.filejoker?.user && hosters.filejoker.password) ||
+      hosters?.filejoker?.apiKey ||
+      (hosters?.keep2share?.user && hosters.keep2share.password) ||
+      (hosters?.tezfiles?.user && hosters.tezfiles.password),
+  );
 }
 
 /** Split or packed archives (".part1.rar", ".zip") download fine but cannot stream. */
@@ -81,6 +89,8 @@ export const indexSource: Source = {
     }
     const hits = searchFileIndex(pool, query.title, { limit: 200, minCoverage: 0.75 })
       .filter((entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId))
+      // Only links this visitor can actually open: their debrid account or their host login.
+      .filter((entry) => hosterPlayable(entry.hoster, ctx.config))
       .filter((entry) => matches(entry, query))
       .slice(0, Math.max(1, limit));
     return hits.map(

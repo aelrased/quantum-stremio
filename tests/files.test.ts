@@ -5,7 +5,14 @@ import type { HttpClient, HttpOptions } from "../src/core/http.js";
 import { createLogger } from "../src/core/logger.js";
 import { normalizeConfig } from "../src/core/config.js";
 import { packReleaseMeta, unpackReleaseMeta } from "../src/addon/ids.js";
-import { hosterIdForUrl, extractHosterLinks, resolveHoster } from "../src/sources/hosters/index.js";
+import {
+  hosterHasLogin,
+  hosterIdForUrl,
+  hosterPlayable,
+  hosterUnlockers,
+  extractHosterLinks,
+  resolveHoster,
+} from "../src/sources/hosters/index.js";
 import { unrestrictWithDebrid } from "../src/debrid/index.js";
 import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
 import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
@@ -141,7 +148,7 @@ test("config normalizes file search and hoster credentials", () => {
       smgForums: [155, 20],
       feeds: [{ name: "Feed", url: "https://example.com/rss", adult: true }],
       hosters: {
-        filejoker: { apiKey: "fj-key" },
+        filejoker: { apiKey: "fj-key", user: "me@example.com", password: "fj-pass" },
         keep2share: { user: "me", password: "secret" },
         gofile: { token: "gf" },
       },
@@ -152,6 +159,8 @@ test("config normalizes file search and hoster credentials", () => {
   assert.deepEqual(config.files?.smgForums, [155, 20]);
   assert.equal(config.files?.feeds?.[0]?.adult, true);
   assert.equal(config.files?.hosters?.filejoker?.apiKey, "fj-key");
+  assert.equal(config.files?.hosters?.filejoker?.user, "me@example.com");
+  assert.equal(config.files?.hosters?.filejoker?.password, "fj-pass");
   assert.equal(config.files?.hosters?.keep2share?.password, "secret");
 });
 
@@ -694,6 +703,15 @@ test("file search opens links through the visitor's own keys and stays browsable
     const anonymous = await app.inject({ url: `/l/${token}` });
     assert.equal(anonymous.statusCode, 302);
     assert.equal(anonymous.headers.location, "https://filejoker.net/brw0000/Scene.mp4");
+
+    // The visitor's own settings in the query make the cards say what can open the link.
+    const visitorCfg = Buffer.from(JSON.stringify({ v: 1, debrid: { torbox: "visitor" } })).toString("base64url");
+    const paired = await app.inject({ url: `/files?cfg=${visitorCfg}` });
+    assert.equal(paired.statusCode, 200);
+    assert.ok(paired.body.includes("⇄ TB"), "a configured debrid account is named on the card");
+    const unpaired = await app.inject({ url: "/files" });
+    assert.ok(unpaired.body.includes("Needs debrid"), "without settings the premium host is labelled");
+    assert.ok(paired.body.includes(`cfg=${visitorCfg}`), "filters and pages keep the visitor's settings");
 
     // With the visitor's own settings in the path, their own account unlocks it.
     const cfg = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "visitor" } })).toString("base64url");
@@ -1405,4 +1423,122 @@ test("minor-coded, JAV and idol material is never indexed or shown", async () =>
     },
   ]);
   assert.equal(merged.length, 1);
+});
+
+test("FileJoker opens with a normal account login, because website accounts have no API key", async () => {
+  const http = fakeHttp((url) => {
+    if (url === "https://filejoker.net/login") {
+      return { text: '<form method="post" action="/login"><input name="op" value="login"></form>' };
+    }
+    if (url.includes("login-test-")) {
+      return {
+        text: '<div><a id="downloadbtn" href="https://s12.filejoker.net/a1/Scene.1080p.mp4">Download File</a></div>',
+      };
+    }
+    return { text: "<html></html>" };
+  });
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  const resolved = await resolveHoster("https://filejoker.net/login-test-1/Scene.1080p.mp4", {
+    http,
+    config,
+    logger,
+  });
+  assert.equal(resolved?.url, "https://s12.filejoker.net/a1/Scene.1080p.mp4");
+});
+
+test("premium host links are paired with the account that can open them", () => {
+  const none = normalizeConfig({});
+  const withDebrid = normalizeConfig({ debrid: { torbox: "TB" } });
+  const withLogin = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  assert.equal(hosterPlayable("rapidgator", none), false, "no account behind a premium host");
+  assert.equal(hosterPlayable("rapidgator", withDebrid), true);
+  assert.equal(hosterPlayable("filejoker", none), false);
+  assert.equal(hosterPlayable("filejoker", withLogin), true, "a FileJoker login is enough");
+  assert.equal(hosterPlayable("gofile", none), true, "free hosts need nothing");
+  assert.equal(hosterHasLogin("filejoker", withLogin), true);
+  assert.equal(hosterHasLogin("filejoker", withDebrid), false);
+  assert.deepEqual(hosterUnlockers("filejoker", ["torbox", "alldebrid", "offcloud"]), ["torbox", "alldebrid"]);
+  assert.deepEqual(hosterUnlockers("gofile", ["torbox"]), []);
+});
+
+test("FileJoker follows its own download forms, never the payment form", async () => {
+  const fileUrl = "https://filejoker.net/form-flow-1/Scene.mp4";
+  const seen: string[] = [];
+  const http = {
+    text: async (url: string, opts?: { method?: string; body?: string }) => {
+      seen.push(`${opts?.method ?? "GET"} ${url} ${opts?.body ?? ""}`.trim());
+      let body = "<html></html>";
+      if (url === "https://filejoker.net/login" && (opts?.method ?? "GET") === "GET") {
+        body = '<form action="/login" method="post"><input name="op" value="login"><input name="email"></form>';
+      } else if (url.startsWith("https://filejoker.net/form-flow-1") && (opts?.method ?? "GET") === "GET") {
+        body =
+          '<form action="/" method="post"><input name="op" value="payments"><input name="pm_id"></form>' +
+          `<form action="${fileUrl}" method="post"><input name="op" value="download1"><input name="id" value="form-flow-1"></form>`;
+      } else if (opts?.method === "POST" && (opts.body ?? "").includes("op=download1")) {
+        body = `<form action="${fileUrl}" method="post"><input name="op" value="download2"><input name="id" value="form-flow-1"></form>`;
+      } else if (opts?.method === "POST" && (opts.body ?? "").includes("op=download2")) {
+        body = '<a id="downloadbtn" href="https://s3.filejoker.net/a/b/Scene.mp4">Download</a>';
+      }
+      return { status: 200, headers: new Headers(), body, url };
+    },
+  } as never;
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  const resolved = await resolveHoster(fileUrl, { http, config, logger });
+  assert.equal(resolved?.url, "https://s3.filejoker.net/a/b/Scene.mp4");
+  assert.ok(
+    seen.some((line) => line.includes("POST") && line.includes("op=download1")),
+    "the download form is submitted, not the payment one",
+  );
+  assert.ok(!seen.some((line) => line.includes("op=payments") && line.startsWith("POST")));
+});
+
+test("index streams are offered when a host login can open them, and only for playable hosts", async () => {
+  const { indexSource, indexStreamsEnabled, resetIndexSourceCache } = await import(
+    "../src/sources/files/index-source.js"
+  );
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const path = join(tmpdir(), `quantum-index-login-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/loginidx1/Interstellar.2024.1080p.mkv",
+          title: "Interstellar.2024.1080p.WEB.x264-GRP",
+          hoster: "filejoker",
+          source: "Feed",
+          addedAt: Date.now(),
+        },
+        {
+          url: "https://rapidgator.net/file/loginidx2/Interstellar.2024.720p.mkv",
+          title: "Interstellar.2024.720p.WEB.x264-GRP",
+          hoster: "rapidgator",
+          source: "Feed",
+          addedAt: Date.now(),
+        },
+      ],
+      updatedAt: Date.now(),
+    },
+    path,
+  );
+  resetIndexSourceCache();
+  const loginOnly = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  assert.equal(indexStreamsEnabled(loginOnly), true);
+  const ctx = { config: loginOnly, http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  const found = await indexSource.search({ type: "movie", title: "Interstellar", year: 2024 }, ctx as never, 10);
+  assert.deepEqual(
+    found.map((candidate) => candidate.hoster),
+    ["filejoker"],
+    "Rapidgator needs a debrid account this visitor does not have",
+  );
 });

@@ -4,6 +4,7 @@ import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Source, SourceContext } from "../types.js";
 import { parseReleaseName } from "../../core/title.js";
+import { hosterPlayable } from "../hosters/index.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
@@ -56,6 +57,15 @@ const HOSTER_PRIORITY: Record<string, number> = {
   porndd: 13,
 };
 
+/**
+ * Sort key: the host's usual order, with premium links the user's own debrid account can unlock
+ * ahead of premium links it cannot (those would only open in a browser with a host account).
+ */
+function hosterRank(hoster: string | undefined, config: Config): number {
+  const base = HOSTER_PRIORITY[hoster ?? "generic"] ?? 9;
+  return hosterPlayable(hoster, config) ? base : base + 20;
+}
+
 export async function searchFiles(
   config: Config,
   query: SearchQuery,
@@ -85,12 +95,9 @@ export async function searchFiles(
       out.push(candidate);
     }
   }
-  // FileJoker first, then the other premium hosts, then keyless sources.
-  out.sort((a, b) => {
-    const rankA = HOSTER_PRIORITY[a.hoster ?? "generic"] ?? 9;
-    const rankB = HOSTER_PRIORITY[b.hoster ?? "generic"] ?? 9;
-    return rankA - rankB;
-  });
+  // FileJoker first, then the other premium hosts, then keyless sources. A premium link the user's
+  // debrid cannot unlock sinks below the ones it can.
+  out.sort((a, b) => hosterRank(a.hoster, config) - hosterRank(b.hoster, config));
   return out.slice(0, limit);
 }
 
@@ -169,10 +176,6 @@ export async function searchFilesWithIndex(
     }),
     ...live,
   ];
-  merged.sort((a, b) => {
-    const rankA = HOSTER_PRIORITY[a.hoster ?? "generic"] ?? 9;
-    const rankB = HOSTER_PRIORITY[b.hoster ?? "generic"] ?? 9;
-    return rankA - rankB;
-  });
+  merged.sort((a, b) => hosterRank(a.hoster, config) - hosterRank(b.hoster, config));
   return merged.slice(0, limit);
 }

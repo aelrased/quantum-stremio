@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import {
   ConfigError,
   configFromEnv,
+  configuredDebrids,
   decodeConfig,
   effectiveConfig,
   normalizeConfig,
@@ -59,6 +60,7 @@ import {
 import { ASSETS } from "./assets.js";
 import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
 import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
+import { providerBadge } from "../debrid/types.js";
 import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
 import {
   type AlertEvent,
@@ -85,7 +87,14 @@ import {
 } from "../sources/files/index-store.js";
 import { hasIndexSources, refreshFileIndex } from "../sources/files/indexer.js";
 import { selectPresets } from "../sources/files/presets.js";
-import { hosterIdForUrl, hosterLabel, resolveHoster } from "../sources/hosters/index.js";
+import {
+  hosterHasLogin,
+  hosterIdForUrl,
+  hosterLabel,
+  hosterNeedsDebrid,
+  hosterUnlockers,
+  resolveHoster,
+} from "../sources/hosters/index.js";
 import { isLanguageCode, languageBadge } from "../core/languages.js";
 import { formatBytes } from "../core/util.js";
 import { parseReleaseName } from "../core/title.js";
@@ -809,11 +818,32 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     };
   };
 
+  /** Which of the visitor's own accounts can open this host, if any. */
+  const pairingFor = (hoster: string, config: Config) => {
+    const unlockers = hosterUnlockers(hoster, configuredDebrids(config)).map(providerBadge);
+    const login = hosterHasLogin(hoster, config);
+    return {
+      ...(unlockers.length ? { unlockers } : {}),
+      ...(!unlockers.length && login ? { login: hosterLabel(hoster) } : {}),
+      ...(hosterNeedsDebrid(hoster) && !unlockers.length && !login ? { locked: true } : {}),
+    };
+  };
+
+  /** Year and season/episode for the card, when the release name carries them. */
+  const parsedMeta = (parsed: ReturnType<typeof parseReleaseName>) => ({
+    ...(parsed.year ? { year: parsed.year } : {}),
+    ...(parsed.season !== undefined && parsed.episode !== undefined
+      ? { episode: `S${String(parsed.season).padStart(2, "0")}E${String(parsed.episode).padStart(2, "0")}` }
+      : {}),
+  });
+
   const entryToView = (
     base: string,
     entry: { url: string; title: string; hoster: string; source?: string; image?: string },
+    config: Config = publicConfig,
   ): FileResultView => {
     const safe = isSafeIndexEntry({ title: entry.title, source: entry.source ?? "", url: entry.url });
+    const parsed = parseReleaseName(entry.title);
     return {
       title: entry.title,
       hoster: entry.hoster,
@@ -826,8 +856,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           .replace(/^Dork:.*$/, "Search") || "Index",
       ...posterFor(base, entry.title, safe),
       ...previewFor(base, entry.url, entry.image, safe),
-      ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
-      ...langFields(parseReleaseName(entry.title)),
+      ...(parsed.quality ? { quality: parsed.quality } : {}),
+      ...langFields(parsed),
+      ...parsedMeta(parsed),
+      ...pairingFor(entry.hoster, config),
       pageUrl: entry.url,
       playUrl: `${base}/l/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
     };
@@ -849,10 +881,22 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const { quality, kind, lang } = fileFilters(req);
     // 18+ mode searches deeper: adult forums and tubes are queried and more results are kept.
     const limit = adult ? 120 : 60;
+    // A visitor can bring their addon config (`?cfg=`) so pairing labels reflect their own accounts.
+    const cfg = String((req.query as { cfg?: string }).cfg ?? "")
+      .trim()
+      .slice(0, 16_000);
+    let viewConfig = publicConfig;
+    if (cfg) {
+      try {
+        viewConfig = effectiveConfig(decodeConfig(cfg), publicConfig);
+      } catch {
+        viewConfig = publicConfig;
+      }
+    }
     const ctx = { http, logger: logger.child({ route: "files" }), baseUrl: base };
     let candidates: Candidate[] = [];
     try {
-      candidates = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+      candidates = q ? await searchFiles(viewConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
     } catch (error) {
       logger.warn({ err: String(error) }, "file search failed");
     }
@@ -869,13 +913,16 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .map((candidate) => {
         const webUrl = candidate.webUrl as string;
         const hoster = candidate.hoster ?? hosterIdForUrl(webUrl) ?? "generic";
+        const parsed = candidate.parsed;
         return {
           title: candidate.title,
           hoster,
           hosterLabel: hosterLabel(hoster),
           source: candidate.sourceLabel,
-          ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
-          ...langFields(candidate.parsed),
+          ...(parsed.quality ? { quality: parsed.quality } : {}),
+          ...langFields(parsed),
+          ...parsedMeta(parsed),
+          ...pairingFor(hoster, viewConfig),
           ...(candidate.size ? { size: formatBytes(candidate.size) } : {}),
           ...(candidate.description ? { description: candidate.description } : {}),
           ...(candidate.direct ? {} : { pageUrl: webUrl }),
@@ -913,7 +960,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const hidden =
       q && !adult ? Math.max(0, searchFileIndex(state.entries, q, searchOpts).length - indexedEntries.length) : 0;
     if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
-    const indexed = indexedEntries.map((entry) => entryToView(base, entry));
+    const indexed = indexedEntries.map((entry) => entryToView(base, entry, viewConfig));
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
     const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(0, adult ? 150 : 80);
 
@@ -936,6 +983,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           all: state.entries.length,
         },
         index: { total: state.entries.length, updatedAt: state.updatedAt },
+        ...(cfg ? { cfg } : {}),
       }),
     );
   };

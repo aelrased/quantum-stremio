@@ -72,6 +72,8 @@ export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   resolveTimeoutMs: 75000,
   p2pFallback: false,
   prefetchNext: true,
+  autoCache: true,
+  autoCacheLimit: 2,
 };
 
 export const ADULT_SITES = [
@@ -362,7 +364,13 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
   let hosters: FileHosterConfig | undefined;
   if (isRecord(raw.hosters)) {
     const h = raw.hosters;
-    const filejokerApi = isRecord(h.filejoker) ? cleanKey(h.filejoker.apiKey) : undefined;
+    const filejoker = isRecord(h.filejoker)
+      ? {
+          ...(cleanKey(h.filejoker.apiKey) ? { apiKey: cleanKey(h.filejoker.apiKey) } : {}),
+          ...(cleanString(h.filejoker.user, 200) ? { user: cleanString(h.filejoker.user, 200) } : {}),
+          ...(cleanString(h.filejoker.password, 200) ? { password: cleanString(h.filejoker.password, 200) } : {}),
+        }
+      : undefined;
     const k2s = isRecord(h.keep2share)
       ? {
           ...(cleanString(h.keep2share.user, 200) ? { user: cleanString(h.keep2share.user, 200) } : {}),
@@ -376,9 +384,9 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
         }
       : undefined;
     const gofileToken = isRecord(h.gofile) ? cleanKey(h.gofile.token) : undefined;
-    if (filejokerApi || k2s || tez || gofileToken) {
+    if ((filejoker && Object.keys(filejoker).length) || k2s || tez || gofileToken) {
       hosters = {
-        ...(filejokerApi ? { filejoker: { apiKey: filejokerApi } } : {}),
+        ...(filejoker && Object.keys(filejoker).length ? { filejoker } : {}),
         ...(k2s && Object.keys(k2s).length ? { keep2share: k2s } : {}),
         ...(tez && Object.keys(tez).length ? { tezfiles: tez } : {}),
         ...(gofileToken ? { gofile: { token: gofileToken } } : {}),
@@ -511,12 +519,16 @@ function normalizePlayback(raw: unknown): PlaybackConfig {
   const resolveTimeoutMs = cleanNumber(raw.resolveTimeoutMs, 5_000, 300_000);
   const p2pFallback = cleanBool(raw.p2pFallback);
   const prefetchNext = cleanBool(raw.prefetchNext);
+  const autoCache = cleanBool(raw.autoCache);
+  const autoCacheLimit = cleanNumber(raw.autoCacheLimit, 0, 10);
   return {
     ...(downloads !== undefined ? { downloads } : {}),
     ...(proxy ? { proxy } : {}),
     ...(resolveTimeoutMs !== undefined ? { resolveTimeoutMs } : {}),
     ...(p2pFallback !== undefined ? { p2pFallback } : {}),
     ...(prefetchNext !== undefined ? { prefetchNext } : {}),
+    ...(autoCache !== undefined ? { autoCache } : {}),
+    ...(autoCacheLimit !== undefined ? { autoCacheLimit } : {}),
   };
 }
 
@@ -662,6 +674,9 @@ export interface ServerEnv {
   /** JSON array of { name, url, adult, type } RSS feeds. */
   RSS_FEEDS?: string;
   FILEJOKER_API_KEY?: string;
+  /** FileJoker premium account login; the normal way in (no API key exists in the account page). */
+  FILEJOKER_USER?: string;
+  FILEJOKER_PASS?: string;
   K2S_USER?: string;
   K2S_PASS?: string;
   TEZFILES_USER?: string;
@@ -749,6 +764,13 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
   }
   const hosters: Record<string, unknown> = {};
   if (env.FILEJOKER_API_KEY) hosters.filejoker = { apiKey: env.FILEJOKER_API_KEY };
+  if (env.FILEJOKER_USER && env.FILEJOKER_PASS) {
+    hosters.filejoker = {
+      ...(isRecord(hosters.filejoker) ? hosters.filejoker : {}),
+      user: env.FILEJOKER_USER,
+      password: env.FILEJOKER_PASS,
+    };
+  }
   if (env.K2S_USER && env.K2S_PASS) hosters.keep2share = { user: env.K2S_USER, password: env.K2S_PASS };
   if (env.TEZFILES_USER && env.TEZFILES_PASS)
     hosters.tezfiles = { user: env.TEZFILES_USER, password: env.TEZFILES_PASS };
@@ -840,6 +862,7 @@ export function removeServerCredentials(config: Config, server: Config): Config 
       server.adult?.stashdb?.key,
       server.files?.smgCookie,
       server.files?.hosters?.filejoker?.apiKey,
+      server.files?.hosters?.filejoker?.password,
       server.files?.hosters?.gofile?.token,
       server.files?.hosters?.keep2share?.password,
       server.files?.hosters?.tezfiles?.password,
@@ -873,7 +896,17 @@ export function removeServerCredentials(config: Config, server: Config): Config 
     if (files.smgCookie && serverKeys.has(files.smgCookie)) delete files.smgCookie;
     if (files.hosters) {
       const h = { ...files.hosters };
-      if (h.filejoker?.apiKey && serverKeys.has(h.filejoker.apiKey)) delete h.filejoker;
+      if (h.filejoker) {
+        const fj = { ...h.filejoker };
+        if (fj.apiKey && serverKeys.has(fj.apiKey)) delete fj.apiKey;
+        if (fj.password && serverKeys.has(fj.password)) {
+          delete fj.password;
+          // The email is only meaningful with the operator's password, so it goes too.
+          delete fj.user;
+        }
+        if (Object.keys(fj).length) h.filejoker = fj;
+        else delete h.filejoker;
+      }
       if (h.gofile?.token && serverKeys.has(h.gofile.token)) delete h.gofile;
       if (h.keep2share?.password && serverKeys.has(h.keep2share.password)) delete h.keep2share;
       if (h.tezfiles?.password && serverKeys.has(h.tezfiles.password)) delete h.tezfiles;

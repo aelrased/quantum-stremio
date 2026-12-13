@@ -234,6 +234,24 @@ test("image proxy only accepts public http(s) images and round-trips", async () 
   assert.equal(imageSourceFromToken("garbage"), undefined);
 });
 
+test("episode thumbnails are proxied alongside posters", async () => {
+  const { proxyAddonImage } = await import("../src/core/images.js");
+  const meta = proxyAddonImage("https://q.example", {
+    id: "tt0944947",
+    poster: "https://cdn.example.com/poster.jpg",
+    videos: [
+      { id: "tt0944947:1:1", thumbnail: "https://episodes.metahub.space/tt0944947/1/1/w780.jpg" },
+      { id: "tt0944947:1:2" },
+    ],
+  });
+  assert.ok(meta.poster?.startsWith("https://q.example/img/"));
+  assert.ok(meta.videos?.[0]?.thumbnail?.startsWith("https://q.example/img/"));
+  assert.equal(meta.videos?.[1]?.thumbnail, undefined);
+  const { imageSourceFromToken } = await import("../src/core/images.js");
+  const token = meta.videos?.[0]?.thumbnail?.split("/img/")[1] ?? "";
+  assert.equal(imageSourceFromToken(token), "https://episodes.metahub.space/tt0944947/1/1/w780.jpg");
+});
+
 test("file index sources round-trip through the config URL", () => {
   const config = normalizeConfig({
     files: {
@@ -729,4 +747,60 @@ test("audit 2: the API failover goes back to the primary after its window", asyn
   } finally {
     Date.now = realNow;
   }
+});
+
+test("auto-cache queues a few uncached releases once and marks them as warming", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      asked.push(new URL(url).pathname);
+      return { success: true, data: { torrent_id: 7 } };
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const config = normalizeConfig({
+    debrid: { torbox: "TBKEY" },
+    playback: { autoCacheLimit: 2 },
+  });
+  const context = { http, logger, baseUrl: "https://qntm.sh" };
+  const uncached = (n: number) =>
+    candidate({ title: `The.Matrix.1999.1080p.BluRay.x264-G${n}`, infoHash: String(n).repeat(40) });
+  const cached = candidate({
+    title: "The.Matrix.1999.2160p.BluRay.x265-G0",
+    infoHash: "c".repeat(40),
+    cachedBy: ["torbox"],
+  });
+  const batch = [cached, uncached(1), uncached(2), uncached(3)];
+  assert.equal(scheduleWarmCache(config, batch, context), 2);
+  assert.equal(cached.warming, undefined, "an already-cached release is not sent again");
+  assert.equal(batch.filter((item) => item.warming).length, 2);
+  assert.equal(
+    scheduleWarmCache(config, batch, context),
+    1,
+    "a later search catches up on the releases the first one did not reach",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(
+    asked.some((path) => path.includes("asynccreatetorrent")),
+    "a queued release reaches the provider",
+  );
+});
+
+test("auto-cache stays off when the user asked for cached results only", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  const config = normalizeConfig({
+    debrid: { torbox: "TBKEY" },
+    filters: { requireCached: true },
+  });
+  const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "1".repeat(40) })];
+  const queued = scheduleWarmCache(config, batch, {
+    http: { json: async () => ({ success: true, data: {} }) } as never,
+    logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.equal(queued, 0);
+  assert.equal(batch[0]?.warming, undefined);
 });

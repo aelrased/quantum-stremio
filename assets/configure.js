@@ -257,6 +257,7 @@
     setChecked("requireCached", filters.requireCached === true);
     setChecked("downloads", playback.downloads !== false);
     setChecked("prefetchNext", playback.prefetchNext !== false);
+    setChecked("autoCache", playback.autoCache !== false);
     setVal("proxy", playback.proxy || "auto");
 
     const adult = cfg.adult || {};
@@ -292,12 +293,18 @@
     if (files.index?.maxResultsPerDork !== undefined) setVal("indexDorkResults", files.index.maxResultsPerDork);
     setVal("dorks", (files.index?.dorks || []).join("\n"));
     const h = files.hosters || {};
+    setVal("filejokerUser", h.filejoker?.user || "");
+    setVal("filejokerPass", h.filejoker?.password || "");
     setVal("filejokerKey", h.filejoker?.apiKey || "");
     setVal("gofileToken", h.gofile?.token || "");
     setVal("k2sUser", h.keep2share?.user || "");
     setVal("k2sPass", h.keep2share?.password || "");
     setVal("tezUser", h.tezfiles?.user || "");
     setVal("tezPass", h.tezfiles?.password || "");
+    if (h.filejoker?.apiKey) {
+      const reseller = $("files")?.querySelector("details.more.reseller");
+      if (reseller) reseller.open = true;
+    }
 
     // Open the opt-in sections the user actually uses.
     if (
@@ -307,7 +314,7 @@
       files.porndd === false ||
       files.smg === false
     ) {
-      const more = $("files")?.querySelector("details.more");
+      const more = $("files")?.querySelector("details.more:not(.reseller)");
       if (more) more.open = true;
     }
   }
@@ -455,8 +462,10 @@
     delete playback.downloads;
     delete playback.proxy;
     delete playback.prefetchNext;
+    delete playback.autoCache;
     if (checked("downloads") !== DEF.playback.downloads) playback.downloads = checked("downloads");
     if (checked("prefetchNext") !== DEF.playback.prefetchNext) playback.prefetchNext = checked("prefetchNext");
+    if (checked("autoCache") !== DEF.playback.autoCache) playback.autoCache = checked("autoCache");
     if (val("proxy") && val("proxy") !== DEF.playback.proxy) playback.proxy = val("proxy");
     cfg.playback = playback;
 
@@ -547,14 +556,19 @@
     files.index = index;
 
     const hosters = clone(files.hosters) || {};
+    const fju = val("filejokerUser");
+    const fjp = val("filejokerPass");
     const fj = val("filejokerKey");
     const gf = val("gofileToken");
     const ku = val("k2sUser");
     const kp = val("k2sPass");
     const tu = val("tezUser");
     const tp = val("tezPass");
-    if (fj) hosters.filejoker = { apiKey: fj };
+    if (fju && fjp) hosters.filejoker = { user: fju, password: fjp, ...(fj ? { apiKey: fj } : {}) };
+    else if (fj) hosters.filejoker = { apiKey: fj };
     else delete hosters.filejoker;
+    if (fju && !fjp) errors.push("FileJoker needs the password that goes with the email.");
+    if (!fju && fjp) errors.push("FileJoker needs the account email too.");
     if (gf) hosters.gofile = { token: gf };
     else delete hosters.gofile;
     if (ku && kp) hosters.keep2share = { user: ku, password: kp };
@@ -607,6 +621,14 @@
       if (a) a.href = deep;
     }
     $("download").href = url;
+    const files = $("files-link");
+    if (files) {
+      const rest = url
+        .slice(BASE.length)
+        .replace(/\/manifest\.json$/, "")
+        .replace(/^\//, "");
+      files.href = `${BASE}/files${rest ? `?cfg=${rest}` : ""}`;
+    }
     const code = $("manifest-url");
     code.textContent = url;
     code.title = url;
@@ -660,7 +682,7 @@
 
   function setBlocked(state) {
     blocked = state;
-    for (const id of ["install", "install-m", "copy", "copy-m", "download"]) {
+    for (const id of ["install", "install-m", "copy", "copy-m", "download", "files-link"]) {
       const el = $(id);
       if (!el) continue;
       if (state) el.setAttribute("aria-disabled", "true");

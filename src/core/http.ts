@@ -32,9 +32,19 @@ export class HttpError extends Error {
     readonly status: number,
     readonly body: string,
     readonly url: string,
+    readonly headers?: Headers,
   ) {
     super(message);
     this.name = "HttpError";
+  }
+
+  /** The server's `Retry-After` (seconds or a date), in milliseconds, when it sent one. */
+  retryAfterMs(): number | undefined {
+    const raw = this.headers?.get("retry-after")?.trim();
+    if (!raw) return undefined;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) return Math.max(0, Number(raw) * 1000);
+    const when = Date.parse(raw);
+    return Number.isFinite(when) ? Math.max(0, when - Date.now()) : undefined;
   }
 }
 
@@ -148,6 +158,7 @@ export function createHttp(fetchImpl: FetchLike = fetch, userAgent = DEFAULT_UA)
             response.status,
             body.slice(0, 500),
             url,
+            response.headers,
           );
         }
         return response;
@@ -160,7 +171,9 @@ export function createHttp(fetchImpl: FetchLike = fetch, userAgent = DEFAULT_UA)
           error.status === 503 ||
           error.status === 504;
         if (attempt >= retries || !retryable || opts.signal?.aborted) break;
-        await sleep(180 * (attempt + 1));
+        // Honour `Retry-After` when the server sends one, but never stall a stream request for long.
+        const wait = error instanceof HttpError ? Math.min(2_000, error.retryAfterMs() ?? 0) : 0;
+        await sleep(wait || 180 * (attempt + 1));
       }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -186,6 +199,7 @@ export function createHttp(fetchImpl: FetchLike = fetch, userAgent = DEFAULT_UA)
         response.status,
         body.slice(0, 300),
         url,
+        response.headers,
       );
     }
   }

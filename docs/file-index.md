@@ -22,9 +22,10 @@ built only from third-party pages, feeds and search indexes:
   page; the indexer does not block it for you.
 
 The only time a FileJoker page can be requested is at **playback**: when a user plays one specific
-link, the resolver tries the FileJoker API (with `FILEJOKER_API_KEY`), then a debrid provider's
-hoster unlock, and only then that single file page. That is a user-initiated request for one file,
-not indexing.
+link, the resolver first asks a debrid provider to unlock it, then tries an API key if one was
+configured (`FILEJOKER_API_KEY`), and only then logs in to the user's own FileJoker account to ask
+for that one file's premium download link. That is a user-initiated request for one file, not
+indexing.
 
 Only add sources whose terms and `robots.txt` allow automated access. Quantum does not check
 `robots.txt` for third-party sources; that is the operator's responsibility.
@@ -63,6 +64,7 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `rlsbb-movies-archive` / `rlsbb-tv-archive` | page, 10 pages, no follow | RlsBB category listing pages (`/page/{page}/`) |
 | `scnlog-movies` / `scnlog-tv` | RSS, 3 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
 | `scnlog-foreign` | RSS, 2 feed pages, articles followed | SCNLOG foreign-language film and TV |
+| `ddlvalley-movies` / `ddlvalley-tv` | RSS, 2 feed pages | DDLValley film / TV feeds (Nitroflare, Rapidgator) |
 | `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
 | `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
 
@@ -225,6 +227,9 @@ Where it is used:
   page). If the visitor saved their settings on the device, `assets/files.js` rewrites them to
   `/<cfg>/l/<token>` so FileJoker, K2S and TezFiles unlock through the visitor's own accounts. The
   hoster cache is keyed per account, so unlocked links are never served to someone else.
+- `/files?cfg=<segment>` makes the cards say what opens each link for *that* config: the debrid
+  badge that unlocks the host, the host login that was saved, or "Needs debrid". The link from the
+  Configure page carries the config automatically; filters and pagination keep it.
 
 ### Search
 

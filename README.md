@@ -147,13 +147,14 @@ the third-party RSS feeds, forum listings and search-engine dorks you configure.
   built-in feeds); the server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6).
 - Dork backends: Google Custom Search, SearxNG or the Brave Search API. The indexer honours
   `robots.txt` on every fetch and never fetches file hosts.
-- Mainstream release blogs (RlsBB, SCNLOG) supply Rapidgator, Nitroflare, DDownload and 1fichier
-  links, so safe search has real film and TV results; those hosts open through your own debrid
+- Mainstream release blogs (RlsBB, SCNLOG, DDLValley) supply Rapidgator, Nitroflare, DDownload and
+  1fichier links, so safe search has real film and TV results; those hosts open through your own debrid
   account.
 - `GET /api/files/status` shows the index; `POST /api/files/refresh` with
   `x-index-token: $FILE_INDEX_TOKEN` refreshes it now.
-- FileJoker, Keep2Share and TezFiles links are unlocked by any configured debrid service; a premium
-  hoster API key or login also works. Keyless hosts resolve automatically.
+- FileJoker, Keep2Share and TezFiles links are unlocked by any configured debrid service. A normal
+  FileJoker account login (email and password — website accounts have no API key), or a K2S/TezFiles
+  login, also works. Keyless hosts resolve automatically.
 
 **→ [docs/file-index.md](docs/file-index.md)** explains sources, politeness limits and the index
 format.

@@ -491,6 +491,18 @@ main {
   background: linear-gradient(180deg, rgba(190, 212, 236, 0.18), rgba(150, 175, 205, 0.07));
   border-color: rgba(198, 218, 240, 0.3);
 }
+/* A host your own debrid account unlocks. */
+.tag.ok {
+  color: #b4f0c8;
+  background: rgba(52, 200, 120, 0.12);
+  border-color: rgba(94, 220, 154, 0.32);
+}
+/* A premium host with no configured account behind it. */
+.tag.warn {
+  color: #f3d7a4;
+  background: rgba(226, 168, 66, 0.12);
+  border-color: rgba(236, 190, 108, 0.3);
+}
 .notice {
   display: flex;
   gap: 10px;
@@ -1612,6 +1624,15 @@ textarea {
   border: 1px solid var(--line);
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+/* Letter placeholder when neither film artwork nor a preview is available. */
+.result .poster.mono {
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
 }
 /* ---------- result previews (post cover, screenshot or host thumbnail) ---------- */
 .result .poster.thumb,

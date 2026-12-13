@@ -194,12 +194,13 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.enabled` | boolean | on (sources), catalogs off | `false` turns off all file sources. |
 | `files.catalogs` | boolean | — | Advertise the file-host catalogs. |
 | `files.porndd` | boolean | `true` | PornDD keyless search and RSS, resolved straight to MP4 (adult queries only). |
-| `files.streams` | boolean | `true` | Offer mainstream releases from the file-host index (Rapidgator, Nitroflare, DDownload, FileJoker, K2S…) as Stremio streams for movies and episodes. Needs a debrid key (premium hosts unlock through it); only safe-classified, non-archive entries are offered. |
+| `files.streams` | boolean | `true` | Offer mainstream releases from the file-host index (Rapidgator, Nitroflare, DDownload, FileJoker, K2S…) as Stremio streams for movies and episodes. Runs with a debrid key or a host login, and only offers links that account can open; only safe-classified, non-archive entries are offered. |
 | `files.smg` | boolean | `true` | Social Media Girls search (adult queries only). |
 | `files.smgCookie` | string (≤ 4096) | — | `forums.socialmediagirls.com` session cookie; reveals hidden links and enables the SMG forum feeds in the index. |
 | `files.smgForums` | integer[] | `[33, 155, 138]` | XenForo forum ids (up to 25). Live search uses these instead of the defaults; the index reads them in addition to the defaults. |
 | `files.feeds[]` | `{ name?, url, adult?, type? }` | — | Up to 25 RSS feeds. `name` ≤ 48 (defaults to host), `type` is `movie` or `series`. Adult feeds only answer adult queries. |
-| `files.hosters.filejoker.apiKey` | string | — | FileJoker API key. |
+| `files.hosters.filejoker.user` / `.password` | string | — | Normal FileJoker account login. Website accounts have no API key, so this is the supported path: Quantum logs in and asks for the premium download link at play time. |
+| `files.hosters.filejoker.apiKey` | string | — | Optional FileJoker API key, only for reseller accounts that were given one. |
 | `files.hosters.keep2share` | `{ user?, password? }` | — | Keep2Share premium login. |
 | `files.hosters.tezfiles` | `{ user?, password? }` | — | TezFiles premium login. |
 | `files.hosters.gofile.token` | string | — | GoFile account token. GoFile's API only serves premium accounts; without a token GoFile links open on gofile.io. |
@@ -207,7 +208,8 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
 
 FileJoker, Keep2Share and TezFiles links are also unlocked by any configured debrid provider, so a
-hoster login is optional.
+hoster login is optional. Links whose host nothing in the document can open are kept but labelled
+"Needs debrid", and rank below links the visitor can actually play.
 
 ### `files.index`
 
@@ -249,6 +251,8 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `playback.resolveTimeoutMs` | integer 5,000–300,000 | `75000` | Budget for materialising an uncached torrent. |
 | `playback.p2pFallback` | boolean | `false` | Accepted and stored; reserved. P2P streams are currently returned only when no debrid key is configured. |
 | `playback.prefetchNext` | boolean | `true` | When an episode starts playing, find the release Quantum would list first for the next episode and, if it is not cached, add it to your debrid account so it is ready in time. At most once per episode per account every 6 hours; needs a torrent-capable debrid service. |
+| `playback.autoCache` | boolean | `true` | After a search, hand the best uncached releases to your own debrid account in the background, so a later search or episode finds them cached. Skips releases that are already cached and never runs with `filters.requireCached`. |
+| `playback.autoCacheLimit` | integer 0–10 | `2` | How many releases auto-cache may queue per search. New searches do not queue the same release twice. |
 
 ## Example
 

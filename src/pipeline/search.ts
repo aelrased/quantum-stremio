@@ -5,6 +5,7 @@ import { parseReleaseName } from "../core/title.js";
 import type { Candidate, Config, Logger, SearchQuery } from "../core/types.js";
 import { uniqueBy } from "../core/util.js";
 import { checkCachedForCandidates, createDebridProviders } from "../debrid/index.js";
+import { scheduleWarmCache } from "../debrid/warm.js";
 import { buildAdultProviders, buildSources } from "../sources/index.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { recordSource } from "./source-stats.js";
@@ -116,7 +117,11 @@ export async function runSearch(config: Config, query: SearchQuery, ctx: SearchC
       filters.cacheCheckTimeoutMs,
     );
   }
-  return rankCandidates(candidates, query, config);
+  const ranked = rankCandidates(candidates, query, config);
+  // Hand the best uncached releases to the user's own debrid account in the background; a later
+  // search for the same title then finds them cached.
+  if (ranked.length && query.title) scheduleWarmCache(config, ranked, ctx);
+  return ranked;
 }
 
 export { sceneToCandidate };

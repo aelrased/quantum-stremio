@@ -449,6 +449,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       ${toggle("languagesOnly", "Only show my languages", "Hide releases in other languages; multi-language releases stay")}
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
+      ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to your own debrid account after a search, so the next one finds them cached", true)}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}
       ${toggle("prefetchNext", "Get the next episode ready", "When an episode starts, your debrid service starts fetching the next one so it plays instantly", true)}
       <details class="more"><summary>Advanced</summary>
@@ -486,14 +487,19 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       <div class="rows" id="rss" data-kind="feed" data-empty="No extra feeds"></div>
       <button class="btn small secondary row-add" type="button" data-add="rss">${icon("plus")}Add feed</button>
       <h3 class="subhead">Hoster logins</h3>
+      <p class="hint">FileJoker has no API key to copy; your normal account email and password work, and so does the same account through a debrid service.</p>
       <div class="fields-2">
-        ${field("filejokerKey", "FileJoker API key", secret("filejokerKey"))}
+        ${field("filejokerUser", "FileJoker user", input("filejokerUser", 'autocomplete="off" placeholder="you@example.com"'))}
+        ${field("filejokerPass", "FileJoker password", secret("filejokerPass"))}
         ${field("gofileToken", "GoFile token", secret("gofileToken"))}
         ${field("k2sUser", "K2S user", input("k2sUser", 'autocomplete="off"'))}
         ${field("k2sPass", "K2S password", secret("k2sPass"))}
         ${field("tezUser", "TezFiles user", input("tezUser", 'autocomplete="off"'))}
         ${field("tezPass", "TezFiles password", secret("tezPass"))}
       </div>
+      <details class="more reseller"><summary>FileJoker reseller API key</summary>
+        <div class="mt">${field("filejokerKey", "FileJoker API key", secret("filejokerKey"), "Only if you were given one (<code>api.filejoker.net</code>); accounts made on the website have no key.")}</div>
+      </details>
       <details class="more"><summary>Forum sources &amp; index crawling</summary>
         <div class="mt">
           ${toggle("pornddEnabled", "PornDD search and newest files", undefined, true)}
@@ -544,6 +550,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         <a class="btn secondary" id="download" href="${esc(baseUrl)}/manifest.json" download="quantum-manifest.json">${icon("external")}Manifest</a>
       </div>
       <button class="btn ghost" type="button" id="qr-toggle" aria-expanded="false" aria-controls="qr-box">${icon("phone")}Set up on your phone</button>
+      <a class="btn ghost" id="files-link" href="${esc(baseUrl)}/files">${icon("folder")}Search the file index</a>
     </div>
     <figure class="qr-box" id="qr-box" hidden>
       <div class="qr-code" id="qr-code"></div>
@@ -626,6 +633,15 @@ export interface FileResultView {
   languages?: string;
   /** Tagged language codes (and "multi"), for the language chips. */
   langCodes?: string[];
+  /** Debrid badges ("RD", "TB") that can unlock this host, from the user's own config. */
+  unlockers?: string[];
+  /** Host login name ("FileJoker") when the visitor saved one for this host. */
+  login?: string;
+  /** True for a premium host with no configured account that can unlock it. */
+  locked?: boolean;
+  year?: number;
+  /** "S02E07" when the release names an episode. */
+  episode?: string;
 }
 
 /** Hosts whose links are adult-only; their filter is hidden outside 18+ mode. */
@@ -662,6 +678,8 @@ export function filesPage(
     };
     /** Public index overview for the current mode. */
     overview?: { total: number; hosts: Record<string, number>; sources: number; refreshHours: number; all: number };
+    /** The visitor's own addon config segment, so pairing labels match their accounts. */
+    cfg?: string;
   } = {},
 ): string {
   const sort = opts.sort === "newest" ? "newest" : "relevance";
@@ -678,6 +696,7 @@ export function filesPage(
       ...(quality ? { quality } : {}),
       ...(kind ? { type: kind } : {}),
       ...(lang ? { lang } : {}),
+      ...(opts.cfg ? { cfg: opts.cfg } : {}),
     }).toString();
     return `/files${search ? `?${search}` : ""}`;
   })();
@@ -694,6 +713,7 @@ export function filesPage(
       ...(k2 ? { type: k2 } : {}),
       ...(l2 ? { lang: l2 } : {}),
       ...(params.p && params.p > 1 ? { p: String(params.p) } : {}),
+      ...(opts.cfg ? { cfg: opts.cfg } : {}),
     }).toString();
     return `${baseUrl}/files${search ? `?${search}` : ""}`;
   };
@@ -775,6 +795,11 @@ export function filesPage(
       const poster = g.items.find((i) => i.poster)?.poster;
       const preview = g.items.find((i) => i.thumb);
       const stremioUrl = g.items.find((i) => i.stremioUrl)?.stremioUrl;
+      const unlockers = [...new Set(g.items.flatMap((i) => i.unlockers ?? []))];
+      const login = g.items.find((i) => i.login)?.login;
+      const locked = g.items.every((i) => i.locked === true);
+      const year = g.items.find((i) => i.year)?.year;
+      const episode = g.items.find((i) => i.episode)?.episode;
       // Film/TV artwork first; the post's or host's preview fills in when there is none.
       const art = poster
         ? `<img class="poster" src="${esc(poster)}" alt="" width="72" height="108" loading="lazy" decoding="async" data-poster${
@@ -784,17 +809,29 @@ export function filesPage(
           ? preview.blur
             ? `<button class="thumb blurred" type="button" data-preview aria-label="Show preview" title="Show preview"><img src="${esc(preview.thumb)}" alt="" width="112" height="84" loading="lazy" decoding="async" data-poster/></button>`
             : `<img class="poster thumb" src="${esc(preview.thumb)}" alt="" width="112" height="84" loading="lazy" decoding="async" data-poster/>`
-          : "";
-      return `<article class="glass result${art ? " has-poster" : ""}">
+          : `<div class="poster mono" aria-hidden="true">${esc(
+              (g.title.match(/[A-Za-z0-9]/)?.[0] ?? "Q").toUpperCase(),
+            )}</div>`;
+      return `<article class="glass result has-poster">
   ${art}
   <div class="result-body">
   <div class="title" title="${esc(g.title)}">${esc(displayTitle(g.title))}</div>
   <div class="meta">
     ${quality ? `<span class="tag strong">${esc(quality)}</span>` : ""}
+    ${episode ? `<span class="tag">${esc(episode)}</span>` : year ? `<span class="tag">${year}</span>` : ""}
     ${languages ? `<span class="tag" title="Languages tagged in the release name">${esc(languages)}</span>` : ""}
     ${size ? `<span class="tag">${esc(size)}</span>` : ""}
     ${sources.map((src) => `<span class="tag">${esc(src)}</span>`).join("")}
     ${g.items.length > 1 ? `<span class="tag">${g.items.length} hosts</span>` : ""}
+    ${
+      unlockers.length
+        ? `<span class="tag ok" title="Unlocked through your own debrid account">⇄ ${esc(unlockers.join("+"))}</span>`
+        : login
+          ? `<span class="tag ok" title="Opens with the host login you saved">⇄ ${esc(login)}</span>`
+          : locked
+            ? `<span class="tag warn" title="Premium host: open it with a debrid account or a host login">Needs debrid</span>`
+            : ""
+    }
     ${/\.(?:rar|zip|7z)\b|\bpart\d+[ .]rar\b/i.test(g.title) ? `<span class="tag" title="Split or packed archive: download and extract, it will not stream">Archive</span>` : ""}
   </div>
   <div class="hosts">${hostButtons}</div>

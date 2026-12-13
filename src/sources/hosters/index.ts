@@ -1,6 +1,6 @@
 import { shortHash } from "../../core/tokens.js";
 import type { HttpClient } from "../../core/http.js";
-import type { Config, Logger } from "../../core/types.js";
+import type { Config, DebridId, Logger } from "../../core/types.js";
 import { createCache, cacheKey } from "../../core/cache.js";
 import { configuredDebrids } from "../../core/config.js";
 import { createLogger } from "../../core/logger.js";
@@ -40,6 +40,58 @@ export const DEBRID_ONLY_HOSTERS: ReadonlySet<HosterId> = new Set([
   "turbobit",
   "mediafire",
 ]);
+
+/**
+ * Which debrid services can unrestrict which host, as far as their published host lists go. Used to
+ * rank the links a user can actually play and to label the rest, never to drop a result.
+ * A hoster missing here (GoFile, Pixeldrain, Bunkr, stream tubes) is scraped or opened directly.
+ */
+const HOSTER_DEBRIDS: Partial<Record<HosterId, DebridId[]>> = {
+  filejoker: ["realdebrid", "torbox", "alldebrid"],
+  keep2share: ["realdebrid", "torbox", "alldebrid"],
+  tezfiles: ["realdebrid", "torbox"],
+  rapidgator: ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
+  nitroflare: ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
+  ddownload: ["realdebrid", "torbox", "alldebrid", "debridlink"],
+  "1fichier": ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
+  katfile: ["realdebrid", "torbox", "alldebrid"],
+  turbobit: ["realdebrid", "torbox", "alldebrid", "debridlink"],
+  mediafire: ["realdebrid", "torbox", "alldebrid", "premiumize"],
+};
+
+/** The user's own debrid services that can unlock this host, in their configured order. */
+export function hosterUnlockers(hoster: string | undefined, configured: readonly DebridId[]): DebridId[] {
+  if (!hoster) return [];
+  const supported = HOSTER_DEBRIDS[hoster as HosterId];
+  if (!supported?.length) return [];
+  return configured.filter((id) => supported.includes(id));
+}
+
+const LOGIN_HOSTERS: ReadonlySet<HosterId> = new Set(["filejoker", "keep2share", "tezfiles"]);
+
+/** Premium hosts that only open with a debrid account or the host's own login. */
+export function hosterNeedsDebrid(hoster: string | undefined): boolean {
+  if (!hoster) return false;
+  return DEBRID_ONLY_HOSTERS.has(hoster as HosterId) || LOGIN_HOSTERS.has(hoster as HosterId);
+}
+
+/** A host login the visitor configured for this host (FileJoker, K2S, TezFiles). */
+export function hosterHasLogin(hoster: string | undefined, config: Config): boolean {
+  if (!hoster) return false;
+  const hosters = config.files?.hosters;
+  if (hoster === "filejoker") {
+    return Boolean(hosters?.filejoker?.apiKey || (hosters?.filejoker?.user && hosters?.filejoker?.password));
+  }
+  if (hoster === "keep2share") return Boolean(hosters?.keep2share?.user && hosters?.keep2share?.password);
+  if (hoster === "tezfiles") return Boolean(hosters?.tezfiles?.user && hosters?.tezfiles?.password);
+  return false;
+}
+
+/** True when this visitor can open the link: a debrid account unlocks it, or they have its login. */
+export function hosterPlayable(hoster: string | undefined, config: Config): boolean {
+  if (!hosterNeedsDebrid(hoster)) return true;
+  return hosterUnlockers(hoster, configuredDebrids(config)).length > 0 || hosterHasLogin(hoster, config);
+}
 
 export interface HosterResolveContext {
   http: HttpClient;
@@ -213,18 +265,192 @@ async function keep2shareResolve(
 }
 
 async function filejokerResolve(url: URL, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
-  const apiKey = ctx.config.files?.hosters?.filejoker?.apiKey;
-  if (!apiKey) return undefined;
+  const credentials = ctx.config.files?.hosters?.filejoker;
   const fileId = fileIdFrom(url, /\/([A-Za-z0-9]{10,})(?:\/|$)/) ?? url.pathname.split("/").filter(Boolean)[0];
   if (!fileId) return undefined;
-  const response = await ctx.http.json<Record<string, unknown>>(
-    `https://api.filejoker.net/getFileDownloadLink?file_id=${encodeURIComponent(fileId)}&api_key=${encodeURIComponent(apiKey)}`,
-    { timeoutMs: 15_000, signal: ctx.signal, throwOnError: false },
-  );
-  const link = [response.link, response.download_link, response.download_url, response.url].find(
-    (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
-  );
-  return link ? { url: link } : undefined;
+  if (credentials?.apiKey) {
+    try {
+      const response = await ctx.http.json<Record<string, unknown>>(
+        `https://api.filejoker.net/getFileDownloadLink?file_id=${encodeURIComponent(fileId)}&api_key=${encodeURIComponent(credentials.apiKey)}`,
+        { timeoutMs: 15_000, signal: ctx.signal, throwOnError: false },
+      );
+      const link = [response.link, response.download_link, response.download_url, response.url].find(
+        (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
+      );
+      if (link) return { url: link };
+    } catch {
+      // Fall through to the account login: most FileJoker accounts have no API key.
+    }
+  }
+  if (credentials?.user && credentials.password) {
+    return await filejokerAccountResolve(url, ctx, credentials.user, credentials.password).catch(() => undefined);
+  }
+  return undefined;
+}
+
+/** Cookie jar for the XFileSharing login flow; fetch does not keep cookies between requests. */
+function cookieJar(): { absorb(headers: Headers): void; header(): string | undefined } {
+  const cookies = new Map<string, string>();
+  return {
+    absorb(headers) {
+      for (const raw of headers.getSetCookie?.() ?? [headers.get("set-cookie") ?? ""]) {
+        const pair = raw.split(";")[0] ?? "";
+        const eq = pair.indexOf("=");
+        if (eq <= 0) continue;
+        cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      }
+    },
+    header() {
+      return cookies.size ? [...cookies].map(([name, value]) => `${name}=${value}`).join("; ") : undefined;
+    },
+  };
+}
+
+interface PageForm {
+  action: string;
+  fields: Record<string, string>;
+}
+
+/** A form whose `op` input means login or download; payment forms use `op=payments`. */
+function parseDownloadForm(html: string, base: string): PageForm | undefined {
+  const forms = [...html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gi)];
+  let fallback: PageForm | undefined;
+  for (const form of forms) {
+    const tag = form[0].slice(0, form[0].indexOf(">") + 1);
+    const action = tag.match(/\baction\s*=\s*["']([^"']*)["']/i)?.[1];
+    const fields: Record<string, string> = {};
+    for (const input of form[1]?.matchAll(/<input\b[^>]*>/gi) ?? []) {
+      const name = input[0].match(/\bname\s*=\s*["']([^"']*)["']/i)?.[1];
+      if (!name) continue;
+      const value = input[0].match(/\bvalue\s*=\s*["']([^"']*)["']/i)?.[1] ?? "";
+      fields[name] = value;
+    }
+    if (!fields.op) continue;
+    let parsed: PageForm;
+    try {
+      parsed = { action: new URL(action || base, base).toString(), fields };
+    } catch {
+      parsed = { action: base, fields };
+    }
+    if (["login", "download1", "download2"].includes(fields.op)) return parsed;
+    fallback ??= parsed;
+  }
+  return fallback;
+}
+
+/** A direct download link in a FileJoker page, once the account is allowed to take it. */
+function directDownloadLink(html: string): string | undefined {
+  const patterns = [
+    /<a[^>]+href=["']([^"']+)["'][^>]*(?:id=["']downloadbtn["']|class=["'][^"']*\bdownload\b)/i,
+    /<a[^>]+href=["']([^"']+)["'][^>]*>\s*Download(?:\s+File)?\s*</i,
+    /https?:\/\/[^"'\\\s]*filejoker\.(?:net|com)\/(?:download|get)\/[^"'\\\s]+/i,
+    /https?:\/\/s\d+\.filejoker\.(?:net|com)\/[^"'\\\s]+/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    const value = match?.[1] ?? match?.[0];
+    if (value && /^https?:\/\//i.test(value)) return value.replace(/&amp;/g, "&");
+  }
+  return undefined;
+}
+
+async function filejokerForm(
+  pageUrl: string,
+  action: string,
+  fields: Record<string, string>,
+  cookie: string | undefined,
+  ctx: HosterResolveContext,
+): Promise<string> {
+  const response = await ctx.http.text(action, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "text/html,application/xhtml+xml",
+      referer: pageUrl,
+      ...(cookie ? { cookie } : {}),
+    },
+    body: new URLSearchParams(fields).toString(),
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+    redirect: "manual",
+  });
+  // A premium account usually gets a 302 straight to the file host.
+  const location = response.headers.get("location")?.replace(/&amp;/g, "&");
+  if (location && /^https?:\/\/s\d+\.filejoker\./i.test(location)) return location;
+  return response.body;
+}
+
+/**
+ * FileJoker is an XFileSharing host: a normal account login is enough. There is no API key to copy
+ * from the account page, which is why most users have only an email and a password.
+ */
+async function filejokerAccountResolve(
+  url: URL,
+  ctx: HosterResolveContext,
+  user: string,
+  password: string,
+): Promise<HosterResolved | undefined> {
+  const pageUrl = url.toString();
+  const jar = cookieJar();
+  const loginPage = await ctx.http.text("https://filejoker.net/login", {
+    headers: { accept: "text/html,application/xhtml+xml" },
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+  });
+  jar.absorb(loginPage.headers);
+  // Use the login form's own fields (it posts `email`, not `login`), and point it back at the page.
+  const form = parseDownloadForm(loginPage.body, "https://filejoker.net/login");
+  const fields: Record<string, string> = {
+    ...(form?.fields ?? { op: "login" }),
+    op: "login",
+    redirect: pageUrl,
+    email: user,
+    login: user,
+    password,
+  };
+  const login = await ctx.http.text(form?.action ?? "https://filejoker.net/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "text/html,application/xhtml+xml",
+      referer: "https://filejoker.net/login",
+      ...(jar.header() ? { cookie: jar.header() as string } : {}),
+    },
+    body: new URLSearchParams(fields).toString(),
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+    redirect: "manual",
+  });
+  jar.absorb(login.headers);
+
+  const filePage = await ctx.http.text(pageUrl, {
+    headers: {
+      accept: "text/html,application/xhtml+xml",
+      ...(jar.header() ? { cookie: jar.header() as string } : {}),
+    },
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+  });
+  jar.absorb(filePage.headers);
+  const direct = directDownloadLink(filePage.body);
+  if (direct) return { url: direct };
+
+  // Premium accounts skip the countdown, but some still want `download1` first and then
+  // `download2`. Follow up to three of the page's own forms, each time asking for premium.
+  let html = filePage.body;
+  for (let step = 0; step < 3; step++) {
+    const form = parseDownloadForm(html, pageUrl);
+    if (!form) break;
+    const op = step === 0 && form.fields.op === "download1" ? "download1" : "download2";
+    html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, jar.header(), ctx);
+    const link = directDownloadLink(html);
+    if (link) return { url: link };
+  }
+  return undefined;
 }
 
 async function scrapeResolve(
@@ -303,8 +529,8 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
           return await scrapeResolve(pageUrl, ctx);
         case "filejoker":
           return (
-            (await filejokerResolve(url, ctx).catch(() => undefined)) ??
             (await viaDebrid(pageUrl, ctx)) ??
+            (await filejokerResolve(url, ctx).catch(() => undefined)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
         case "keep2share":

@@ -14,7 +14,7 @@ import { createDebridProviders } from "../debrid/index.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
-import { DEBRID_ONLY_HOSTERS, type HosterId, hosterLabel } from "../sources/hosters/index.js";
+import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from "../sources/hosters/index.js";
 
 /**
  * Stremio's autoplay picks the next episode's stream with the same `bingeGroup`. Keying it on the
@@ -95,23 +95,25 @@ function streamEntry(
   if (candidate.cachedBy?.length) {
     details.push(`💾 ${candidate.cachedBy.map(providerBadge).join("+")}`);
   }
+  if (candidate.warming) details.push("⏳ caching");
   if (candidate.parsed.adult || candidate.adult) details.push("Adult");
   if (candidate.hoster && candidate.hoster !== "generic") {
     const label = hosterLabel(candidate.hoster);
     if (!(candidate.sourceLabel ?? "").includes(label)) details.push(label);
-    // Premium hosts are unlocked through any configured debrid account.
-    if (
-      (["filejoker", "keep2share", "tezfiles"].includes(candidate.hoster) ||
-        DEBRID_ONLY_HOSTERS.has(candidate.hoster as HosterId)) &&
-      configuredDebrids(config).length
-    ) {
-      details.push(`⇄ ${configuredDebrids(config).map(providerBadge).join("+")}`);
+    // Label what opens this premium link: the user's debrid account, or their host login.
+    if (hosterNeedsDebrid(candidate.hoster)) {
+      const unlockers = hosterUnlockers(candidate.hoster, configuredDebrids(config));
+      if (unlockers.length) details.push(`⇄ ${unlockers.map(providerBadge).join("+")}`);
+      else if (hosterHasLogin(candidate.hoster, config)) details.push("⇄ login");
+      else details.push("needs debrid");
     }
   }
   if (candidate.sourceLabel) details.push(candidate.sourceLabel);
+  const text = details.join(" · ");
   return {
     name: mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇",
-    title: details.join(" · "),
+    title: text,
+    description: text,
     url,
     behaviorHints: {
       bingeGroup: bingeGroup(candidate.protocol, candidate),

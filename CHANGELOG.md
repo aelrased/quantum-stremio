@@ -7,6 +7,29 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- FileJoker accounts work without an API key: a normal email and password is enough. Quantum logs in
+  at play time and asks for the premium link. A reseller API key still works when there is one.
+- Auto-cache (`playback.autoCache`, on by default): after a search, the best uncached releases are
+  handed to your own debrid account in the background, so the next search or episode finds them
+  cached. Bounded to `autoCacheLimit` (2) per search, never repeats a release, and stays out of the
+  way when you asked for cached results only.
+- Two more index presets: DDLValley Movies and TV (Nitroflare and Rapidgator releases).
+- Episode thumbnails from Cinemeta now go through the image proxy, so series pages show real stills
+  in Stremio.
+- File cards say what opens a link: the debrid account that unlocks the host, a saved host login, or
+  "Needs debrid" when nothing configured can. Links the visitor cannot open rank below ones they can,
+  and `/files?cfg=…` (linked from the Configure page) does the same with your own settings. Index
+  streams in Stremio only include links your account can open, and now run with a host login too.
+
+### Fixed
+
+- TorBox honors `429`/`503` with `Retry-After` (one short retry instead of a failed search), treats a
+  `DOWNLOAD_NOT_CACHED` answer as "add it normally", uses file ids from `checkcached` to skip the
+  wait, and keys cached links by client IP as well, because TorBox download URLs are IP-locked.
+- Stream listings now also send `description` (Stremio's current field) alongside the older `title`.
+
 ## [1.11.1] - 2026-12-13
 
 ### Security

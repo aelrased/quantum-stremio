@@ -113,12 +113,15 @@ interface ImageFields {
   poster?: string;
   background?: string;
   logo?: string;
+  thumbnail?: string;
+  videos?: Array<{ thumbnail?: string }>;
 }
 
 /**
  * Rewrite the image fields of a Stremio meta object through `/img/:token`.
  * Invalid or already-local URLs are left as they are so a bad poster can never
- * make a result disappear.
+ * make a result disappear. Episode thumbnails matter too: Cinemeta serves them
+ * and Stremio shows one per episode list item.
  */
 export function proxyAddonImage<T extends ImageFields>(baseUrl: string, item: T): T {
   return {
@@ -126,6 +129,16 @@ export function proxyAddonImage<T extends ImageFields>(baseUrl: string, item: T)
     ...(item.poster ? { poster: imageProxyUrl(baseUrl, item.poster) ?? item.poster } : {}),
     ...(item.background ? { background: imageProxyUrl(baseUrl, item.background) ?? item.background } : {}),
     ...(item.logo ? { logo: imageProxyUrl(baseUrl, item.logo) ?? item.logo } : {}),
+    ...(item.thumbnail ? { thumbnail: imageProxyUrl(baseUrl, item.thumbnail) ?? item.thumbnail } : {}),
+    ...(Array.isArray(item.videos)
+      ? {
+          videos: item.videos.map((video) =>
+            video.thumbnail
+              ? { ...video, thumbnail: imageProxyUrl(baseUrl, video.thumbnail) ?? video.thumbnail }
+              : video,
+          ),
+        }
+      : {}),
   };
 }
 

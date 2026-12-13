@@ -1,4 +1,5 @@
 import { createCache, cacheKey } from "../core/cache.js";
+import { HttpError } from "../core/http.js";
 import { pace } from "../core/pacer.js";
 import { extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedFile, CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
@@ -9,6 +10,8 @@ const BASE = "https://api.torbox.app/v1/api";
 const linkCache = createCache<ResolvedLink>({ max: 1200, ttlMs: 2.5 * 60 * 60_000 });
 const materialCache = createCache<{ id: string }>({ max: 1000, ttlMs: 24 * 60 * 60_000 });
 const listCache = createCache<TorboxItem[]>({ max: 20, ttlMs: 30_000 });
+/** Files reported by `checkcached`, so a cached torrent's video can be picked without a wait. */
+const cachedFiles = createCache<TorboxFile[]>({ max: 2000, ttlMs: 30 * 60_000 });
 
 interface TorboxEnvelope<T> {
   success?: boolean;
@@ -48,13 +51,30 @@ async function request<T>(
   init: { method?: string; body?: BodyInit; timeoutMs?: number } = {},
 ): Promise<T> {
   await pace(`tb:${ctx.key}`, 140);
-  const envelope = await ctx.http.json<TorboxEnvelope<T>>(`${BASE}${path}`, {
-    method: init.method ?? "GET",
-    headers: headers(ctx.key),
-    ...(init.body ? { body: init.body } : {}),
-    timeoutMs: init.timeoutMs ?? 22_000,
-    signal: ctx.signal,
-  });
+  let envelope: TorboxEnvelope<T>;
+  try {
+    envelope = await ctx.http.json<TorboxEnvelope<T>>(`${BASE}${path}`, {
+      method: init.method ?? "GET",
+      headers: headers(ctx.key),
+      ...(init.body ? { body: init.body } : {}),
+      timeoutMs: init.timeoutMs ?? 22_000,
+      signal: ctx.signal,
+    });
+  } catch (error) {
+    // TorBox answers 429/503 with `Retry-After`; one short retry keeps a search from failing.
+    const retry = error instanceof HttpError ? error.retryAfterMs() : undefined;
+    const retriable = error instanceof HttpError && (error.status === 429 || error.status === 503);
+    if (!retriable || ctx.signal?.aborted) throw error;
+    await sleep(Math.min(2_000, retry ?? 400), ctx.signal);
+    await pace(`tb:${ctx.key}`, 140);
+    envelope = await ctx.http.json<TorboxEnvelope<T>>(`${BASE}${path}`, {
+      method: init.method ?? "GET",
+      headers: headers(ctx.key),
+      ...(init.body ? { body: init.body } : {}),
+      timeoutMs: init.timeoutMs ?? 22_000,
+      signal: ctx.signal,
+    });
+  }
   if (envelope.success === false) {
     throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "request failed"}`);
   }
@@ -81,12 +101,16 @@ function isReady(item: TorboxItem): boolean {
   );
 }
 
-function filesFrom(item: TorboxItem): CachedFile[] {
-  return (item.files ?? []).map((file) => ({
+function toCachedFile(file: TorboxFile): CachedFile {
+  return {
     ...(file.id !== undefined ? { id: file.id } : {}),
     name: file.name ?? file.short_name ?? "",
     ...(file.size ? { size: file.size } : {}),
-  }));
+  };
+}
+
+function filesFrom(item: TorboxItem): CachedFile[] {
+  return (item.files ?? []).map(toCachedFile);
 }
 
 async function createTorrent(ctx: DebridContext, magnet: string, cachedOnly: boolean): Promise<string | undefined> {
@@ -113,21 +137,57 @@ async function createTorrent(ctx: DebridContext, magnet: string, cachedOnly: boo
   return id !== undefined ? String(id) : undefined;
 }
 
+/**
+ * Queue an uncached torrent without waiting. `asynccreatetorrent` returns as soon as TorBox has the
+ * metadata, which is what auto-caching needs.
+ */
+async function createTorrentAsync(ctx: DebridContext, magnet: string): Promise<string | undefined> {
+  const form = new FormData();
+  form.append("magnet", magnet);
+  form.append("seed", "3");
+  form.append("allow_zip", "false");
+  const data = await request<{ torrent_id?: number; id?: number }>(ctx, "/torrents/asynccreatetorrent", {
+    method: "POST",
+    body: form,
+    timeoutMs: 30_000,
+  });
+  const id = data?.torrent_id ?? data?.id;
+  return id !== undefined ? String(id) : undefined;
+}
+
 async function waitTorrent(ctx: DebridContext, id: string, deadline: number): Promise<TorboxItem> {
   let last = "";
+  let missing = 0;
   while (Date.now() < deadline) {
     if (ctx.signal?.aborted) throw new Error("TorBox resolve aborted");
     const item = (await myList(ctx, id))[0];
     if (!item) {
+      // A cached id that is no longer in the account (deleted, or a different token) should fail
+      // fast instead of burning the whole resolve budget.
+      if (++missing >= 4) throw new Error("TorBox torrent is not in this account");
       await sleep(800, ctx.signal);
       continue;
     }
+    missing = 0;
     last = item.download_state ?? "";
     if (isReady(item)) return item;
     if (/error|failed|missing/i.test(last)) throw new Error(`TorBox torrent failed: ${last}`);
     await sleep(900, ctx.signal);
   }
   throw new Error(`TorBox timed out (last state: ${last || "unknown"})`);
+}
+
+/** Add a torrent: ask for cached-only first so an uncached release is not queued by accident. */
+async function addTorrent(ctx: DebridContext, magnet: string): Promise<string> {
+  try {
+    const cached = await createTorrent(ctx, magnet, true);
+    if (cached) return cached;
+  } catch {
+    // DOWNLOAD_NOT_CACHED (404): fall through and add it normally.
+  }
+  const id = await createTorrent(ctx, magnet, false);
+  if (!id) throw new Error("TorBox did not return a torrent id");
+  return id;
 }
 
 async function requestDownload(
@@ -169,28 +229,21 @@ async function resolveTorrent(
   const magnet =
     candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
   if (!hash || !magnet) throw new Error("TorBox needs an info hash or magnet");
-  const cacheId = cacheKey(["tb-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
+  const cacheId = cacheKey(["tb-link", ctx.key, ctx.clientIp, hash, query.season, query.episode, opts.fileHint]);
   const cached = linkCache.get(cacheId);
   if (cached) return cached;
 
   const deadline = Date.now() + Math.max(12_000, opts.timeoutMs);
-  const item = (await myList(ctx).catch(() => [])).find((entry) => entry.hash?.toLowerCase() === hash);
-  let id = item?.id !== undefined ? String(item.id) : materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id;
-  if (!item && !id) {
-    try {
-      id = await createTorrent(ctx, magnet, true);
-    } catch {
-      // Not cached on TorBox: add it normally so it can download in the background.
-      id = await createTorrent(ctx, magnet, false);
-    }
+  const known = (await myList(ctx).catch(() => [])).find((entry) => entry.hash?.toLowerCase() === hash);
+  let id = known?.id !== undefined ? String(known.id) : materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id;
+  if (!id) {
+    id = await addTorrent(ctx, magnet);
     listCache.clear();
-    if (!id) throw new Error("TorBox did not return a torrent id");
     materialCache.set(cacheKey(["tb-mat", ctx.key, hash]), { id });
   }
-  id ??= item?.id !== undefined ? String(item.id) : undefined;
   if (!id) throw new Error("TorBox could not resolve the torrent id");
-  const ready = await waitTorrent(ctx, id, deadline);
-  const files = filesFrom(ready);
+  const ready = known && isReady(known) && known.files?.length ? known : await waitTorrent(ctx, id, deadline);
+  const files = filesFrom(ready).length ? filesFrom(ready) : (cachedFiles.get(hash) ?? []).map(toCachedFile);
   const picked = pickVideoFile(files, query);
   if (!picked?.file.id) throw new Error("TorBox torrent contains no video files");
   const url = await requestDownload(ctx, "torrents", id, String(picked.file.id), true);
@@ -370,6 +423,16 @@ export const torboxProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: true,
   supportsCacheCheck: true,
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    const id = await createTorrentAsync(ctx, magnet);
+    if (id) materialCache.set(cacheKey(["tb-mat", ctx.key, hash]), { id });
+    listCache.clear();
+  },
   async library(ctx) {
     return (await myList(ctx))
       .filter((item) => isReady(item) && item.name)
@@ -394,32 +457,20 @@ export const torboxProvider: DebridProvider = {
         if (Array.isArray(data)) {
           for (const item of data) {
             if (!item.hash) continue;
-            out.set(item.hash.toLowerCase(), {
+            const hash = item.hash.toLowerCase();
+            if (item.files?.length) cachedFiles.set(hash, item.files);
+            out.set(hash, {
               cached: true,
-              ...(item.files?.length
-                ? {
-                    files: item.files.map((file) => ({
-                      ...(file.id !== undefined ? { id: file.id } : {}),
-                      name: file.name ?? file.short_name ?? "",
-                      ...(file.size ? { size: file.size } : {}),
-                    })),
-                  }
-                : {}),
+              ...(item.files?.length ? { files: item.files.map(toCachedFile) } : {}),
             });
           }
         } else if (data && typeof data === "object") {
-          for (const [hash, value] of Object.entries(data)) {
-            out.set(hash.toLowerCase(), {
+          for (const [rawHash, value] of Object.entries(data)) {
+            const hash = rawHash.toLowerCase();
+            if (value?.files?.length) cachedFiles.set(hash, value.files);
+            out.set(hash, {
               cached: true,
-              ...(value?.files?.length
-                ? {
-                    files: value.files.map((file) => ({
-                      ...(file.id !== undefined ? { id: file.id } : {}),
-                      name: file.name ?? file.short_name ?? "",
-                      ...(file.size ? { size: file.size } : {}),
-                    })),
-                  }
-                : {}),
+              ...(value?.files?.length ? { files: value.files.map(toCachedFile) } : {}),
             });
           }
         }
@@ -441,6 +492,7 @@ export function resetTorboxCachesForTests(): void {
   linkCache.clear();
   materialCache.clear();
   listCache.clear();
+  cachedFiles.clear();
 }
 
 export { isVideoFile };

@@ -34,6 +34,11 @@ export interface DebridProvider {
   checkCached(hashes: string[], ctx: DebridContext): Promise<Map<string, CachedResult>>;
   /** Finished downloads in the account, newest first (optional; read-only). */
   library?(ctx: DebridContext): Promise<LibraryItem[]>;
+  /**
+   * Add an uncached torrent to the account without waiting for it, so a later search finds it
+   * cached. Fire-and-forget; must never throw for a merely uncached result.
+   */
+  warm?(candidate: Candidate, ctx: DebridContext): Promise<void>;
   resolve(
     candidate: Candidate,
     query: SearchQuery,

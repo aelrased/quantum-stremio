@@ -91,7 +91,11 @@ export interface RssFeedConfig {
 }
 
 export interface FileHosterConfig {
-  filejoker?: { apiKey?: string };
+  /**
+   * FileJoker has no API key in its account settings; a normal account login is the supported
+   * way in. `apiKey` is kept for the reseller API some operators have.
+   */
+  filejoker?: { apiKey?: string; user?: string; password?: string };
   keep2share?: { user?: string; password?: string };
   tezfiles?: { user?: string; password?: string };
   gofile?: { token?: string };
@@ -204,6 +208,14 @@ export interface PlaybackConfig {
   p2pFallback?: boolean;
   /** When an episode starts, ask the debrid service to fetch the next one. */
   prefetchNext?: boolean;
+  /**
+   * In the background, add the best uncached results to the user's own debrid account so the next
+   * search finds them cached. Only torrents, only a few per search, and never when the user asked
+   * for cached results only.
+   */
+  autoCache?: boolean;
+  /** How many releases to hand to the debrid service per search. Default 2. */
+  autoCacheLimit?: number;
 }
 
 export interface Config {
@@ -311,6 +323,8 @@ export interface Candidate {
   metadataId?: string;
   /** Debrid providers that reported this candidate as cached. */
   cachedBy?: DebridId[];
+  /** Auto-cache has just handed this release to one of the user's debrid accounts. */
+  warming?: boolean;
   score?: number;
   coverage?: number;
   /** Index of the video file inside the torrent, when known (P2P). */
@@ -386,6 +400,8 @@ export interface AddonMeta {
 export interface AddonStream {
   name: string;
   title: string;
+  /** Newer Stremio clients prefer `description`; `title` stays for older ones. */
+  description?: string;
   url?: string;
   infoHash?: string;
   fileIdx?: number;

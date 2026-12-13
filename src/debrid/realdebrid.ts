@@ -188,6 +188,16 @@ export const realDebridProvider: DebridProvider = {
       .filter((t) => t.status === "downloaded" && t.filename)
       .map((t) => ({ name: t.filename as string, ...(t.hash ? { hash: t.hash.toLowerCase() } : {}) }));
   },
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    const id = await ensureTorrent(ctx, hash, magnet, Date.now() + 15_000);
+    // A magnet added without file selection sits in "waiting_files_selection" and never downloads.
+    await formRequest(ctx, `/torrents/selectFiles/${encodeURIComponent(id)}`, { files: "all" }).catch(() => undefined);
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
@@ -242,7 +252,7 @@ export const realDebridProvider: DebridProvider = {
     const magnet =
       candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
     if (!hash || !magnet) throw new Error("Real-Debrid needs an info hash or magnet");
-    const cacheId = cacheKey(["rd-link", ctx.key, hash, query.season, query.episode, opts.fileHint]);
+    const cacheId = cacheKey(["rd-link", ctx.key, ctx.clientIp, hash, query.season, query.episode, opts.fileHint]);
     const cached = linkCache.get(cacheId);
     if (cached) return cached;
 

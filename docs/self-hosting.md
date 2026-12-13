@@ -148,7 +148,8 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `SEARX_ENGINES` | — | Comma list restricting SearxNG engines, e.g. `searchrockit,luxxle`. |
 | `BRAVE_SEARCH_KEY` | — | Brave Search API key (`brave_api` backend). |
 | `SMG_COOKIE` | — | `forums.socialmediagirls.com` session cookie (hidden file links, SMG forum feeds). |
-| `FILEJOKER_API_KEY` | — | FileJoker API key (`api.filejoker.net`). |
+| `FILEJOKER_USER` / `FILEJOKER_PASS` | — | FileJoker premium account login (website accounts have no API key). |
+| `FILEJOKER_API_KEY` | — | Optional reseller FileJoker API key (`api.filejoker.net`). |
 | `K2S_USER` / `K2S_PASS` | — | Keep2Share premium login. |
 | `TEZFILES_USER` / `TEZFILES_PASS` | — | TezFiles premium login. |
 | `GOFILE_TOKEN` | — | Optional GoFile premium account token (GoFile's API serves premium accounts only). |
