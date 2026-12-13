@@ -322,7 +322,7 @@ export async function searchFilesWithIndex(
   let indexed: Candidate[] = [];
   try {
     const entries = entriesForMode(await currentIndexEntries(), adult ? "adult" : "safe");
-    indexed = searchFileIndex(entries, query.title, { limit, minCoverage: 0.5 }).map(entryToCandidate);
+    indexed = searchFileIndex(entries, query.title, { limit, minCoverage: 0.6 }).map(entryToCandidate);
   } catch {
     indexed = [];
   }

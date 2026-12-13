@@ -1034,6 +1034,11 @@ test("index search: prefixes, typo tolerance, phrase ranking and filters", async
     ["Boston.Blue.S02E08.720p.WEB.h264-GRP.mkv"],
   );
   assert.equal(searchFileIndex(entries, "interstellar", { kind: "series" }).length, 0);
+  assert.equal(
+    searchFileIndex(entries, "boston interstellar").length,
+    0,
+    "one word of two is not a match (50% coverage)",
+  );
   assert.equal(filterFileIndex(entries, { kind: "series" }).length, 2);
   assert.equal(filterFileIndex(entries, { quality: "2160p" }).length, 1);
   // Paging: the first result of page 2 must not repeat the last result of page 1.
