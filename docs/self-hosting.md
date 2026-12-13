@@ -278,6 +278,10 @@ openssl rand -hex 32 > data/quantum-secret && chmod 600 data/quantum-secret
 docker compose -f deploy/coolify-quantum.yml up -d --build
 ```
 
+If you sync the checkout to the host with `rsync --delete`, exclude the runtime directories the
+repository does not contain (`searxng/`, `data/`, `.env`). Otherwise the next sync deletes the
+SearxNG config, its secret and the file index, and `compose up` fails on the missing env file.
+
 To adapt it, change the `Host(...)` rules, `PUBLIC_URL` and `SEARXNG_BASE_URL`, and the network
 name if you are not on Coolify. DNS records for Let's Encrypt HTTP-01 must point straight at the
 host (on Cloudflare: DNS-only, not proxied).
