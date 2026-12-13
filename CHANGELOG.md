@@ -48,6 +48,8 @@ All notable changes to this project are documented here. The format is based on
 - Index titles shed "Download file …"/">>> DOWNLOAD" prefixes and "Click here to watch" anchors
   (they fall back to the file name), and links titled only with their hoster id leave the browse
   rows.
+- Browse rows skip split archives (`.part1.rar`, `.zip`, `.7z`) that cannot stream, and "File
+  Download" anchors fall back to the file name.
 
 ## [1.12.0] - 2026-12-13
 

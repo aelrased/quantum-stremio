@@ -8,6 +8,7 @@ import { hosterPlayable } from "../hosters/index.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
+import { isArchive } from "./index-source.js";
 import {
   filterFileIndex,
   loadFileIndex,
@@ -217,7 +218,7 @@ function recentList(entries: FileIndexEntry[]): FileIndexEntry[] {
   const seen = new Set<string>();
   const out: FileIndexEntry[] = [];
   for (const entry of sorted) {
-    if (looksLikeHosterId(entry)) continue;
+    if (looksLikeHosterId(entry) || isArchive(entry)) continue;
     const title = indexEntryTitle(entry);
     if (!title) continue;
     const key = recentTitleKey(title);
