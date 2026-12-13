@@ -59,6 +59,16 @@ import { ASSETS } from "./assets.js";
 import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
 import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
 import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
+import {
+  type AlertEvent,
+  alertWebhookFromEnv,
+  ChangeTracker,
+  createAlerter,
+  failingIndexSources,
+  failingSources,
+  indexEvents,
+  sourceEvents,
+} from "./alerts.js";
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
@@ -95,6 +105,10 @@ export interface ServerOptions {
   scheduleIndexRefresh?: boolean;
   /** `block` refuses private destinations for user-supplied addresses. Default: PRIVATE_URLS. */
   privateUrls?: PrivateUrlPolicy;
+  /** Webhook for operator alerts; `null` turns them off. Default: ALERT_WEBHOOK_URL. */
+  alertWebhook?: string | null;
+  /** How often public sources are checked for alerts (default 5 minutes). */
+  alertCheckMs?: number;
 }
 
 /** Hosts of the indexers and feeds the operator configured in env: trusted under PRIVATE_URLS=block. */
@@ -268,6 +282,31 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         sources: Array<{ name: string; found: number; errors: number; adult: boolean; error?: string }>;
       }
     | undefined;
+  // Operator alerts: only changes are sent (a source going down, or coming back).
+  const webhook = opts.alertWebhook === null ? undefined : (opts.alertWebhook ?? alertWebhookFromEnv());
+  const instanceName = (() => {
+    try {
+      return envConfig.publicUrl ? new URL(envConfig.publicUrl).host : "server";
+    } catch {
+      return "server";
+    }
+  })();
+  const alerter = webhook ? createAlerter(webhook, http, logger.child({ route: "alerts" }), instanceName) : undefined;
+  const sourceTracker = new ChangeTracker();
+  const indexTracker = new ChangeTracker();
+  let refreshBroken = false;
+  const sendAll = (events: AlertEvent[]) => {
+    for (const event of events) void alerter?.send(event);
+  };
+  let alertTimer: ReturnType<typeof setInterval> | undefined;
+  if (alerter) {
+    alertTimer = setInterval(
+      () => sendAll(sourceEvents(sourceTracker.update(failingSources(sourceHealth())))),
+      opts.alertCheckMs ?? 5 * 60_000,
+    );
+    alertTimer.unref?.();
+  }
+
   const recordRefresh = (
     report: { added: number; sources: Array<{ name: string; found: number; error?: string }> },
     started: number,
@@ -289,10 +328,18 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       added: report.added,
       sources: [...byName.values()].sort((a, b) => b.found - a.found),
     };
+    if (alerter) {
+      if (refreshBroken) {
+        refreshBroken = false;
+        sendAll([{ event: "index_recovered", text: "index refresh is running again", items: [] }]);
+      }
+      sendAll(indexEvents(indexTracker.update(failingIndexSources(lastRefresh.sources))));
+    }
   };
 
   app.addHook("onClose", async () => {
     if (indexTimer) clearInterval(indexTimer);
+    if (alertTimer) clearInterval(alertTimer);
     if (initialRefresh) clearTimeout(initialRefresh);
   });
 
@@ -1324,6 +1371,10 @@ ${items
         );
       } catch (error) {
         logger.warn({ err: String(error) }, "file index refresh failed");
+        if (alerter && !refreshBroken) {
+          refreshBroken = true;
+          sendAll([{ event: "index_error", text: "index refresh failed; the index is not updating", items: [] }]);
+        }
       }
     };
     initialRefresh = setTimeout(() => void refresh(), 5_000);

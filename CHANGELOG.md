@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Operator alerts: set `ALERT_WEBHOOK_URL` and Quantum posts to it (Discord and Slack-style
+  webhooks work as-is) when a public search source goes down or recovers, and when index sources
+  start or stop failing or the refresh itself breaks. Only changes are sent, so an outage is one
+  message, not one per refresh.
+
+### Changed
+
+- Source health tracks each source's last 20 requests. The status page, the Configure flags and
+  alerts use that recent rate, so a source shows as recovered right away instead of carrying its
+  error rate since the last restart (`/health` sources gain `recentRequests`, `recentErrorRate`).
+
 ## [1.9.0] - 2026-12-13
 
 ### Added

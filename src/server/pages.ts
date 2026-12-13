@@ -86,8 +86,8 @@ function toggle(id: string, label: string, note?: string, checked = false): stri
 /** " · down right now" / " · slow lately" for a public source, from live health; "" when fine. */
 export function sourceNote(health: ConfigurePageOptions["sourceHealth"], id: string): string {
   const stat = health?.find((s) => s.id === id);
-  if (!stat || stat.requests < 3) return "";
-  if (stat.errorRate >= 0.5) return " · down right now";
+  if (!stat || (stat.recentRequests ?? stat.requests) < 3) return "";
+  if ((stat.recentErrorRate ?? stat.errorRate) >= 0.5) return " · down right now";
   if (stat.p95Ms >= 6000) return ` · slow lately (${(stat.p95Ms / 1000).toFixed(0)} s)`;
   return "";
 }
@@ -263,7 +263,14 @@ export interface ConfigurePageOptions {
   /** Shown when the configuration in the URL could not be decoded. */
   error?: string;
   /** Live health of the public sources (from /health), to flag slow or failing ones. */
-  sourceHealth?: Array<{ id: string; requests: number; errorRate: number; p95Ms: number }>;
+  sourceHealth?: Array<{
+    id: string;
+    requests: number;
+    errorRate: number;
+    p95Ms: number;
+    recentRequests?: number;
+    recentErrorRate?: number;
+  }>;
 }
 
 /**
@@ -1034,7 +1041,16 @@ export interface StatusView {
     refreshHours: number;
     lastRun?: { at: number; added: number; failed: number; sources: number };
   };
-  sources: Array<{ id: string; requests: number; errorRate: number; avgMs: number; p95Ms: number }>;
+  sources: Array<{
+    id: string;
+    requests: number;
+    errorRate: number;
+    avgMs: number;
+    p95Ms: number;
+    /** Error rate over the last few requests; the state follows this so recovery shows at once. */
+    recentRequests?: number;
+    recentErrorRate?: number;
+  }>;
   routes: Array<{ route: string; requests: number; serverErrors: number; p50Ms: number; p95Ms: number }>;
 }
 
@@ -1075,7 +1091,8 @@ export function statusPage(baseUrl: string, view: StatusView): string {
   const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
   const sourceRows = view.sources
     .map((s) => {
-      const state = s.errorRate >= 0.5 ? "bad" : s.errorRate >= 0.15 ? "warn" : "ok";
+      const now = s.recentErrorRate ?? s.errorRate;
+      const state = now >= 0.5 ? "bad" : now >= 0.15 ? "warn" : "ok";
       const label = state === "bad" ? "failing" : state === "warn" ? "degraded" : "ok";
       return `<tr><td>${esc(SOURCE_NAMES[s.id] ?? s.id)}</td><td class="num">${s.requests.toLocaleString("en")}</td><td class="num">${ms(s.avgMs)}</td><td class="num">${ms(s.p95Ms)}</td><td class="num">${Math.round(s.errorRate * 100)}%</td><td><span class="state ${state}">${label}</span></td></tr>`;
     })
@@ -1088,7 +1105,9 @@ export function statusPage(baseUrl: string, view: StatusView): string {
     .join("");
   const empty = (cols: number, text: string) => `<tr><td colspan="${cols}" class="muted">${text}</td></tr>`;
   const last = view.index.lastRun;
-  const failing = view.sources.filter((s) => s.requests >= 3 && s.errorRate >= 0.5).length;
+  const failing = view.sources.filter(
+    (s) => (s.recentRequests ?? s.requests) >= 3 && (s.recentErrorRate ?? s.errorRate) >= 0.5,
+  ).length;
   const erroring = view.routes.some((r) => r.requests >= 10 && r.serverErrors / r.requests >= 0.05);
   const headline = erroring
     ? "Running, with errors"

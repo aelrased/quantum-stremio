@@ -1284,3 +1284,59 @@ test("file search shows language flags and filters by language", async () => {
     delete process.env.FILE_INDEX_FILE;
   }
 });
+
+test("operator alerts fire once when a source goes down and once when it recovers", async () => {
+  const { ChangeTracker, failingIndexSources, indexEvents } = await import("../src/server/alerts.js");
+  const { recordSource, resetSourceStats } = await import("../src/pipeline/source-stats.js");
+  const tracker = new ChangeTracker();
+  assert.deepEqual(tracker.update(["a", "b"]), { down: ["a", "b"], up: [] });
+  assert.deepEqual(tracker.update(["b"]), { down: [], up: ["a"] });
+  assert.deepEqual(tracker.update(["b"]), { down: [], up: [] }, "no repeats");
+  assert.deepEqual(
+    failingIndexSources([
+      { name: "RlsBB TV", found: 0, errors: 1 },
+      { name: "SCNLOG", found: 12, errors: 1 },
+      { name: "PornBB HD Videos", found: 40, errors: 0 },
+    ]),
+    ["RlsBB TV"],
+    "a source that still found links is not failing",
+  );
+  assert.match(indexEvents({ down: ["RlsBB TV"], up: [] })[0]?.text ?? "", /1 source failing \(RlsBB TV\)/);
+
+  resetSourceStats();
+  const posts: Array<{ url: string; body: { event: string; text: string; content: string; items: string[] } }> = [];
+  const http: HttpClient = {
+    json: async <T>(): Promise<T> => ({}) as T,
+    text: async (url: string) => ({ status: 200, headers: new Headers(), body: "{}", url }),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string, opts?: HttpOptions) => {
+      if (opts?.method === "POST") posts.push({ url, body: JSON.parse(String(opts.body)) });
+      return new Response("ok");
+    },
+  };
+  const app = buildServer({
+    http,
+    logger,
+    envConfig: normalizeConfig({ v: 1, publicUrl: "https://q.example" }),
+    alertWebhook: "https://hooks.example/abc",
+    alertCheckMs: 15,
+  });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 60));
+  try {
+    for (let i = 0; i < 6; i++) recordSource("yts", 100, false);
+    await tick();
+    await tick();
+    assert.equal(posts.length, 1, "one alert for the outage");
+    assert.equal(posts[0]?.url, "https://hooks.example/abc");
+    assert.equal(posts[0]?.body.event, "source_down");
+    assert.match(posts[0]?.body.content ?? "", /^Quantum \(q\.example\): search source down: yts$/);
+    for (let i = 0; i < 20; i++) recordSource("yts", 100, true);
+    await tick();
+    await tick();
+    assert.equal(posts.length, 2, "one alert for the recovery, no repeats");
+    assert.equal(posts[1]?.body.event, "source_recovered");
+  } finally {
+    await app.close();
+    resetSourceStats();
+  }
+});

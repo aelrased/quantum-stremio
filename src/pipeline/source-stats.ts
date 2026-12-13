@@ -15,14 +15,19 @@ interface Stat {
   lastMs: number;
   lastError?: number;
   samples: number[];
+  /** Outcomes of the most recent requests (true = ok), so recovery shows up quickly. */
+  recent: boolean[];
 }
 
 const stats = new Map<string, Stat>();
 const SAMPLE_SIZE = 200;
+const RECENT_SIZE = 20;
 
 export function recordSource(id: string, ms: number, ok: boolean, now = Date.now()): void {
   if (!PUBLIC_SOURCES.has(id)) return;
-  const stat = stats.get(id) ?? { requests: 0, errors: 0, avgMs: ms, lastMs: ms, samples: [] };
+  const stat = stats.get(id) ?? { requests: 0, errors: 0, avgMs: ms, lastMs: ms, samples: [], recent: [] };
+  stat.recent.push(ok);
+  if (stat.recent.length > RECENT_SIZE) stat.recent.shift();
   stat.requests += 1;
   stat.lastMs = Math.round(ms);
   stat.avgMs = stat.avgMs * 0.8 + ms * 0.2;
@@ -42,6 +47,9 @@ export interface SourceHealth {
   avgMs: number;
   p95Ms: number;
   lastErrorAt?: string;
+  /** Requests in the recent window (up to the last 20) and their error rate. */
+  recentRequests: number;
+  recentErrorRate: number;
 }
 
 export function sourceHealth(): SourceHealth[] {
@@ -55,6 +63,10 @@ export function sourceHealth(): SourceHealth[] {
         errorRate: stat.requests ? Math.round((stat.errors / stat.requests) * 1000) / 1000 : 0,
         avgMs: Math.round(stat.avgMs),
         p95Ms: Math.round(p95),
+        recentRequests: stat.recent.length,
+        recentErrorRate: stat.recent.length
+          ? Math.round((stat.recent.filter((ok) => !ok).length / stat.recent.length) * 1000) / 1000
+          : 0,
         ...(stat.lastError ? { lastErrorAt: new Date(stat.lastError).toISOString() } : {}),
       };
     })
