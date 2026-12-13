@@ -123,7 +123,7 @@ function operatorHosts(config: Config): string[] {
   const hosts: string[] = [];
   for (const url of urls) {
     try {
-      if (url) hosts.push(new URL(url).hostname);
+      if (url) hosts.push(new URL(url).host);
     } catch {
       // Ignore malformed operator URLs; normalisation already dropped most.
     }
@@ -580,7 +580,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const manifestHandler = (cfg: string | undefined) => async (req: FastifyRequest, reply: FastifyReply) => {
     const config = resolveConfig(cfg, publicConfig);
     const base = requestBaseUrl(config, req);
-    sendJson(reply, buildManifest(base, config, config.name));
+    // Library rows depend on the user's own debrid keys, never on keys the server shares.
+    const ownDebrid = Object.keys(removeServerCredentials(config, envConfig).debrid).length > 0;
+    sendJson(reply, buildManifest(base, config, config.name, { ownDebrid }));
   };
 
   app.get("/manifest.json", manifestHandler(undefined));
@@ -593,7 +595,10 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const params = req.params as { cfg?: string; type?: string; id?: string };
     const type = asMediaType(params.type ?? "");
     if (!type) return reply.code(400).send({ err: "bad type" });
-    const config = resolveConfig(params.cfg, publicConfig);
+    const resolved = resolveConfig(params.cfg, publicConfig);
+    // "Your debrid library" reads an account: only ever the user's own keys, even when the server
+    // shares its keys for streaming (SHARE_SERVER_KEYS).
+    const config = params.id === "quantum-library" ? removeServerCredentials(resolved, envConfig) : resolved;
     const base = requestBaseUrl(config, req);
     try {
       const result = await handleCatalog(config, type, params.id ?? "", parseExtra(req), {

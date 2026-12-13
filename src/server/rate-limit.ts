@@ -7,7 +7,7 @@
  * the operator's upstream quotas. Static assets and `/health` are never limited.
  */
 
-export type RateGroup = "addon" | "play" | "search" | "image" | "page";
+export type RateGroup = "addon" | "play" | "search" | "image" | "page" | "check";
 
 /** Requests per minute per client for each group. */
 export const DEFAULT_LIMITS: Record<RateGroup, number> = {
@@ -21,6 +21,8 @@ export const DEFAULT_LIMITS: Record<RateGroup, number> = {
   image: 600,
   // Other HTML pages.
   page: 120,
+  // "Check my keys": each press contacts several services, so it gets a small budget of its own.
+  check: 6,
 };
 
 const WINDOW_MS = 60_000;
@@ -32,6 +34,7 @@ export function rateGroupFor(method: string, path: string): RateGroup | undefine
   if (p === "/health" || p.startsWith("/assets/") || p === "/favicon.ico" || p === "/robots.txt") return undefined;
   // Posters and previews load many per results page: they share the image budget, not search's.
   if (p.startsWith("/img/") || p === "/files/poster" || p.startsWith("/files/preview/")) return "image";
+  if (p === "/api/keys/check") return "check";
   if (/^\/(?:[^/]+\/)?(?:p|d|x|l)\/[^/]+$/.test(p)) return "play";
   if (p === "/files" || p.startsWith("/files/") || p.startsWith("/api/") || p === "/opensearch.xml")
     return method === "GET" && p === "/files/adult" ? "page" : "search";

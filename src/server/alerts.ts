@@ -3,7 +3,8 @@ import type { Logger } from "../core/types.js";
 
 /**
  * Operator alerts: a POST to `ALERT_WEBHOOK_URL` when something changes — a public search source
- * goes down or comes back, or index sources start or stop failing. Only changes are sent, never a
+ * goes down or comes back, index sources start or stop failing, or the refresh itself breaks or
+ * recovers. Only changes are sent, never a
  * repeat of the same state, so a dead source produces one message, not one per refresh.
  *
  * The body works with Discord (`content`), Slack and most chat webhooks (`text`), and carries
@@ -12,7 +13,7 @@ import type { Logger } from "../core/types.js";
  */
 
 export interface AlertEvent {
-  /** "source_down", "source_recovered", "index_failing", "index_recovered". */
+  /** "source_down", "source_recovered", "index_failing", "index_recovered", "index_error". */
   event: string;
   text: string;
   items: string[];

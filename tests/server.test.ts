@@ -1414,3 +1414,47 @@ test("your debrid library: opt-in rows with matched titles, read from the user's
     clearLibraryCache();
   }
 });
+
+test("audit 2: library ignores shared server keys; key checks are capped and rate-limited", async () => {
+  const { clearLibraryCache } = await import("../src/addon/library.js");
+  const { rateGroupFor } = await import("../src/server/rate-limit.js");
+  clearLibraryCache();
+  const asked: string[] = [];
+  const http = fakeHttp((url) => {
+    asked.push(url);
+    if (url.startsWith("https://api.real-debrid.com/")) {
+      return [{ id: "1", filename: "Operator.Private.Video", hash: "A".repeat(40), status: "downloaded" }];
+    }
+    return {};
+  });
+  const app = buildServer({
+    http,
+    logger,
+    envConfig: normalizeConfig({ v: 1, debrid: { realdebrid: "OPERATOR-RD-KEY" } }),
+    shareServerKeys: true,
+  });
+  try {
+    const cfg = Buffer.from(JSON.stringify({ v: 1, library: true })).toString("base64url");
+    const manifest = (await app.inject({ url: `/${cfg}/manifest.json` })).json();
+    assert.ok(!JSON.stringify(manifest.catalogs).includes("quantum-library"), "no rows from the operator's keys");
+    const rows = (await app.inject({ url: `/${cfg}/catalog/movie/quantum-library.json` })).json();
+    assert.deepEqual(rows.metas, []);
+    assert.ok(!asked.some((u) => u.includes("real-debrid")), "the operator's account is never read");
+
+    assert.equal(rateGroupFor("POST", "/api/keys/check"), "check");
+    const many = Array.from({ length: 14 }, (_, i) => ({
+      name: `Idx${i}`,
+      url: `https://idx${i}.example/api`,
+      key: "k",
+    }));
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/keys/check",
+      payload: { config: { v: 1, newznab: many } },
+    });
+    assert.ok(res.json().others.length <= 8, `checks capped (${res.json().others.length})`);
+  } finally {
+    await app.close();
+    clearLibraryCache();
+  }
+});

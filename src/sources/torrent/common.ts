@@ -140,8 +140,12 @@ export function createBaseFailover(bases: readonly string[]) {
         for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
         try {
           const body = await ctx.http.json<T>(url.toString(), { timeoutMs, retries: 0, signal: ctx.signal });
-          preferred = i;
-          until = now + 30 * 60_000;
+          // Remember the base that answered for 30 minutes from when it took over — not from every
+          // success — so the primary is tried again once that window ends.
+          if (i !== preferred || now >= until) {
+            preferred = i;
+            until = now + 30 * 60_000;
+          }
           return body;
         } catch (error) {
           lastError = error;

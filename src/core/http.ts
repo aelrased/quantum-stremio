@@ -69,22 +69,52 @@ function combineSignals(signals: Array<AbortSignal | undefined>): AbortSignal | 
 }
 
 export function createHttp(fetchImpl: FetchLike = fetch, userAgent = DEFAULT_UA): HttpClient {
-  /** Follow redirects by hand, checking each destination, for `publicOnly` requests. */
+  /**
+   * Follow redirects by hand, checking each destination, for `publicOnly` requests. Like fetch's
+   * own redirect handling, credentials (cookies, authorization, API keys) are dropped when a hop
+   * leaves the original origin, and a 303 (or a 301/302 after a POST) continues as a plain GET.
+   */
   async function guarded(url: string, opts: HttpOptions): Promise<Response> {
     let target = url;
+    let headers = { ...(opts.headers ?? {}) };
+    let method = opts.method;
+    let body = opts.body;
+    const origin = new URL(url).origin;
     for (let hop = 0; hop < 6; hop++) {
-      const host = new URL(target).hostname;
-      if (!(await destinationAllowed(host))) throw new PrivateDestinationError(host);
-      const response = await raw(target, { ...opts, publicOnly: false, redirect: "manual", throwOnError: false });
+      const current = new URL(target);
+      if (!(await destinationAllowed(current))) throw new PrivateDestinationError(current.hostname);
+      const response = await raw(target, {
+        ...opts,
+        headers,
+        ...(method ? { method } : {}),
+        body: body ?? null,
+        publicOnly: false,
+        redirect: "manual",
+        throwOnError: false,
+      });
       const location = response.headers.get("location");
-      if (response.status >= 300 && response.status < 400 && location && opts.redirect !== "manual") {
+      const isRedirect = response.status >= 300 && response.status < 400;
+      if (isRedirect && location && opts.redirect !== "manual") {
         await response.body?.cancel().catch(() => undefined);
-        target = new URL(location, target).toString();
+        const next = new URL(location, target);
+        if (next.protocol !== "http:" && next.protocol !== "https:") throw new Error("Unsupported redirect");
+        if (next.origin !== origin) {
+          headers = Object.fromEntries(
+            Object.entries(headers).filter(
+              ([name]) => !/^(?:cookie|authorization|proxy-authorization|x-api-key)$/i.test(name),
+            ),
+          );
+        }
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
+          method = "GET";
+          body = undefined;
+        }
+        target = next.toString();
         continue;
       }
-      if (!response.ok && opts.throwOnError !== false && !(response.status >= 300 && response.status < 400)) {
-        const body = await response.text().catch(() => "");
-        throw new HttpError(`HTTP ${response.status} for ${host}`, response.status, body.slice(0, 500), target);
+      if (!response.ok && opts.throwOnError !== false && !isRedirect) {
+        const text = await response.text().catch(() => "");
+        throw new HttpError(`HTTP ${response.status} for ${current.host}`, response.status, text.slice(0, 500), target);
       }
       return response;
     }

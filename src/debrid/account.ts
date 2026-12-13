@@ -18,6 +18,10 @@ export interface KeyCheck {
 }
 
 const AD_AGENT = "quantum-stremio";
+/** Most non-debrid checks run per press of "Check my keys". */
+const MAX_OTHER_CHECKS = 8;
+/** The single failure answer for user-supplied indexer addresses. */
+const UNREACHABLE = "Not reachable, or not a Newznab/Torznab/Prowlarr address";
 const TIMEOUT = 10_000;
 
 function isoFromUnix(seconds: unknown): string | undefined {
@@ -197,8 +201,8 @@ async function indexerCaps(
   if (response.status === 401 || response.status === 403 || /<error[^>]+code="1\d\d"/i.test(text)) {
     return { ok: false, error: "Key rejected" };
   }
-  if (response.status !== 200) return { ok: false, error: `Indexer answered ${response.status}` };
-  return /<caps[\s>]/i.test(text) ? { ok: true } : { ok: false, error: "Not a Newznab/Torznab address" };
+  // One answer for every other failure, so the check can't be used to tell services apart.
+  return response.status === 200 && /<caps[\s>]/i.test(text) ? { ok: true } : { ok: false, error: UNREACHABLE };
 }
 
 /**
@@ -257,10 +261,12 @@ export async function checkOtherAccounts(
       },
     });
   }
-  for (const indexer of config.newznab ?? []) {
+  const seenIndexers = new Set<string>();
+  const firstTime = (url: string) => !seenIndexers.has(url) && Boolean(seenIndexers.add(url));
+  for (const indexer of (config.newznab ?? []).filter((i) => firstTime(`${i.url} ${i.key ?? ""}`))) {
     jobs.push({ label: `${indexer.name} (Newznab)`, run: () => indexerCaps(http, indexer.url, indexer.key, signal) });
   }
-  for (const indexer of config.torznab ?? []) {
+  for (const indexer of (config.torznab ?? []).filter((i) => firstTime(`${i.url} ${i.key ?? ""}`))) {
     jobs.push({ label: `${indexer.name} (Torznab)`, run: () => indexerCaps(http, indexer.url, indexer.key, signal) });
   }
   const prowlarr = config.prowlarr;
@@ -277,7 +283,10 @@ export async function checkOtherAccounts(
           publicOnly: true,
         });
         await response.body?.cancel().catch(() => undefined);
-        return response.status === 200 ? { ok: true } : rejected(response.status);
+        if (response.status === 200) return { ok: true };
+        return response.status === 401 || response.status === 403
+          ? rejected(response.status)
+          : { ok: false, error: UNREACHABLE };
       },
     });
   }
@@ -308,18 +317,29 @@ export async function checkOtherAccounts(
       },
     });
   }
-  return Promise.all(
-    jobs.slice(0, 16).map(async ({ label, run }) => {
-      try {
-        return { label: label.slice(0, 80), ...(await run()) };
-      } catch (error) {
-        const blocked = error instanceof Error && error.name === "PrivateDestinationError";
-        return {
-          label: label.slice(0, 80),
-          ok: false,
-          error: blocked ? "Private address not allowed here" : "Unreachable",
-        };
+  // At most 8 checks per press, 3 at a time: enough for a real setup, useless as an amplifier.
+  const run = async ({ label, run: check }: (typeof jobs)[number]): Promise<OtherCheck> => {
+    try {
+      return { label: label.slice(0, 80), ...(await check()) };
+    } catch (error) {
+      const blocked = error instanceof Error && error.name === "PrivateDestinationError";
+      return {
+        label: label.slice(0, 80),
+        ok: false,
+        error: blocked ? "Private address not allowed here" : UNREACHABLE,
+      };
+    }
+  };
+  const selected = jobs.slice(0, MAX_OTHER_CHECKS);
+  const results: OtherCheck[] = new Array(selected.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(3, selected.length) }, async () => {
+      while (next < selected.length) {
+        const i = next++;
+        results[i] = await run(selected[i] as (typeof jobs)[number]);
       }
     }),
   );
+  return results;
 }

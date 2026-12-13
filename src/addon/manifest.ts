@@ -113,7 +113,12 @@ function listTitle(ref: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : ref;
 }
 
-export function buildManifest(baseUrl: string, config: Config, name?: string): Manifest {
+export function buildManifest(
+  baseUrl: string,
+  config: Config,
+  name?: string,
+  opts: { ownDebrid?: boolean } = {},
+): Manifest {
   const logo = `${baseUrl}/assets/icon-256.png`;
   const adult = adultEnabled(config);
   const files = fileCatalogsEnabled(config);
@@ -195,7 +200,8 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
   ];
 
   // "Your debrid library": opt-in, and only with the user's own debrid key.
-  if (config.library && Object.keys(config.debrid).length) {
+  const ownDebrid = opts.ownDebrid ?? Object.keys(config.debrid).length > 0;
+  if (config.library && ownDebrid) {
     for (const type of ["movie", "series"] as const) {
       catalogs.push({ type, id: "quantum-library", name: "Your debrid library", extra: [{ name: "skip" }] });
     }

@@ -7,6 +7,33 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-13
+
+### Security
+
+Fixes from a second audit of everything added since 1.7.0:
+
+- "Your debrid library" only ever reads the user's own debrid keys. With `SHARE_SERVER_KEYS=true`
+  a link without keys could list the operator's library; the rows and the catalog now ignore
+  shared server keys.
+- `PRIVATE_URLS=block` trusts the operator's env indexers by exact origin (host and port), not
+  every port on that host, and the indexer key check answers every non-key failure the same way,
+  so it can't be used to probe services on the server's network.
+- Redirects followed under `PRIVATE_URLS=block` drop cookies, authorization and API-key headers
+  when they leave the original origin (like fetch's own redirect handling), and a 303 continues
+  as a plain GET.
+- "Check my keys" has its own rate limit (6 per minute per client), runs at most 8 non-debrid
+  checks per press, 3 at a time, and skips duplicate indexers.
+- Encrypted links: an address only counts as unchanged when it comes back exactly as shown
+  (masked), so someone holding a link can't confirm guesses at a masked value. More credential
+  patterns are masked: `torrent_pass`, `api_token`, `access_key` and passkey-like path segments
+  (`/rss/<passkey>`).
+
+### Fixed
+
+- The YTS/EZTV failover goes back to the primary address 30 minutes after switching, instead of
+  staying on the fallback for as long as it keeps answering.
+
 ## [1.11.0] - 2026-12-13
 
 ### Changed
@@ -462,7 +489,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.8.0...v1.9.0

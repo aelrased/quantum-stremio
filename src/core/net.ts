@@ -69,17 +69,20 @@ export function privateUrlPolicy(): PrivateUrlPolicy {
   return policy;
 }
 
-/** Hosts the operator configured in env (their own Prowlarr, indexers, feeds): always allowed. */
+/**
+ * Origins the operator configured in env (their own Prowlarr, indexers, feeds), as `host[:port]`:
+ * always allowed. Only that exact host and port — not every port on the host.
+ */
 let trustedHosts = new Set<string>();
 
 export function setTrustedHosts(hosts: Iterable<string>): void {
   trustedHosts = new Set([...hosts].map((host) => host.toLowerCase()).filter(Boolean));
 }
 
-/** A request to `host` is allowed under the current policy. */
-export async function destinationAllowed(host: string): Promise<boolean> {
-  if (policy === "allow" || trustedHosts.has(host.toLowerCase())) return true;
-  return resolvesPublic(host);
+/** A request to `url` is allowed under the current policy. */
+export async function destinationAllowed(url: URL): Promise<boolean> {
+  if (policy === "allow" || trustedHosts.has(url.host.toLowerCase())) return true;
+  return resolvesPublic(url.hostname);
 }
 
 export class PrivateDestinationError extends Error {

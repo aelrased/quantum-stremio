@@ -53,7 +53,10 @@ function isObject(value: Json): value is Record<string, Json> {
 
 /** Query parameters that carry credentials in indexer, tracker and feed addresses. */
 const SECRET_PARAM =
-  /^(?:passkey|apikey|api_key|api-key|key|token|access_token|auth|authkey|secret|password|pass|pwd|sig|signature|rsskey|uid)$/i;
+  /^(?:passkey|apikey|api_key|api-key|apitoken|api_token|access_key|accesskey|key|token|access_token|auth|authkey|secret|password|pass|pwd|sig|signature|rsskey|uid|torrent_pass|torrentpass)$/i;
+
+/** A path segment that is really a credential (tracker RSS URLs such as `/rss/<32-char passkey>`). */
+const SECRET_SEGMENT = /^(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}$/;
 
 /**
  * An address with its credentials masked: the password in `user:pass@host` and secret-looking
@@ -81,6 +84,12 @@ export function maskUrlSecrets(raw: string): string {
       changed = true;
     }
   }
+  const segments = url.pathname.split("/");
+  const masked = segments.map((segment) => (SECRET_SEGMENT.test(segment) ? SECRET_MASK : segment));
+  if (masked.some((segment, i) => segment !== segments[i])) {
+    url.pathname = masked.join("/");
+    changed = true;
+  }
   return changed ? url.toString() : raw;
 }
 
@@ -94,19 +103,22 @@ function stripMaskedUrl(raw: string): string {
   }
   if (url.password === SECRET_MASK) url.password = "";
   if (url.username === SECRET_MASK) url.username = "";
+  url.pathname = url.pathname
+    .split("/")
+    .filter((segment) => segment !== SECRET_MASK)
+    .join("/");
   for (const [key, value] of [...url.searchParams.entries()]) {
     if (value === SECRET_MASK) url.searchParams.delete(key);
   }
   return url.toString();
 }
 
-/** The submitted address is the original one, as shown (masked) or as it was. */
+/**
+ * The submitted address is the original one exactly as it was shown (masked). Accepting the
+ * unmasked original too would let someone holding a link confirm guesses at a masked value.
+ */
 function sameUrl(submitted: Json, original: Json): boolean {
-  return (
-    typeof submitted === "string" &&
-    typeof original === "string" &&
-    (submitted === original || submitted === maskUrlSecrets(original))
-  );
+  return typeof submitted === "string" && typeof original === "string" && submitted === maskUrlSecrets(original);
 }
 
 /** A copy of the config with every credential replaced by SECRET_MASK. */

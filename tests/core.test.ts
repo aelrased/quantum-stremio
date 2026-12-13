@@ -531,7 +531,7 @@ test("PRIVATE_URLS=block keeps user-supplied requests off private networks, redi
   net.setHostResolverForTests(async (host) => (host.startsWith("intranet.") ? ["192.168.1.20"] : ["203.0.113.7"]));
   try {
     net.setPrivateUrlPolicy("block");
-    net.setTrustedHosts(["prowlarr.lan"]);
+    net.setTrustedHosts(["prowlarr.lan:9696"]);
     await assert.rejects(http.text("http://127.0.0.1:9117/api", { publicOnly: true }), /private address/);
     await assert.rejects(http.text("http://intranet.example/api", { publicOnly: true }), /private address/);
     await assert.rejects(http.text("https://bounce.example/api", { publicOnly: true }), /private address/);
@@ -544,6 +544,11 @@ test("PRIVATE_URLS=block keeps user-supplied requests off private networks, redi
       (await http.text("http://prowlarr.lan:9696/api", { publicOnly: true })).body,
       "<rss/>",
       "operator hosts are trusted",
+    );
+    await assert.rejects(
+      http.text("http://prowlarr.lan:6379/", { publicOnly: true }),
+      /private address/,
+      "only the operator's exact host and port are trusted, not every port on it",
     );
     assert.equal((await http.text("http://intranet.example/x")).body, "<rss/>", "only publicOnly requests are checked");
     net.setPrivateUrlPolicy("allow");
@@ -643,4 +648,85 @@ test("subtitles come in the preferred languages first, keeping OpenSubtitles' or
     ["1", "2", "3", "4", "5", "6"],
     "no preference, no change",
   );
+});
+
+test("audit 2: guarded redirects drop credentials off-origin; masked URL values can't be guessed", async () => {
+  const { createHttp } = await import("../src/core/http.js");
+  const net = await import("../src/core/net.js");
+  const seen: Array<{ url: string; cookie: string | null; method: string }> = [];
+  const fetchImpl = async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    seen.push({ url, cookie: new Headers(init?.headers).get("cookie"), method: init?.method ?? "GET" });
+    if (url === "https://store.example/a") return new Response(null, { status: 302, headers: { location: "/b" } });
+    if (url === "https://store.example/b")
+      return new Response(null, { status: 302, headers: { location: "https://other.example/c" } });
+    if (url === "https://form.example/post") return new Response(null, { status: 303, headers: { location: "/done" } });
+    return new Response("ok");
+  };
+  net.setHostResolverForTests(async () => ["203.0.113.5"]);
+  net.setPrivateUrlPolicy("block");
+  try {
+    const http = createHttp(fetchImpl);
+    await http.text("https://store.example/a", { publicOnly: true, headers: { cookie: "accountToken=SECRET" } });
+    assert.equal(
+      seen.find((s) => s.url === "https://store.example/b")?.cookie,
+      "accountToken=SECRET",
+      "same origin keeps it",
+    );
+    assert.equal(seen.find((s) => s.url === "https://other.example/c")?.cookie, null, "another origin never gets it");
+    await http.text("https://form.example/post", { publicOnly: true, method: "POST", body: "x=1" });
+    assert.equal(seen.find((s) => s.url === "https://form.example/done")?.method, "GET", "303 continues as GET");
+  } finally {
+    net.setPrivateUrlPolicy("allow");
+    net.setHostResolverForTests();
+  }
+
+  const { maskUrlSecrets, restoreSecrets, SECRET_MASK } = await import("../src/core/sealed-config.js");
+  const original = { v: 1, newznab: [{ name: "Idx", url: "https://idx.example/api?uid=4821", key: "secret-key" }] };
+  // Guessing the masked value: the unmasked guess is treated as a new address, so the key is not restored.
+  const guess = restoreSecrets(
+    { v: 1, newznab: [{ name: "Idx", url: "https://idx.example/api?uid=4821", key: SECRET_MASK }] },
+    original,
+  ) as typeof original;
+  assert.equal(guess.newznab[0]?.key, undefined, "a correct guess confirms nothing");
+  assert.equal(
+    maskUrlSecrets("https://tracker.example/rss/0a1b2c3d4e5f60718293a4b5c6d7e8f9/feed?torrent_pass=zz"),
+    `https://tracker.example/rss/${SECRET_MASK}/feed?torrent_pass=${SECRET_MASK}`,
+  );
+  assert.equal(
+    maskUrlSecrets("https://idx.example/api/v2/search"),
+    "https://idx.example/api/v2/search",
+    "ordinary paths stay",
+  );
+});
+
+test("audit 2: the API failover goes back to the primary after its window", async () => {
+  const { createBaseFailover } = await import("../src/sources/torrent/common.js");
+  let primaryUp = false;
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      asked.push(new URL(url).host);
+      if (url.startsWith("https://primary.example") && !primaryUp) throw new Error("down");
+      return {};
+    },
+  } as never;
+  const failover = createBaseFailover(["https://primary.example", "https://backup.example"]);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    await failover.json({ http }, "/x", {});
+    for (let i = 0; i < 5; i++) {
+      now += 5 * 60_000;
+      await failover.json({ http }, "/x", {});
+    }
+    primaryUp = true;
+    asked.length = 0;
+    now += 6 * 60_000;
+    await failover.json({ http }, "/x", {});
+    assert.equal(asked[0], "primary.example", "after 30 minutes the primary is tried again");
+  } finally {
+    Date.now = realNow;
+  }
 });
