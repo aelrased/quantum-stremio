@@ -367,8 +367,9 @@ async function handleCatalogInner(
       metas = providerMetas;
     }
 
-    // Keyless fallback / extra variety: adult torrents as directly playable metas.
-    if (skip === 0 && metas.length < 20) {
+    // Keyless fallback / extra variety: adult torrents and web scenes when no metadata key is
+    // configured. With metadata providers, this path would only add latency.
+    if (!hasProviders && skip === 0 && metas.length < 20) {
       if (query) {
         const web = buildAdultProviders(config).find((provider) => provider.id === "web");
         if (web) {

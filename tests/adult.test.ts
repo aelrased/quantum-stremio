@@ -122,7 +122,7 @@ test("discreet mode hides catalog art but not the detail page", async () => {
     if (url.includes("/scenes")) return { data: [tpdbScene] };
     return {};
   });
-  const config = normalizeConfig({ adult: { enabled: true, tpdb: "KEY", discreet: true } });
+  const config = normalizeConfig({ adult: { enabled: true, tpdb: "KEY", discreet: true, web: { enabled: false } } });
   const deps = { http, logger, baseUrl: "https://qntm.sh" };
   const catalog = await handleCatalog(config, "movie", "quantum-adult-recent", {}, deps);
   assert.equal(catalog.metas[0]?.poster, "https://qntm.sh/assets/adult-cover.png");
@@ -139,7 +139,7 @@ test("an adult scene offers its trailer as a preview stream", async () => {
     return {};
   });
   const config = normalizeConfig({
-    adult: { enabled: true, tpdb: "KEY" },
+    adult: { enabled: true, tpdb: "KEY", web: { enabled: false } },
     torrent: { apibay: false, knaben: false, torrentscsv: false, yts: false, eztv: false, nyaa: false, archive: false },
   });
   const result = await handleStream(config, "movie", "quantum:a:tpdb:scenes:scene-1", {

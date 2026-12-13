@@ -144,12 +144,13 @@ function entryToCandidate(entry: FileIndexEntry): Candidate {
 
 /** Anchors that name the action instead of the file ("Click here to watch"). */
 const GENERIC_TITLE =
-  /^(?:click\s+here|click\s+to|watch\s+here|watch\s+now|download\s+now|play\s+now|stream\s+online|download\s+(?:from|via))\b/i;
+  /^(?:click\s+here|click\s+to|watch\s+here|watch\s+now|download\s+now|play\s+now|stream\s+online|download\s+(?:from|via)|file\s+download)\b/i;
 
 /** "Download file X" / "DOWNLOAD --->>> X" → "X"; a bare "Download" anchor carries no title. */
 export function cleanIndexTitle(title: string): string {
   return title
     .replace(/^\s*(?:download(?:ing)?|dl)\s+(?:file|link)\b\s*[:\-–—>.]*\s*/i, "")
+    .replace(/^\s*file\s+download\b\s*[:\-–—>.]*\s*/i, "")
     .replace(/^\s*[>\-–—=»›.]+\s*/, "")
     .replace(/^\s*download(?:ing)?\b\s*[-–—=>»›:.]*\s*/i, "")
     .replace(/\s*[<>«»›]+\s*$/, "")
