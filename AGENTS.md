@@ -28,6 +28,7 @@
 - `tests/` — authoritative suite, run with `npm run test` (Node's test runner via `tsx`).
 - `deploy/` — Coolify/Traefik compose for `qntm.sh` and the SearxNG config used by the indexer.
 - `assets/` — icon/background. `dist/` — generated build output, never edit.
+- `android/` — native Android companion (`Quantum Discover`); build with `cd android && ./gradlew assembleDebug` (JDK 17, Android SDK 36).
 - `docs/` — configuration reference, self-hosting, architecture, file index; ADRs in `docs/adr/`.
 - `.github/workflows/` — CI (`ci.yml`, authoritative for pull requests), image release on `v*` tags
   (`release.yml`) and the engineering gate (`agent-verify.yml`). Dependabot and issue/PR templates

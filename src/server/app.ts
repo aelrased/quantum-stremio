@@ -75,7 +75,7 @@ import {
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
-import { searchFiles } from "../sources/files/index.js";
+import { indexEntryTitle, recentTitleKey, searchFiles } from "../sources/files/index.js";
 import {
   browseFileIndex,
   fileIndexOverview,
@@ -1201,8 +1201,16 @@ ${items
     const adult = mode === "adult";
     const ctx = { http, logger: logger.child({ route: "api-files" }), baseUrl: base };
     const { quality, kind, lang } = fileFilters(req);
+    const apiPage = Math.max(1, Number((req.query as { page?: string }).page ?? 1) || 1);
+    // A companion app can pass the user's config segment so play links unlock file hosts through
+    // the accounts in that link. Keep it to the URL-safe alphabet used by base64url/sealed links.
+    const cfgRaw = String((req.query as { cfg?: string }).cfg ?? "").trim();
+    const cfg = /^[A-Za-z0-9_.-]{1,16000}$/.test(cfgRaw) ? cfgRaw : "";
+    const linkBase = cfg ? `${base}/${cfg}/l` : `${base}/l`;
     try {
-      const found = q ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+      // Live sources only answer the first page; the index is stable and pageable.
+      const found =
+        q && apiPage === 1 ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         if (!adult && !isSafeCandidate(candidate)) return false;
         if (!liveMatchesFilters(candidate.title, quality, kind, lang)) return false;
@@ -1216,36 +1224,49 @@ ${items
         source: candidate.sourceLabel,
         url: candidate.webUrl ?? null,
         play: candidate.webUrl
-          ? `${base}/l/${seal({ p: "ln", u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
+          ? `${linkBase}/${seal({ p: "ln", u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
           : null,
         direct: candidate.direct === true,
+        adult: !isSafeCandidate(candidate),
+        ...(candidate.webUrl && candidate.poster
+          ? { poster: previewProxyUrl(base, candidate.webUrl, candidate.poster) }
+          : {}),
         ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
         ...(candidate.size ? { size: candidate.size } : {}),
       }));
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
-      const apiPage = Math.max(1, Number((req.query as { page?: string }).page ?? 1) || 1);
-      const indexedEntries = q
-        ? searchFileIndex(entriesForMode(state.entries, mode), q, {
-            limit,
+      const visible = entriesForMode(state.entries, mode);
+      const filtered = filterFileIndex(visible, {
+        ...(quality ? { quality } : {}),
+        ...(kind ? { kind } : {}),
+        ...(lang ? { lang } : {}),
+      });
+      const searchOpts = {
+        limit: limit + 1,
+        offset: sort === "newest" ? 0 : (apiPage - 1) * limit,
+        ...(hosterFilter ? { hoster: hosterFilter } : {}),
+        ...(quality ? { quality } : {}),
+        ...(kind ? { kind } : {}),
+        ...(lang ? { lang } : {}),
+      };
+      // Newest is a global order: rank the recent window, sort it, then take this page.
+      const searched = q
+        ? searchFileIndex(visible, q, sort === "newest" ? { ...searchOpts, limit: 200 } : searchOpts)
+        : [];
+      if (sort === "newest") searched.sort((a, b) => b.addedAt - a.addedAt);
+      const browse = q
+        ? undefined
+        : browseFileIndex(filtered, {
             ...(hosterFilter ? { hoster: hosterFilter } : {}),
-            ...(quality ? { quality } : {}),
-            ...(kind ? { kind } : {}),
-            ...(lang ? { lang } : {}),
-          })
-        : browseFileIndex(
-            filterFileIndex(entriesForMode(state.entries, mode), {
-              ...(quality ? { quality } : {}),
-              ...(kind ? { kind } : {}),
-              ...(lang ? { lang } : {}),
-            }),
-            {
-              ...(hosterFilter ? { hoster: hosterFilter } : {}),
-              page: apiPage,
-              perPage: limit,
-            },
-          ).entries;
-      if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
+            page: apiPage,
+            perPage: limit,
+          });
+      const indexedEntries = q
+        ? sort === "newest"
+          ? searched.slice((apiPage - 1) * limit, apiPage * limit)
+          : searched.slice(0, limit)
+        : (browse?.entries ?? []);
       const indexed = indexedEntries
         .filter((entry) => !seen.has(entry.url))
         .map((entry) => ({
@@ -1253,9 +1274,11 @@ ${items
           hoster: entry.hoster,
           source: "Index",
           url: entry.url,
-          play: `${base}/l/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
+          play: `${linkBase}/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
           direct: false,
           indexed: true,
+          adult: !isSafeIndexEntry(entry),
+          ...(entry.image ? { poster: previewProxyUrl(base, entry.url, entry.image) } : {}),
           ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
           addedAt: entry.addedAt,
         }));
@@ -1264,6 +1287,12 @@ ${items
         mode,
         hoster: hosterFilter || null,
         count: indexed.length + live.length,
+        page: apiPage,
+        hasMore: q
+          ? sort === "newest"
+            ? searched.length > apiPage * limit
+            : searched.length > limit
+          : (browse?.hasMore ?? false),
         sort,
         index: { entries: state.entries.length, updatedAt: state.updatedAt },
         results: [...indexed, ...live],
@@ -1274,6 +1303,38 @@ ${items
     }
   };
   app.get("/api/files", filesApiHandler);
+
+  /** Fast typeahead: local index only, so it answers while the full search is still running. */
+  app.get("/api/files/suggest", async (req, reply) => {
+    const q = String((req.query as { q?: string }).q ?? "")
+      .trim()
+      .slice(0, 200);
+    const limitRaw = Number((req.query as { limit?: string }).limit ?? 8);
+    const limit = Number.isFinite(limitRaw) ? Math.min(20, Math.max(1, Math.round(limitRaw))) : 8;
+    const nsfw = String((req.query as { nsfw?: string }).nsfw ?? "").toLowerCase();
+    const mode: ContentMode =
+      nsfw === "1" || nsfw === "true"
+        ? "adult"
+        : nsfw === "0" || nsfw === "false"
+          ? "safe"
+          : modeFromCookie(req.headers.cookie);
+    if (!q) return sendJson(reply, { query: null, mode, suggestions: [] });
+    const state = await getIndex();
+    const hits = searchFileIndex(entriesForMode(state.entries, mode), q, { limit: limit * 3, minCoverage: 0.6 });
+    const seen = new Set<string>();
+    const suggestions: Array<{ title: string; hoster: string; quality?: string }> = [];
+    for (const entry of hits) {
+      const title = indexEntryTitle(entry) || entry.title;
+      const key = recentTitleKey(title) || title.toLowerCase().replace(/\s+/g, " ").trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const quality = parseReleaseName(title).quality;
+      suggestions.push({ title, hoster: entry.hoster, ...(quality ? { quality } : {}) });
+      if (suggestions.length >= limit) break;
+    }
+    reply.header("cache-control", "private, max-age=15");
+    sendJson(reply, { query: q, mode, suggestions });
+  });
 
   app.get("/api/files/status", async (_req, reply) => {
     const state = await getIndex();

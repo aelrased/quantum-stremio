@@ -78,9 +78,16 @@ backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm 
 ### Browsing
 
 `/files` pages the newest index entries 60 at a time (`?p=2…`), and a search is paged the same way
-instead of stopping at the first screen. In Stremio, "New files" and "Adult new" page the whole
-index with `skip`, one row per release, and their genre pills filter by hoster or word and by
-resolution (`4K`, `1080p`, `720p`) or type (`TV`, `Films`).
+instead of stopping at the first screen. The search box offers typeahead suggestions from the local
+index and remembers recent searches in the browser only. In Stremio, "New files" and "Adult new"
+page the whole index with `skip`, one row per release, and their genre pills filter by hoster or
+word and by resolution (`4K`, `1080p`, `720p`) or type (`TV`, `Films`).
+
+The JSON API mirrors this: `/api/files/suggest?q=…` returns up to 20 deduplicated titles for
+typeahead, and `/api/files` accepts `q`, `page`, `limit`, `h`, `quality`, `type`, `lang`, `sort` and
+`nsfw`. Results include `poster`, `adult`, `indexed` and `hasMore`; pass `cfg=<config segment>` to
+make the returned `play` links unlock through the accounts in that addon link. This is what the
+Android companion uses.
 
 Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
 StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
@@ -240,11 +247,14 @@ Where it is used:
 
 - `/files` without a query lists the newest visible links (48 per page, `?p=2…`) with per-host
   counts and an overview (totals, contributing sources, last refresh). `/api/files` without `q`
-  pages the same way (`page`, `limit`).
+  pages the same way (`page`, `limit`), and `/api/files/suggest` answers typeahead queries from
+  the index alone.
 - "Open" links are `/l/<token>` (no credentials: keyless hosts resolve, others open the hoster
   page). If the visitor saved their settings on the device, `assets/files.js` rewrites them to
   `/<cfg>/l/<token>` so FileJoker, K2S and TezFiles unlock through the visitor's own accounts. The
-  hoster cache is keyed per account, so unlocked links are never served to someone else.
+  hoster cache is keyed per account, so unlocked links are never served to someone else. The
+  Android app and other API clients can pass `cfg=<config segment>` to `/api/files` and get the same
+  unlocked links directly.
 - `/files?cfg=<segment>` makes the cards say what opens each link for *that* config: the debrid
   badge that unlocks the host, the host login that was saved, or "Needs debrid". The link from the
   Configure page carries the config automatically; filters and pagination keep it.

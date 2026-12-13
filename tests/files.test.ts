@@ -1726,6 +1726,85 @@ test("new-file catalogs page the whole index, dedupe releases and drop id-only l
   }
 });
 
+test("the files API suggests titles and pages search results", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { buildServer } = await import("../src/server/app.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-api-files-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/quiet1/Quiet.Harbor.2025.1080p.mkv",
+          title: "Quiet.Harbor.2025.1080p.mkv",
+          hoster: "filejoker",
+          source: "RlsBB Movies",
+          image: "https://picimg.net/quiet.jpg",
+          addedAt: now,
+        },
+        {
+          url: "https://k2s.cc/file/quiet2/Quiet.Harbor.2025.2160p.mkv",
+          title: "Quiet.Harbor.2025.2160p.mkv",
+          hoster: "keep2share",
+          source: "RlsBB Movies",
+          addedAt: now - 1,
+        },
+        {
+          url: "https://filejoker.net/quiet3/Quiet.Harbor.2025.720p.mkv",
+          title: "Quiet.Harbor.2025.720p.mkv",
+          hoster: "filejoker",
+          source: "RlsBB Movies",
+          addedAt: now - 2,
+        },
+        {
+          url: "https://filejoker.net/private1/Private.Scene.2025.1080p.mkv",
+          title: "Private.Scene.2025.1080p.mkv",
+          hoster: "filejoker",
+          source: "SCNLOG XXX",
+          addedAt: now - 3,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const suggest = await app.inject({ url: "/api/files/suggest?q=quiet&limit=5" });
+    assert.equal(suggest.statusCode, 200);
+    const data = suggest.json();
+    assert.equal(data.suggestions.length, 1, "one suggestion per release, not per quality or mirror");
+    assert.ok(data.suggestions.every((item: { title: string }) => item.title.startsWith("Quiet.Harbor")));
+    assert.ok(!JSON.stringify(data).includes("Private.Scene"), "safe mode keeps adult suggestions out");
+
+    const adult = await app.inject({ url: "/api/files/suggest?q=private&nsfw=1" });
+    assert.equal(adult.json().suggestions[0]?.title, "Private.Scene.2025.1080p.mkv");
+
+    const page2 = await app.inject({ url: "/api/files?q=quiet&limit=1&page=2" });
+    assert.equal(page2.statusCode, 200);
+    const body = page2.json();
+    assert.equal(body.page, 2);
+    assert.equal(body.hasMore, true);
+    assert.equal(body.results.length, 1);
+    assert.ok(body.results[0]?.poster || body.results[0]?.indexed === true);
+
+    const cfg = Buffer.from(JSON.stringify({ v: 1 })).toString("base64url");
+    const withCfg = await app.inject({ url: `/api/files?q=quiet&limit=1&cfg=${cfg}` });
+    const configPlay = String(withCfg.json().results[0]?.play ?? "");
+    assert.ok(configPlay.includes(`/${cfg}/l/`), "a companion app can ask for links that carry its config");
+  } finally {
+    await app.close();
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
 test("browse rows filter by resolution and by film/TV", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { indexedRecent, resetIndexEntriesCache } = await import("../src/sources/files/index.js");

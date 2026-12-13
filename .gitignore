@@ -19,5 +19,12 @@ coverage/
 # Atomic-write temp files from the file index
 *.tmp
 
+# Android build output and machine-specific SDK path
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+android/*.iml
+
 # Local service definitions (launchd etc.) carry machine-specific paths
 *.plist

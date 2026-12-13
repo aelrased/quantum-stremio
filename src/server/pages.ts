@@ -947,7 +947,7 @@ export function filesPage(
     baseUrl,
     active: "files",
     noindex: true,
-    scripts: ["files.js"],
+    scripts: ["files.js", "file-search.js"],
     body: `
 <div class="page-head"><div>
   <span class="eyebrow">File search</span>
@@ -956,13 +956,15 @@ export function filesPage(
 </div></div>
 <form class="glass searchbar" method="get" action="${esc(baseUrl)}/files" role="search">
   <label class="sr-only" for="q">Search file links</label>
-  <input id="q" name="q" type="search" value="${esc(query)}" placeholder="Title, release name or filename" enterkeyhint="search" data-search${query ? "" : " autofocus"}/>
+  <input id="q" name="q" type="search" value="${esc(query)}" placeholder="Title, release name or filename" enterkeyhint="search" list="file-suggestions" autocomplete="off" data-search${query ? "" : " autofocus"}/>
+  <datalist id="file-suggestions"></datalist>
   ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
   ${sort === "newest" ? `<input type="hidden" name="sort" value="newest"/>` : ""}
   ${quality ? `<input type="hidden" name="quality" value="${esc(quality)}"/>` : ""}
   ${kind ? `<input type="hidden" name="type" value="${esc(kind)}"/>` : ""}
   <button class="btn" type="submit">${icon("search")}<span>Search</span></button>
 </form>
+<div class="recent-searches" id="recent-searches" aria-live="polite"></div>
 ${modeBar}
 <nav class="chips" aria-label="Filter by host">${chips}</nav>
 <nav class="chips filters" aria-label="Filter by quality and type">

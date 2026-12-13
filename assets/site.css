@@ -1197,6 +1197,32 @@ textarea {
     var(--shadow),
     0 0 0 3px rgba(170, 198, 225, 0.12);
 }
+.recent-searches {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: -4px 0 14px;
+}
+.recent-searches[hidden] {
+  display: none;
+}
+.recent-searches .chip {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.linkish {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px;
+}
 .toolbar {
   display: flex;
   gap: 12px;

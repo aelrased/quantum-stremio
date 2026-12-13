@@ -24,6 +24,7 @@ const TYPES: Record<string, string> = {
   "qr.js": "text/javascript; charset=utf-8",
   "configure.js": "text/javascript; charset=utf-8",
   "files.js": "text/javascript; charset=utf-8",
+  "file-search.js": "text/javascript; charset=utf-8",
 };
 
 function load(name: string): StaticAsset | undefined {

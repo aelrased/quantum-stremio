@@ -56,8 +56,20 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **Adult (opt-in):** ThePornDB, StashDB, FansDB and direct site search; scene pages carry cast,
   studio and trailers, file-host rows get metadata fallback, and catalogs are only advertised when
   enabled. Discreet covers and a consent blocklist are built in.
+- **Android companion:** a small native app for searching films, series, files and 18+ content,
+  with the install link and Stremio hand-off built in ([android/](android/)).
 - **No accounts, no database:** the configuration lives in the addon URL; the server keeps no
   per-user state.
+
+## Android companion
+
+[**Quantum Discover**](android/) searches Cinemeta and this server's file index from an Android
+phone or tablet, includes an explicit 18+ switch, and opens results in Stremio or the host page.
+It uses your own install link, so accounts already in the link choose the playable host. Build it
+with `cd android && ./gradlew assembleDebug`; the APK lands in
+`android/app/build/outputs/apk/debug/`.
+
+![Quantum Discover on Android](docs/images/android-discover.png)
 
 ## Quick start (self-hosted)
 

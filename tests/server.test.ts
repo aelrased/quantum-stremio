@@ -324,6 +324,10 @@ test("HTML pages ship a strict CSP and load versioned, cacheable assets", async 
     for (const url of ["/", "/configure", "/files?q=test"]) {
       const res = await app.inject({ url });
       assert.equal(res.statusCode, 200, url);
+      if (url.startsWith("/files")) {
+        assert.match(res.body, /id="file-suggestions"/, "file search has a typeahead datalist");
+        assert.match(res.body, /file-search\.js/, "file search loads its typeahead script");
+      }
       const csp = String(res.headers["content-security-policy"]);
       assert.match(csp, /script-src 'self'/, url);
       assert.match(csp, /frame-ancestors 'none'/, url);
