@@ -56,15 +56,8 @@ import {
   modeFromCookie,
 } from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
-import {
-  isSealedSegment,
-  maskSecrets,
-  openSealedConfig,
-  restoreSecrets,
-  SECRET_MASK,
-  sealConfig,
-} from "../core/sealed-config.js";
-import { checkDebridKeys } from "../debrid/account.js";
+import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
+import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
 import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
@@ -492,27 +485,41 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   });
   // "Check my keys": each debrid key is tried against its service's account endpoint. Masked keys
   // from an encrypted link are filled in from that link. Nothing is logged or stored.
-  app.post("/api/keys/check", { bodyLimit: 32 * 1024 }, async (req, reply) => {
-    const body = (req.body ?? {}) as { debrid?: unknown; base?: unknown };
-    const debrid = body.debrid && typeof body.debrid === "object" && !Array.isArray(body.debrid) ? body.debrid : {};
-    let original: Record<string, unknown> = {};
+  // "Check my keys": each key is tried against its service (read-only). The browser sends the
+  // form as it stands; masked values from an encrypted link are restored from that link first,
+  // with the same rules as saving. Nothing is logged or stored.
+  app.post("/api/keys/check", { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    const body = (req.body ?? {}) as { config?: unknown; debrid?: unknown; base?: unknown };
+    let original: unknown;
     if (typeof body.base === "string" && isSealedSegment(body.base)) {
       try {
-        const opened = openSealedConfig(body.base) as { debrid?: Record<string, unknown> };
-        original = opened.debrid ?? {};
+        original = openSealedConfig(body.base);
       } catch {
-        original = {};
+        original = undefined;
       }
+    }
+    const submitted =
+      body.config && typeof body.config === "object" && !Array.isArray(body.config)
+        ? body.config
+        : { v: 1, debrid: body.debrid && typeof body.debrid === "object" ? body.debrid : {} };
+    let config: Config;
+    try {
+      config = normalizeConfig(restoreSecrets(submitted, original));
+    } catch {
+      reply.code(400);
+      return sendJson(reply, { error: "These settings could not be read" });
     }
     const keys: Partial<Record<DebridId, string>> = {};
     for (const id of DEBRID_IDS) {
-      let value = (debrid as Record<string, unknown>)[id];
-      if (value === SECRET_MASK) value = original[id];
+      const value = config.debrid[id];
       if (typeof value === "string" && value.trim() && value.length <= 512) keys[id] = value.trim();
     }
     reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
-    if (!Object.keys(keys).length) return sendJson(reply, { results: {} });
-    return sendJson(reply, { results: await checkDebridKeys(keys, http) });
+    const [results, others] = await Promise.all([
+      Object.keys(keys).length ? checkDebridKeys(keys, http) : Promise.resolve({}),
+      checkOtherAccounts(config, http),
+    ]);
+    return sendJson(reply, { results, others });
   });
   app.get("/configure", configureHandler);
   app.get("/privacy", async (req, reply) => {

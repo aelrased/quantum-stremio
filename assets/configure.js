@@ -688,51 +688,65 @@
   const SEAL_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/config/seal`;
   const CHECK_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/keys/check`;
 
-  // "Check my keys": ask each debrid service whether the key works (read-only, nothing stored).
+  // "Check my keys": ask each service whether its key or login works (read-only, nothing
+  // stored). Debrid results go next to each provider; the rest are listed under the button.
+  const describe = (result) => {
+    const until = result.expires ? ` until ${new Date(result.expires).toLocaleDateString()}` : "";
+    if (!result.ok) return result.error || "Key rejected";
+    if (result.premium === false) return "Works, but not premium";
+    return result.premium ? `Premium${until}` : "Works";
+  };
+  const good = (result) => Boolean(result.ok && result.premium !== false);
   $("checkKeys")?.addEventListener("click", async () => {
     const button = $("checkKeys");
     const text = $("checkKeysText");
-    const debrid = {};
-    for (const id of PROVIDER_IDS) {
-      const value = ($(`key-${id}`)?.value || "").trim();
-      if (value) debrid[id] = value;
-    }
-    if (!Object.keys(debrid).length) {
-      text.textContent = "Add a debrid key first.";
-      return;
-    }
+    const list = $("checkOthers");
+    list.replaceChildren();
+    list.hidden = true;
     button.disabled = true;
     text.textContent = "Checking…";
     try {
       const res = await fetch(CHECK_PATH, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ debrid, ...(SEALED_BASE ? { base: SEALED_BASE } : {}) }),
+        body: JSON.stringify({ config: build().cfg, ...(SEALED_BASE ? { base: SEALED_BASE } : {}) }),
       });
-      const results = (await res.json()).results || {};
-      let good = 0;
+      const data = await res.json();
+      const results = data.results || {};
+      const others = Array.isArray(data.others) ? data.others : [];
+      let ok = 0;
       let bad = 0;
       for (const [id, result] of Object.entries(results)) {
         const state = document.querySelector(`[data-state="${id}"]`);
-        if (!state) continue;
-        const until = result.expires ? ` until ${new Date(result.expires).toLocaleDateString()}` : "";
-        state.textContent = result.ok
-          ? result.premium === false
-            ? "Works, but not premium"
-            : result.premium
-              ? `Premium${until}`
-              : "Key works"
-          : result.error || "Key rejected";
-        state.classList.toggle("ok", Boolean(result.ok && result.premium !== false));
-        state.classList.toggle("bad", !result.ok || result.premium === false);
-        if (result.ok && result.premium !== false) good += 1;
+        if (state) {
+          state.textContent = describe(result);
+          state.classList.toggle("ok", good(result));
+          state.classList.toggle("bad", !good(result));
+        }
+        if (good(result)) ok += 1;
         else bad += 1;
       }
-      text.textContent = bad
-        ? `${bad === 1 ? "1 key needs" : `${bad} keys need`} attention.`
-        : good === 1
-          ? "Your key works."
-          : `All ${good} keys work.`;
+      for (const result of others) {
+        const item = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = result.label;
+        const state = document.createElement("span");
+        state.className = `state ${good(result) ? "ok" : "bad"}`;
+        state.textContent = describe(result);
+        item.append(label, state);
+        list.append(item);
+        if (good(result)) ok += 1;
+        else bad += 1;
+      }
+      list.hidden = !others.length;
+      text.textContent =
+        !ok && !bad
+          ? "Nothing to check yet: add a key or login first."
+          : bad
+            ? `${bad === 1 ? "1 key needs" : `${bad} keys need`} attention.`
+            : ok === 1
+              ? "Your key works."
+              : `All ${ok} keys work.`;
     } catch {
       text.textContent = "Couldn't check right now. Try again in a moment.";
     } finally {

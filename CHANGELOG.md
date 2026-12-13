@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-13
+
+### Added
+
+- "Check my keys" now covers everything that logs in: K2S, TezFiles and GoFile accounts,
+  Easynews, Newznab/Torznab indexers (`t=caps`), Prowlarr and Trakt/MDBList keys, besides debrid.
+  Debrid results show next to each provider; the rest are listed under the button. Indexer
+  addresses honour `PRIVATE_URLS=block`. Only valid/premium/expiry comes back.
+- File search opens links through your own accounts with encrypted saved settings too (it used to
+  need a plain link).
+
 ### Security
 
 - Encrypted links: credentials inside addresses (a password in `user:pass@host`, or query
@@ -399,7 +410,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.2...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.2...v1.8.0
 [1.7.2]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.1...v1.7.0

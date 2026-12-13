@@ -1155,3 +1155,65 @@ test("encrypted link pages hide address credentials; GoFile links stream through
     await app.close();
   }
 });
+
+test("check my keys covers file hosts, Easynews, indexers and list keys", async () => {
+  const { createHttp } = await import("../src/core/http.js");
+  const net = await import("../src/core/net.js");
+  net.setHostResolverForTests(async (host) => (host === "lan.example" ? ["192.168.1.5"] : ["203.0.113.4"]));
+  const fetchImpl = async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const auth = new Headers(init?.headers).get("authorization") ?? "";
+    if (url.startsWith("https://members.easynews.com/")) {
+      return new Response("{}", { status: auth.startsWith("Basic ") ? 200 : 401 });
+    }
+    if (url.startsWith("https://idx.example/api")) {
+      return new URL(url).searchParams.get("apikey") === "good"
+        ? new Response('<?xml version="1.0"?><caps><server title="x"/></caps>', { status: 200 })
+        : new Response('<error code="100" description="Incorrect user credentials"/>', { status: 200 });
+    }
+    if (url.startsWith("https://api.trakt.tv/")) return new Response("[]", { status: 403 });
+    if (url === "https://keep2share.cc/api/v2")
+      return new Response(JSON.stringify({ status: "success", auth_token: "t" }));
+    return new Response("{}", { status: 404 });
+  };
+  const app = buildServer({
+    http: createHttp(fetchImpl),
+    logger,
+    envConfig: normalizeConfig({}),
+    privateUrls: "block",
+  });
+  try {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/keys/check",
+      payload: {
+        config: {
+          v: 1,
+          easynews: { username: "u", password: "p" },
+          newznab: [
+            { name: "Good", url: "https://idx.example/api", key: "good" },
+            { name: "Bad", url: "https://idx.example/api", key: "bad" },
+          ],
+          torznab: [{ name: "Home", url: "http://lan.example:9117/api", key: "k" }],
+          listKeys: { trakt: "wrong" },
+          files: { hosters: { keep2share: { user: "me", password: "pw" } } },
+        },
+      },
+    });
+    assert.equal(res.statusCode, 200);
+    const byLabel = Object.fromEntries(
+      (res.json().others as Array<{ label: string; ok: boolean; error?: string }>).map((o) => [o.label, o]),
+    );
+    assert.equal(byLabel.Easynews?.ok, true);
+    assert.equal(byLabel["Good (Newznab)"]?.ok, true);
+    assert.deepEqual(byLabel["Bad (Newznab)"], { label: "Bad (Newznab)", ok: false, error: "Key rejected" });
+    assert.equal(byLabel["Home (Torznab)"]?.error, "Private address not allowed here");
+    assert.equal(byLabel.Trakt?.ok, false);
+    assert.equal(byLabel.K2S?.ok, true);
+    assert.ok(!res.body.includes('"pw"') && !res.body.includes("good"), "no secrets echoed back");
+  } finally {
+    await app.close();
+    net.setPrivateUrlPolicy("allow");
+    net.setHostResolverForTests();
+  }
+});

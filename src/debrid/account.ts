@@ -131,3 +131,195 @@ export async function checkDebridKeys(
   );
   return Object.fromEntries(results);
 }
+
+/** One non-debrid account or indexer check, labelled for display. */
+export interface OtherCheck extends KeyCheck {
+  label: string;
+}
+
+interface AccountSettings {
+  easynews?: { username: string; password: string };
+  listKeys?: { trakt?: string; mdblist?: string };
+  newznab?: Array<{ name: string; url: string; key?: string }>;
+  torznab?: Array<{ name: string; url: string; key?: string }>;
+  prowlarr?: { url: string; key: string };
+  files?: {
+    hosters?: {
+      keep2share?: { user?: string; password?: string };
+      tezfiles?: { user?: string; password?: string };
+      gofile?: { token?: string };
+    };
+  };
+}
+
+async function k2sLogin(
+  http: HttpClient,
+  api: string,
+  user: string,
+  password: string,
+  signal?: AbortSignal,
+): Promise<KeyCheck> {
+  const response = await http.raw(api, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ method: "login", params: { username: user, password } }),
+    timeoutMs: TIMEOUT,
+    throwOnError: false,
+    retries: 0,
+    signal,
+  });
+  const body = obj(await response.json().catch(() => ({})));
+  if (response.status === 200 && typeof body.auth_token === "string") return { ok: true };
+  return {
+    ok: false,
+    error: /captcha/i.test(JSON.stringify(body)) ? "Login needs a captcha on the site first" : "Login rejected",
+  };
+}
+
+/** Newznab/Torznab: `t=caps` with the key; a bad key comes back as an `<error>` document. */
+async function indexerCaps(
+  http: HttpClient,
+  url: string,
+  key: string | undefined,
+  signal?: AbortSignal,
+): Promise<KeyCheck> {
+  const target = new URL(url);
+  target.searchParams.set("t", "caps");
+  if (key) target.searchParams.set("apikey", key);
+  const response = await http.raw(target.toString(), {
+    timeoutMs: TIMEOUT,
+    throwOnError: false,
+    retries: 0,
+    signal,
+    publicOnly: true,
+  });
+  const text = (await response.text().catch(() => "")).slice(0, 4000);
+  if (response.status === 401 || response.status === 403 || /<error[^>]+code="1\d\d"/i.test(text)) {
+    return { ok: false, error: "Key rejected" };
+  }
+  if (response.status !== 200) return { ok: false, error: `Indexer answered ${response.status}` };
+  return /<caps[\s>]/i.test(text) ? { ok: true } : { ok: false, error: "Not a Newznab/Torznab address" };
+}
+
+/**
+ * Everything else a configuration can log in to: file-host accounts, Easynews, indexers and list
+ * services. Same rules as the debrid check: read-only calls, nothing stored or logged, and only
+ * valid/premium comes back. Indexer addresses are user-supplied, so they honour PRIVATE_URLS.
+ */
+export async function checkOtherAccounts(
+  config: AccountSettings,
+  http: HttpClient,
+  signal?: AbortSignal,
+): Promise<OtherCheck[]> {
+  const jobs: Array<{ label: string; run: () => Promise<KeyCheck> }> = [];
+  const hosters = config.files?.hosters ?? {};
+  if (hosters.keep2share?.user && hosters.keep2share.password) {
+    const { user, password } = hosters.keep2share;
+    jobs.push({ label: "K2S", run: () => k2sLogin(http, "https://keep2share.cc/api/v2", user, password, signal) });
+  }
+  if (hosters.tezfiles?.user && hosters.tezfiles.password) {
+    const { user, password } = hosters.tezfiles;
+    jobs.push({ label: "TezFiles", run: () => k2sLogin(http, "https://tezfiles.com/api/v2", user, password, signal) });
+  }
+  const gofileToken = hosters.gofile?.token;
+  if (gofileToken) {
+    jobs.push({
+      label: "GoFile",
+      run: async () => {
+        const auth = { authorization: `Bearer ${gofileToken}`, accept: "application/json" };
+        const id = await getJson(http, "https://api.gofile.io/accounts/getid", auth, signal);
+        const accountId = obj(id.body.data).id;
+        if (id.status !== 200 || id.body.status !== "ok" || typeof accountId !== "string") return rejected(401);
+        const account = await getJson(
+          http,
+          `https://api.gofile.io/accounts/${encodeURIComponent(accountId)}`,
+          auth,
+          signal,
+        );
+        const tier = obj(account.body.data).tier;
+        return { ok: true, ...(typeof tier === "string" ? { premium: tier === "premium" } : {}) };
+      },
+    });
+  }
+  const easynews = config.easynews;
+  if (easynews?.username && easynews.password) {
+    jobs.push({
+      label: "Easynews",
+      run: async () => {
+        const basic = `Basic ${Buffer.from(`${easynews.username}:${easynews.password}`).toString("base64")}`;
+        const { status } = await getJson(
+          http,
+          "https://members.easynews.com/2.0/search/solr-search/?gps=test&pby=1",
+          { authorization: basic, accept: "application/json" },
+          signal,
+        );
+        return status === 200 ? { ok: true } : rejected(status);
+      },
+    });
+  }
+  for (const indexer of config.newznab ?? []) {
+    jobs.push({ label: `${indexer.name} (Newznab)`, run: () => indexerCaps(http, indexer.url, indexer.key, signal) });
+  }
+  for (const indexer of config.torznab ?? []) {
+    jobs.push({ label: `${indexer.name} (Torznab)`, run: () => indexerCaps(http, indexer.url, indexer.key, signal) });
+  }
+  const prowlarr = config.prowlarr;
+  if (prowlarr?.url && prowlarr.key) {
+    jobs.push({
+      label: "Prowlarr",
+      run: async () => {
+        const response = await http.raw(`${prowlarr.url.replace(/\/+$/, "")}/api/v1/system/status`, {
+          headers: { "x-api-key": prowlarr.key, accept: "application/json" },
+          timeoutMs: TIMEOUT,
+          throwOnError: false,
+          retries: 0,
+          signal,
+          publicOnly: true,
+        });
+        await response.body?.cancel().catch(() => undefined);
+        return response.status === 200 ? { ok: true } : rejected(response.status);
+      },
+    });
+  }
+  const trakt = config.listKeys?.trakt;
+  if (trakt) {
+    jobs.push({
+      label: "Trakt",
+      run: async () => {
+        const { status } = await getJson(
+          http,
+          "https://api.trakt.tv/movies/trending?limit=1",
+          { "trakt-api-version": "2", "trakt-api-key": trakt, accept: "application/json" },
+          signal,
+        );
+        return status === 200 ? { ok: true } : rejected(status);
+      },
+    });
+  }
+  const mdblist = config.listKeys?.mdblist;
+  if (mdblist) {
+    jobs.push({
+      label: "MDBList",
+      run: async () => {
+        const url = new URL("https://api.mdblist.com/user");
+        url.searchParams.set("apikey", mdblist);
+        const { status } = await getJson(http, url.toString(), { accept: "application/json" }, signal);
+        return status === 200 ? { ok: true } : rejected(status);
+      },
+    });
+  }
+  return Promise.all(
+    jobs.slice(0, 16).map(async ({ label, run }) => {
+      try {
+        return { label: label.slice(0, 80), ...(await run()) };
+      } catch (error) {
+        const blocked = error instanceof Error && error.name === "PrivateDestinationError";
+        return {
+          label: label.slice(0, 80),
+          ok: false,
+          error: blocked ? "Private address not allowed here" : "Unreachable",
+        };
+      }
+    }),
+  );
+}

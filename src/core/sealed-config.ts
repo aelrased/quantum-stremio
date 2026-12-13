@@ -52,7 +52,8 @@ function isObject(value: Json): value is Record<string, Json> {
 }
 
 /** Query parameters that carry credentials in indexer, tracker and feed addresses. */
-const SECRET_PARAM = /^(?:passkey|apikey|api_key|api-key|key|token|access_token|auth|authkey|secret|password|pass|pwd|sig|signature|rsskey|uid)$/i;
+const SECRET_PARAM =
+  /^(?:passkey|apikey|api_key|api-key|key|token|access_token|auth|authkey|secret|password|pass|pwd|sig|signature|rsskey|uid)$/i;
 
 /**
  * An address with its credentials masked: the password in `user:pass@host` and secret-looking

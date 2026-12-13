@@ -360,7 +360,8 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
     <section class="glass config-section" id="debrid" aria-labelledby="debrid-h">
       <header><div><h2 id="debrid-h">Debrid accounts</h2><p>Add any accounts you have. Cached results are tried first; ties use this order — move providers with the arrows.</p></div></header>
       <ol class="provider-list" id="debridOrder">${providers}</ol>
-      <div class="row"><button class="btn small secondary" type="button" id="checkKeys">${icon("zap")}Check my keys</button><span class="hint m0" id="checkKeysText" role="status" aria-live="polite"></span></div>
+      <div class="row"><button class="btn small secondary" type="button" id="checkKeys" title="Checks your debrid keys, file-host logins, Easynews, indexers and list keys">${icon("zap")}Check my keys</button><span class="hint m0" id="checkKeysText" role="status" aria-live="polite"></span></div>
+      <ul class="check-list" id="checkOthers" hidden aria-label="Other accounts and indexers"></ul>
       <p class="hint">No account? Torrents still play peer-to-peer in Stremio.</p>
     </section>
 
