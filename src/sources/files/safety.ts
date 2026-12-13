@@ -37,6 +37,8 @@ const ADULT_TITLE: RegExp[] = [
   /\b[A-Z]{2,6}-\d{3,5}\b/,
   // Scene naming: Studio.YY.MM.DD.Performer
   /\b[a-z0-9]+\.\d{2}\.\d{2}\.\d{2}\.[a-z]/i,
+  // Amateur clips dated DD.MM.YYYY instead of a release year ("Name_28.11.2025_1080p").
+  /(?<!\d)\d{2}\.\d{2}\.(?:19|20)\d{2}(?!\d)/,
 ];
 
 /**
