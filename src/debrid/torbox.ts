@@ -370,6 +370,11 @@ export const torboxProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: true,
   supportsCacheCheck: true,
+  async library(ctx) {
+    return (await myList(ctx))
+      .filter((item) => isReady(item) && item.name)
+      .map((item) => ({ name: item.name as string, ...(item.hash ? { hash: item.hash.toLowerCase() } : {}) }));
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;

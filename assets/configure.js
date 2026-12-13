@@ -275,6 +275,7 @@
       "fileCatalogs",
       files.enabled !== false && (files.catalogs !== undefined ? files.catalogs : files.enabled === true),
     );
+    setChecked("libraryCatalog", cfg.library === true);
     setVal("tpdb", adult.tpdb || "");
     setVal("stashKey", adult.stashdb?.key || "");
     setVal("stashUrl", adult.stashdb?.url || "");
@@ -402,6 +403,8 @@
     });
     if (lists.length) cfg.lists = lists;
     else delete cfg.lists;
+    if (checked("libraryCatalog")) cfg.library = true;
+    else delete cfg.library;
     const listKeys = {};
     if (val("traktKey")) listKeys.trakt = val("traktKey");
     if (val("mdblistKey")) listKeys.mdblist = val("mdblistKey");
@@ -889,6 +892,7 @@
     const catalogs = [
       "Standard",
       checked("fileCatalogs") ? "File hosts" : "",
+      checked("libraryCatalog") ? "Your library" : "",
       checked("adultCatalogs") ? "Adult" : "",
     ].filter(Boolean);
     const filters = cfg.filters || {};

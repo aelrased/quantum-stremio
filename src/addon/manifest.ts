@@ -194,6 +194,13 @@ export function buildManifest(baseUrl: string, config: Config, name?: string): M
     },
   ];
 
+  // "Your debrid library": opt-in, and only with the user's own debrid key.
+  if (config.library && Object.keys(config.debrid).length) {
+    for (const type of ["movie", "series"] as const) {
+      catalogs.push({ type, id: "quantum-library", name: "Your debrid library", extra: [{ name: "skip" }] });
+    }
+  }
+
   // Trakt / MDBList lists, one row per type. Lists without a key are left out.
   (config.lists ?? []).forEach((list, index) => {
     if (!listKey(config, list.source)) return;

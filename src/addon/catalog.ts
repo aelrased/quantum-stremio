@@ -13,6 +13,7 @@ import { runSearch } from "../pipeline/search.js";
 import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
 import { hasHostPreview } from "../sources/hosters/previews.js";
 import { packReleaseMeta } from "./ids.js";
+import { libraryMetas } from "./library.js";
 
 export interface CatalogDeps {
   http: HttpClient;
@@ -107,6 +108,16 @@ async function handleCatalogInner(
 ): Promise<{ metas: AddonMeta[] }> {
   const search = extra.search?.trim() ?? "";
   const skip = extra.skip ?? 0;
+
+  if (id === "quantum-library") {
+    try {
+      const metas = await libraryMetas(config, type, deps);
+      return { metas: metas.slice(skip, skip + 100) };
+    } catch (error) {
+      deps.logger.debug({ err: String(error) }, "library catalog failed");
+      return { metas: [] };
+    }
+  }
 
   if (id.startsWith("quantum-list-")) {
     const list = config.lists?.[Number(id.slice("quantum-list-".length))];

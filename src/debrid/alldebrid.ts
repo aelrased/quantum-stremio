@@ -146,6 +146,11 @@ export const allDebridProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  async library(ctx) {
+    return (await listMagnets(ctx))
+      .filter((m) => m.statusCode === 4 && m.name)
+      .map((m) => ({ name: m.name as string, ...(m.hash ? { hash: m.hash.toLowerCase() } : {}) }));
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;

@@ -17,6 +17,13 @@ export interface DebridResolveOptions {
   fileHint?: string;
 }
 
+/** A finished download in the user's own debrid account ("Your debrid library" rows). */
+export interface LibraryItem {
+  name: string;
+  /** BTIH, lower case, when the service reports it. */
+  hash?: string;
+}
+
 export interface DebridProvider {
   id: DebridId;
   label: string;
@@ -25,6 +32,8 @@ export interface DebridProvider {
   /** Whether checkCached can answer without mutating the account. */
   supportsCacheCheck: boolean;
   checkCached(hashes: string[], ctx: DebridContext): Promise<Map<string, CachedResult>>;
+  /** Finished downloads in the account, newest first (optional; read-only). */
+  library?(ctx: DebridContext): Promise<LibraryItem[]>;
   resolve(
     candidate: Candidate,
     query: SearchQuery,

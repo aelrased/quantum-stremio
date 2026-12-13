@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- "Your debrid library" (opt-in, Configure → Catalogs): movie and series rows in Stremio with the
+  finished downloads in your own Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud
+  accounts. Release names are matched to their titles through Cinemeta, so the rows show posters
+  and open the title page (where the cached copy plays first); episodes of one show collapse into
+  one item, and releases that don't match a title stay playable. Read-only, from your own keys.
+
 - Operator alerts: set `ALERT_WEBHOOK_URL` and Quantum posts to it (Discord and Slack-style
   webhooks work as-is) when a public search source goes down or recovers, and when index sources
   start or stop failing or the refresh itself breaks. Only changes are sent, so an outage is one

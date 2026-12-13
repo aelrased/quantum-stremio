@@ -551,6 +551,8 @@ export function normalizeConfig(raw: unknown): Config {
   if (easynews) config.easynews = easynews;
   const lists = normalizeLists(input.lists);
   if (lists) config.lists = lists;
+  const library = cleanBool(input.library);
+  if (library) config.library = true;
   const listKeys = normalizeListKeys(input.listKeys);
   if (listKeys) config.listKeys = listKeys;
   const anime = normalizeAnime(input.anime);

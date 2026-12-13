@@ -218,6 +218,14 @@ export const offcloudProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: true,
   supportsCacheCheck: true,
+  async library(ctx) {
+    return (await history(ctx))
+      .filter((item) => /downloaded|completed/i.test(item.status ?? "") && item.fileName)
+      .map((item) => {
+        const hash = hashFromUrl(item.originalLink);
+        return { name: item.fileName as string, ...(hash ? { hash: hash.toLowerCase() } : {}) };
+      });
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;

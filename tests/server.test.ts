@@ -1340,3 +1340,70 @@ test("operator alerts fire once when a source goes down and once when it recover
     resetSourceStats();
   }
 });
+
+test("your debrid library: opt-in rows with matched titles, read from the user's own account", async () => {
+  const { clearLibraryCache } = await import("../src/addon/library.js");
+  clearLibraryCache();
+  const asked: string[] = [];
+  const http = fakeHttp((url) => {
+    asked.push(url);
+    if (url.startsWith("https://api.real-debrid.com/rest/1.0/torrents")) {
+      return [
+        { id: "1", filename: "The.Matrix.1999.1080p.BluRay.x264-GRP", hash: "A".repeat(40), status: "downloaded" },
+        { id: "2", filename: "Severance.S02E01.1080p.WEB.h264-GRP", hash: "B".repeat(40), status: "downloaded" },
+        { id: "3", filename: "Severance.S02E02.1080p.WEB.h264-GRP", hash: "C".repeat(40), status: "downloaded" },
+        { id: "4", filename: "Family.Holiday.Clips", hash: "D".repeat(40), status: "downloaded" },
+        { id: "5", filename: "Still.Going.2024.1080p.WEB", hash: "E".repeat(40), status: "downloading" },
+      ];
+    }
+    if (url.includes("cinemeta") && url.includes("/catalog/movie/") && url.includes("Matrix")) {
+      return {
+        metas: [{ id: "tt0133093", type: "movie", name: "The Matrix", releaseInfo: "1999", poster: "https://p/m.jpg" }],
+      };
+    }
+    if (url.includes("cinemeta") && url.includes("/catalog/series/") && url.includes("Severance")) {
+      return {
+        metas: [
+          { id: "tt11280740", type: "series", name: "Severance", releaseInfo: "2022-", poster: "https://p/s.jpg" },
+        ],
+      };
+    }
+    if (url.includes("cinemeta")) return { metas: [] };
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const off = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "rd-key" } })).toString("base64url");
+    const offManifest = (await app.inject({ url: `/${off}/manifest.json` })).json();
+    assert.ok(!JSON.stringify(offManifest.catalogs).includes("quantum-library"), "off unless opted in");
+    const offRows = await app.inject({ url: `/${off}/catalog/movie/quantum-library.json` });
+    assert.deepEqual(offRows.json().metas, []);
+    assert.ok(!asked.some((u) => u.includes("real-debrid")), "the account isn't read without opt-in");
+
+    const on = Buffer.from(JSON.stringify({ v: 1, library: true, debrid: { realdebrid: "rd-key" } })).toString(
+      "base64url",
+    );
+    const manifest = (await app.inject({ url: `/${on}/manifest.json` })).json();
+    assert.equal(manifest.catalogs.filter((c: { id: string }) => c.id === "quantum-library").length, 2);
+
+    const movies = (await app.inject({ url: `/${on}/catalog/movie/quantum-library.json` })).json().metas;
+    assert.equal(movies[0].id, "tt0133093", "matched films open their title page");
+    assert.ok(movies[0].poster, "with a poster");
+    assert.ok(
+      movies.some(
+        (m: { name: string; id: string }) => m.name === "Family.Holiday.Clips" && m.id.startsWith("quantum:r:"),
+      ),
+      "unmatched releases stay playable",
+    );
+    assert.ok(!JSON.stringify(movies).includes("Still.Going"), "unfinished downloads are left out");
+    const series = (await app.inject({ url: `/${on}/catalog/series/quantum-library.json` })).json().metas;
+    assert.deepEqual(
+      series.map((m: { id: string }) => m.id),
+      ["tt11280740"],
+      "two episodes of one show are one row item",
+    );
+  } finally {
+    await app.close();
+    clearLibraryCache();
+  }
+});

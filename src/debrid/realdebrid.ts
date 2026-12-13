@@ -183,6 +183,11 @@ export const realDebridProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  async library(ctx) {
+    return (await listTorrents(ctx))
+      .filter((t) => t.status === "downloaded" && t.filename)
+      .map((t) => ({ name: t.filename as string, ...(t.hash ? { hash: t.hash.toLowerCase() } : {}) }));
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;

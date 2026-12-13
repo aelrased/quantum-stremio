@@ -469,6 +469,7 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       ${toggle("fileCatalogs", "File-host catalogs", "File search and New files in Stremio. Safe results unless adult catalogs are also on")}
       ${toggle("adultCatalogs", "Adult catalogs", "18+ only. Also marks the addon as adult in Stremio")}
       <div id="adultAgeRow" hidden>${toggle("adultAge", "I confirm I am 18 or older", "Required before adult catalogs, metadata or sources can be added to your link.")}</div>
+      ${toggle("libraryCatalog", "Your debrid library", "Rows in Stremio with what's already downloaded in your own debrid accounts (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud). Read-only")}
       <h3 class="subhead">Your lists</h3>
       <p class="hint">Show Trakt or MDBList lists as rows in Stremio. Paste the list's address, for example <code>trakt.tv/users/you/lists/weekend</code> or <code>mdblist.com/lists/you/top-picks</code>.</p>
       <div class="rows" id="lists" data-kind="list" data-empty="No lists"></div>

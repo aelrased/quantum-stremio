@@ -222,6 +222,8 @@ export interface Config {
   easynews?: EasynewsConfig;
   /** Trakt / MDBList lists shown as catalogs. */
   lists?: ListCatalogConfig[];
+  /** Show finished downloads in the user's own debrid accounts as Stremio rows (opt-in). */
+  library?: boolean;
   listKeys?: ListKeys;
   anime?: AnimeConfig;
   adult?: AdultConfig;

@@ -150,6 +150,11 @@ export const debridLinkProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  async library(ctx) {
+    return (await listTorrents(ctx))
+      .filter((t) => isReady(t) && t.name)
+      .map((t) => ({ name: t.name as string, ...(t.hashString ? { hash: t.hashString.toLowerCase() } : {}) }));
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
