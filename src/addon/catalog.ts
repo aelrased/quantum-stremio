@@ -226,8 +226,25 @@ async function handleCatalogInner(
     const word = genre && genre !== "Trending" ? genre : undefined;
     let metas: AddonMeta[];
     if (search) {
-      // A text search is a metadata search; rows are not paged like the browse lists.
-      metas = skip === 0 ? providerMetas.slice(0, 60) : [];
+      // A text search combines the metadata providers with the indexed hoster links (FileJoker,
+      // K2S, …), which is where most of the catalogue lives.
+      let found: Candidate[] = [];
+      try {
+        found = await searchFilesWithIndex(
+          config,
+          { type: "movie", title: search, adult: true },
+          {
+            http: deps.http,
+            logger: deps.logger,
+            baseUrl: deps.baseUrl,
+            ...(deps.signal ? { signal: deps.signal } : {}),
+          },
+          Math.min(200, skip + 60),
+        );
+      } catch (error) {
+        deps.logger.debug({ err: String(error) }, "adult index search failed");
+      }
+      metas = [...providerMetas, ...dedupe(found.map(candidateToMeta))].slice(skip, skip + 60);
     } else {
       const fromProviders = providerMetas.slice(skip);
       const needed = Math.max(0, 60 - fromProviders.length);
