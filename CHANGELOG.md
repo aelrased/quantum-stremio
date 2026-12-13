@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-13
+
 ### Changed
 
 - Pages load a 3 KB icon instead of the 512 px originals (92 KB WebP plus a 370 KB PNG as the
@@ -460,7 +462,8 @@ All notable changes to this project are documented here. The format is based on
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.2...v1.8.0

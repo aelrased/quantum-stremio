@@ -94,7 +94,7 @@ the same change.
 ## Quality budgets
 
 - Test matrix: CI on Ubuntu with Node 20.x, 22.x and 24.x plus a Docker build; local macOS
-  (Node 24); production image on Node 22. 94 tests plus a smoke test as of `v1.7.0`.
+  (Node 24); production image on Node 22. 111 tests plus a smoke test as of `v1.11.0`.
 - Performance budgets (baseline measured on qntm.sh, 2026-12-13): cold stream search p50 ≈ 4.6 s,
   max ≈ 11 s across all public sources — budget p95 ≤ 12 s; warm (cached) stream ≤ 2 s (measured
   0.34 s); file search ≤ 2 s (measured 0.09 s); Configure page with its assets ≤ 200 KB; index
