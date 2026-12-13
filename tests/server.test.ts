@@ -1458,3 +1458,37 @@ test("audit 2: library ignores shared server keys; key checks are capped and rat
     clearLibraryCache();
   }
 });
+
+test("an encrypted link edited on Configure keeps masked address credentials (page data round trip)", async () => {
+  const { sealConfig, openSealedConfig } = await import("../src/core/sealed-config.js");
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const original = normalizeConfig({
+      v: 1,
+      torznab: [
+        {
+          name: "Tracker",
+          url: "https://tracker.example/rss/0a1b2c3d4e5f60718293a4b5c6d7e8f9/api?passkey=abc123",
+          key: "k1",
+        },
+      ],
+    });
+    const sealed = sealConfig(original);
+    const page = await app.inject({ url: `/${sealed}/configure` });
+    const data = JSON.parse(page.body.match(/<script[^>]*id="qdata"[^>]*>([\s\S]*?)<\/script>/)?.[1] ?? "{}");
+    assert.ok(!JSON.stringify(data).includes("abc123"), "the page data is masked");
+    // What the browser sends back: the masked settings it was given, plus an edit.
+    const edited = { ...data.user, name: "Edited" };
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/config/seal",
+      payload: { config: edited, base: sealed },
+    });
+    const reopened = openSealedConfig(res.json().segment) as typeof original;
+    assert.equal(reopened.name, "Edited");
+    assert.equal(reopened.torznab?.[0]?.url, original.torznab?.[0]?.url);
+    assert.equal(reopened.torznab?.[0]?.key, "k1");
+  } finally {
+    await app.close();
+  }
+});
