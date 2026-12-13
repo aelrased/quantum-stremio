@@ -204,6 +204,16 @@ test("ranking prefers HDR and Atmos inside a resolution, but not over 4K", () =>
     "2160p",
     "HDR never outranks a higher resolution",
   );
+  const premium1080 = candidate({
+    title: "The.Matrix.1999.1080p.BluRay.REMUX.DV.Atmos.TrueHD.7.1.x265-GRP",
+    infoHash: "f".repeat(40),
+  });
+  assert.equal(rankCandidates([premium1080], movieQuery, config)[0]?.parsed.hdr, "DV");
+  assert.equal(
+    rankCandidates([premium1080, ultra], movieQuery, config)[0]?.parsed.quality,
+    "2160p",
+    "even DV+Atmos+REMUX 1080p stays below plain 4K",
+  );
 });
 
 test("3D releases are dropped by default and can be allowed", () => {

@@ -175,7 +175,8 @@ function formatBonus(candidate: Candidate): number {
           ? 0.2
           : 0;
   const remux = candidate.parsed.source === "REMUX" ? 0.3 : 0;
-  return hdr + audio + remux;
+  // Capped below one resolution step (2.2): a great 1080p encode never outranks plain 4K.
+  return Math.min(2, hdr + audio + remux);
 }
 
 export function demoteQuality(candidate: Candidate): boolean {
