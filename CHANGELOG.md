@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format is based on
   handed to your own debrid account in the background, so the next search or episode finds them
   cached. Bounded to `autoCacheLimit` (2) per search, never repeats a release, and stays out of the
   way when you asked for cached results only.
-- Two more index presets: DDLValley Movies and TV (Nitroflare and Rapidgator releases).
+- The preset index reaches further back: the SCNLOG film, TV and foreign feeds now page five, five and
+  three times instead of three, three and two.
 - Episode thumbnails from Cinemeta now go through the image proxy, so series pages show real stills
   in Stremio.
 - File cards say what opens a link: the debrid account that unlocks the host, a saved host login, or

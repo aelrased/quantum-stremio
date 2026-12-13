@@ -43,24 +43,9 @@ export const INDEX_PRESETS: IndexPreset[] = [
     follow: false,
   },
   // SCNLOG's WordPress feeds page with ?paged=N (RlsBB's ignore it, hence its listing archives).
-  { id: "scnlog-movies", name: "SCNLOG Movies", kind: "rss", url: "https://scnlog.me/movies/feed/", pages: 3 },
-  { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/", pages: 3 },
-  { id: "scnlog-foreign", name: "SCNLOG Foreign", kind: "rss", url: "https://scnlog.me/foreign/feed/", pages: 2 },
-  // DDLValley posts Nitroflare and Rapidgator releases in their feed bodies; its robots.txt allows all.
-  {
-    id: "ddlvalley-movies",
-    name: "DDLValley Movies",
-    kind: "rss",
-    url: "https://ddlvalley.me/category/movies/feed/",
-    pages: 2,
-  },
-  {
-    id: "ddlvalley-tv",
-    name: "DDLValley TV",
-    kind: "rss",
-    url: "https://ddlvalley.me/category/tv-shows/feed/",
-    pages: 2,
-  },
+  { id: "scnlog-movies", name: "SCNLOG Movies", kind: "rss", url: "https://scnlog.me/movies/feed/", pages: 5 },
+  { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/", pages: 5 },
+  { id: "scnlog-foreign", name: "SCNLOG Foreign", kind: "rss", url: "https://scnlog.me/foreign/feed/", pages: 3 },
   // Adult. Professional studio releases on Nitroflare/DDownload,
   // and PornBB's studio, HD, movie, model and VR sections (rich in FileJoker and K2S links).
   // Amateur/"homemade", celebrity and webcam sections are deliberately not indexed.

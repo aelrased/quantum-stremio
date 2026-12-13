@@ -62,9 +62,8 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `rlsbb` | RSS | `https://rlsbb.in/feed/` |
 | `rlsbb-movies` / `rlsbb-tv` | RSS | RlsBB movie / TV category feeds (Rapidgator, Nitroflare) |
 | `rlsbb-movies-archive` / `rlsbb-tv-archive` | page, 10 pages, no follow | RlsBB category listing pages (`/page/{page}/`) |
-| `scnlog-movies` / `scnlog-tv` | RSS, 3 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
-| `scnlog-foreign` | RSS, 2 feed pages, articles followed | SCNLOG foreign-language film and TV |
-| `ddlvalley-movies` / `ddlvalley-tv` | RSS, 2 feed pages | DDLValley film / TV feeds (Nitroflare, Rapidgator) |
+| `scnlog-movies` / `scnlog-tv` | RSS, 5 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
+| `scnlog-foreign` | RSS, 3 feed pages, articles followed | SCNLOG foreign-language film and TV |
 | `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
 | `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). Amateur/"homemade", celebrity and webcam sections are deliberately not indexed. |
 

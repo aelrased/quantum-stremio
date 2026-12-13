@@ -147,7 +147,7 @@ the third-party RSS feeds, forum listings and search-engine dorks you configure.
   built-in feeds); the server refreshes it in the background (`FILE_INDEX_REFRESH_HOURS`, default 6).
 - Dork backends: Google Custom Search, SearxNG or the Brave Search API. The indexer honours
   `robots.txt` on every fetch and never fetches file hosts.
-- Mainstream release blogs (RlsBB, SCNLOG, DDLValley) supply Rapidgator, Nitroflare, DDownload and
+- Mainstream release blogs (RlsBB, SCNLOG) supply Rapidgator, Nitroflare, DDownload and
   1fichier links, so safe search has real film and TV results; those hosts open through your own debrid
   account.
 - `GET /api/files/status` shows the index; `POST /api/files/refresh` with
