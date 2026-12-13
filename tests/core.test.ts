@@ -588,3 +588,14 @@ test("credentials inside addresses are masked on encrypted links and only restor
   assert.ok(!JSON.stringify(restored).includes(SECRET_MASK), "no placeholders survive");
   assert.ok(!JSON.stringify(restored.torznab).includes("abc123"));
 });
+
+test("autoplay stays on the same release: bingeGroup follows group, quality, source and codec", async () => {
+  const { bingeGroup } = await import("../src/addon/stream.js");
+  const e1 = { parsed: parseReleaseName("Severance.S02E01.1080p.ATVP.WEB-DL.DDP5.1.H.264-NTb.mkv") };
+  const e2 = { parsed: parseReleaseName("Severance.S02E02.1080p.ATVP.WEB-DL.DDP5.1.H.264-NTb.mkv") };
+  const other = { parsed: parseReleaseName("Severance.S02E02.1080p.WEB.h264-ETHEL.mkv") };
+  assert.equal(bingeGroup("torrent", e1), bingeGroup("torrent", e2));
+  assert.notEqual(bingeGroup("torrent", e2), bingeGroup("torrent", other));
+  assert.match(bingeGroup("torrent", e1), /^quantum-torrent-1080p-.*ntb$/);
+  assert.equal(bingeGroup("web", { parsed: parseReleaseName("Some Clip") }), "quantum-web-auto");
+});

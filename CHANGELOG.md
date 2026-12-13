@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Autoplay stays on the same release: each stream's `bingeGroup` now follows the release group,
+  quality, source and codec, so Stremio's next-episode autoplay keeps the same encode, audio and
+  subtitles instead of jumping between releases (P2P streams too).
+
 ## [1.8.0] - 2026-12-13
 
 ### Added

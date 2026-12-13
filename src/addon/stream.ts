@@ -16,6 +16,19 @@ import { parseStremioId, unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
 import { DEBRID_ONLY_HOSTERS, type HosterId, hosterLabel } from "../sources/hosters/index.js";
 
+/**
+ * Stremio's autoplay picks the next episode's stream with the same `bingeGroup`. Keying it on the
+ * release (group, quality, source, codec) keeps a binge on the same encode, audio and subtitles
+ * episode after episode instead of hopping between releases.
+ */
+export function bingeGroup(kind: string, candidate: Pick<Candidate, "parsed">): string {
+  const p = candidate.parsed;
+  const part = (value: string | undefined) => (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return ["quantum", kind, part(p.quality) || "auto", part(p.source), part(p.codec), part(p.group)]
+    .filter(Boolean)
+    .join("-");
+}
+
 export interface StreamDeps {
   http: HttpClient;
   logger: Logger;
@@ -101,7 +114,7 @@ function streamEntry(
     title: details.join(" · "),
     url,
     behaviorHints: {
-      bingeGroup: `quantum-${candidate.protocol}-${candidate.parsed.quality ?? "auto"}`,
+      bingeGroup: bingeGroup(candidate.protocol, candidate),
       filename: candidate.title,
       ...(candidate.size ? { videoSize: candidate.size } : {}),
       ...(candidate.protocol === "web" ? { notWebReady: false } : {}),
@@ -109,7 +122,7 @@ function streamEntry(
   };
 }
 
-function p2pEntry(candidate: Candidate, query: SearchQuery): AddonStream | undefined {
+function p2pEntry(candidate: Candidate): AddonStream | undefined {
   if (!candidate.infoHash) return undefined;
   const magnet = candidate.magnet ?? buildMagnet(candidate.infoHash, candidate.title);
   const trackers = trackersFromMagnet(magnet).map((tracker) =>
@@ -130,7 +143,7 @@ function p2pEntry(candidate: Candidate, query: SearchQuery): AddonStream | undef
     ...(trackers.length ? { sources: trackers } : {}),
     behaviorHints: {
       filename: candidate.title,
-      bingeGroup: `quantum-p2p-${query.title}`,
+      bingeGroup: bingeGroup("p2p", candidate),
     },
   };
 }
@@ -245,7 +258,7 @@ export async function handleStream(
       continue;
     }
     if (p2pSupported(candidate, config)) {
-      const p2p = p2pEntry(candidate, query);
+      const p2p = p2pEntry(candidate);
       if (p2p) streams.push(p2p);
       continue;
     }
