@@ -17,6 +17,8 @@ SharedPreferences and is treated like a password.
 
 ## Build
 
+The hosted instance serves the current debug build at **<https://qntm.sh/download/android>**.
+
 Requirements: JDK 17+ and Android SDK 36.
 
 ```bash

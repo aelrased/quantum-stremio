@@ -4,16 +4,23 @@ import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/ty
 import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
-import { adultEnabled, animeEnabled, fileCatalogsEnabled } from "../core/config.js";
+import { adultEnabled, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
-import { indexedRecent, isSafeCandidate, pornddRecent, searchFilesWithIndex } from "../sources/files/index.js";
+import {
+  indexedRecent,
+  isSafeCandidate,
+  pornddRecent,
+  recentTitleKey,
+  searchFilesWithIndex,
+} from "../sources/files/index.js";
 import { looksMainstream } from "../sources/files/safety.js";
 import { posterQueryFor } from "../server/posters.js";
 import { archiveSource } from "../sources/torrent/archive.js";
 import { runSearch } from "../pipeline/search.js";
 import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
 import { hasHostPreview } from "../sources/hosters/previews.js";
+import { hosterPlayable } from "../sources/hosters/index.js";
 import { packReleaseMeta } from "./ids.js";
 import { libraryMetas } from "./library.js";
 
@@ -29,6 +36,16 @@ export interface CatalogExtra {
   search?: string;
   genre?: string;
   skip?: number;
+}
+
+/** Does this link have any account that could open a premium hoster? */
+function hasStreamAccounts(config: Config): boolean {
+  return configuredDebrids(config).length > 0 || Object.keys(config.files?.hosters ?? {}).length > 0;
+}
+
+/** One row per adult release, across metadata providers and file mirrors. */
+function adultMetaKey(name: string): string {
+  return recentTitleKey(name) || name.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /** Genre pills that name a hoster; the rest of `FILE_GENRES` are content or quality words. */
@@ -85,11 +102,12 @@ export function sceneToMeta(scene: AdultScene): AddonMeta {
     ...(scene.date && /^\d{4}-\d{2}-\d{2}$/.test(scene.date) ? { released: `${scene.date}T00:00:00.000Z` } : {}),
     ...(scene.durationMinutes ? { runtime: `${scene.durationMinutes} min` } : {}),
     ...(scene.performers.length ? { cast: scene.performers } : {}),
-    ...(scene.tags.length ? { genres: scene.tags.slice(0, 5) } : {}),
+    ...(scene.tags.length ? { genres: ["Adult", ...scene.tags.slice(0, 4)] } : { genres: ["Adult"] }),
     ...(rating ? { imdbRating: rating.toFixed(1) } : {}),
     ...(scene.url ? { website: scene.url } : {}),
     ...(scene.url ? { links: [{ name: scene.site ?? "Source", category: "studio", url: scene.url }] } : {}),
     ...(scene.trailer ? { trailerStreams: [{ title: "Trailer", url: scene.trailer }] } : {}),
+    behaviorHints: { adult: true },
   };
 }
 
@@ -173,7 +191,8 @@ async function adultMetadata(config: Config, query: string, deps: CatalogDeps, l
   });
 }
 
-function candidateToMeta(candidate: Candidate): AddonMeta {
+function candidateToMeta(candidate: Candidate, adult = candidate.adult === true): AddonMeta {
+  const tags = candidate.tags?.slice(0, adult ? 4 : 5) ?? [];
   return {
     id: packReleaseMeta(candidate),
     type: "movie",
@@ -183,7 +202,8 @@ function candidateToMeta(candidate: Candidate): AddonMeta {
     ...(candidate.year ? { year: String(candidate.year) } : {}),
     ...(candidate.performers?.length ? { cast: candidate.performers } : {}),
     ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
-    genres: candidate.tags?.length ? candidate.tags.slice(0, 5) : [candidate.sourceLabel],
+    genres: adult ? ["Adult", ...tags] : tags.length ? tags : [candidate.sourceLabel],
+    ...(adult ? { behaviorHints: { adult: true } } : {}),
   };
 }
 
@@ -198,7 +218,7 @@ async function archiveMetas(config: Config, search: string, deps: CatalogDeps, l
   };
   try {
     const candidates = await archiveSource.search({ type: "movie", title: search }, ctx, limit);
-    return candidates.map(candidateToMeta);
+    return candidates.map((candidate) => candidateToMeta(candidate));
   } catch (error) {
     deps.logger.debug({ err: String(error) }, "archive catalog failed");
     return [];
@@ -311,7 +331,7 @@ async function handleCatalogInner(
       if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
       return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
     });
-    return { metas: withPreviews.slice(0, 60).map(candidateToMeta) };
+    return { metas: withPreviews.slice(0, 60).map((candidate) => candidateToMeta(candidate, true)) };
   }
 
   if (id === "quantum-adult" || id === "quantum-adult-recent") {
@@ -321,7 +341,7 @@ async function handleCatalogInner(
     const dedupe = (metas: AddonMeta[]): AddonMeta[] => {
       const out: AddonMeta[] = [];
       for (const meta of metas) {
-        const key = meta.name.toLowerCase().replace(/\s+/g, " ").trim();
+        const key = adultMetaKey(meta.name);
         if (!key || seen.has(key)) continue;
         seen.add(key);
         out.push(meta);
@@ -329,20 +349,18 @@ async function handleCatalogInner(
       return out;
     };
 
-    // Providers page by date (25–40 scenes each) and the index supplies the full file-host
-    // catalogue in its own "Adult files" row. When no metadata key is configured, "Adult new"
-    // falls back to the index so the row is never empty.
+    // Playable files and tube scenes lead; metadata-only scenes follow when there are not enough
+    // of them. This keeps the first rows clickable with the visitor's debrid accounts.
     const page = Math.floor(skip / 60) + 1;
     const hasProviders = metadataProviders(config).length > 0;
     const scenes = query
       ? await adultMetadata(config, query, deps, 60)
       : await adultRecent(config, genre, deps, 60, page);
-    const providerMetas = dedupe(scenes.map(sceneToMeta));
+    const providerScenes = scenes.map(sceneToMeta);
     const word = genre && genre !== "Trending" ? genre : undefined;
+    const accounts = hasStreamAccounts(config);
     let metas: AddonMeta[];
     if (search) {
-      // A text search combines the metadata providers with the indexed hoster links (FileJoker,
-      // K2S, …), which is where most of the catalogue lives.
       let found: Candidate[] = [];
       try {
         found = await searchFilesWithIndex(
@@ -355,16 +373,27 @@ async function handleCatalogInner(
             ...(deps.signal ? { signal: deps.signal } : {}),
           },
           Math.min(200, skip + 60),
+          { adultOnly: true },
         );
       } catch (error) {
         deps.logger.debug({ err: String(error) }, "adult index search failed");
       }
-      metas = [...providerMetas, ...dedupe(found.map(candidateToMeta))].slice(skip, skip + 60);
-    } else if (!hasProviders || providerMetas.length === 0) {
-      const indexed = await indexedRecent(60, "adultOnly", skip, word ? { word } : {});
-      metas = dedupe(indexed.map(candidateToMeta));
+      const playable = accounts
+        ? found.filter((candidate) => !candidate.hoster || hosterPlayable(candidate.hoster, config))
+        : found;
+      metas = dedupe([...playable.map((candidate) => candidateToMeta(candidate, true)), ...providerScenes]).slice(
+        0,
+        60,
+      );
     } else {
-      metas = providerMetas;
+      const indexed = await indexedRecent(60, "adultOnly", skip, word ? { word } : {});
+      const playable = accounts
+        ? indexed.filter((candidate) => !candidate.hoster || hosterPlayable(candidate.hoster, config))
+        : indexed;
+      metas = dedupe([...playable.map((candidate) => candidateToMeta(candidate, true)), ...providerScenes]).slice(
+        0,
+        60,
+      );
     }
 
     // Keyless fallback / extra variety: adult torrents and web scenes when no metadata key is
@@ -500,7 +529,7 @@ async function handleCatalogInner(
       });
       return { ...candidate, poster: `${deps.baseUrl}/files/poster?${params.toString()}` };
     });
-    const metas = withArt.map(candidateToMeta);
+    const metas = withArt.map((candidate) => candidateToMeta(candidate));
     return { metas: browsing ? metas.slice(0, 60) : metas.slice(skip, skip + 60) };
   }
 

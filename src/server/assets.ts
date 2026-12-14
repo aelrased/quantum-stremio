@@ -18,6 +18,7 @@ const TYPES: Record<string, string> = {
   "icon-180.png": "image/png",
   "icon-256.png": "image/png",
   "adult-cover.png": "image/png",
+  "quantum-discover.apk": "application/vnd.android.package-archive",
   "background.svg": "image/svg+xml",
   "site.css": "text/css; charset=utf-8",
   "site.js": "text/javascript; charset=utf-8",

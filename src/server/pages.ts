@@ -204,6 +204,25 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
   </div>
 </section>
 
+<section class="section" aria-labelledby="android-h">
+  <div class="glass panel install-card">
+    <div>
+      <h2 id="android-h">Quantum Discover for Android</h2>
+      <p>A native companion for finding films, series, files and 18+ content. It searches this instance, uses your own install link for provider pairing, and hands the result to Stremio or the host page.</p>
+      <div class="row mt">
+        <a class="btn" href="${esc(baseUrl)}/download/android" download>${icon("download")}Download APK</a>
+        <a class="btn secondary" href="https://github.com/wckdboy/quantum-stremio/tree/main/android" rel="noreferrer">Source &amp; build</a>
+      </div>
+      <p class="hint m0 mt-sm">Android 8+ · debug-signed sideload build · source in the repository.</p>
+    </div>
+    <div class="platforms">
+      <div class="platform">${icon("phone")}<div><strong>Movies &amp; TV</strong><span>Trending and search from Cinemeta; open in Stremio.</span></div></div>
+      <div class="platform">${icon("folder")}<div><strong>Files &amp; 18+</strong><span>Search the index, see the provider that can open each result.</span></div></div>
+      <div class="platform">${icon("lock")}<div><strong>Private by design</strong><span>Your install link stays in the app's private storage.</span></div></div>
+    </div>
+  </div>
+</section>
+
 <section class="section" aria-labelledby="features-h">
   <div class="section-head"><div><span class="eyebrow">Why Quantum</span><h2 id="features-h">One search, every service</h2></div></div>
   <div class="grid-3">

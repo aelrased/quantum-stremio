@@ -432,6 +432,18 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon-64.png", 301));
 
+  app.get("/download/android", async (_req, reply) => {
+    const asset = ASSETS.get("quantum-discover.apk");
+    if (!asset) return reply.code(404).type("text/plain; charset=utf-8").send("APK not bundled");
+    return reply
+      .header("content-type", asset.type)
+      .header("content-disposition", 'attachment; filename="quantum-discover.apk"')
+      .header("x-content-type-options", "nosniff")
+      .header("cache-control", "public, max-age=86400")
+      .header("etag", `"${asset.hash}"`)
+      .send(asset.body);
+  });
+
   app.get("/sitemap.xml", async (req, reply) => {
     const base = requestBaseUrl(envConfig, req);
     const urls = [`${base}/`, `${base}/configure`, `${base}/privacy`];

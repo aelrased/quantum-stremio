@@ -1,4 +1,4 @@
-import { entriesForMode, isSafeCandidate, safeIndexEntries } from "./safety.js";
+import { entriesForMode, isSafeCandidate, isSafeIndexEntry, safeIndexEntries } from "./safety.js";
 import { isBlockedContent } from "./blocklist.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
@@ -318,13 +318,17 @@ export async function searchFilesWithIndex(
   query: SearchQuery,
   ctx: FileSearchContext,
   limit = 30,
+  opts: { adultOnly?: boolean } = {},
 ): Promise<Candidate[]> {
   const adult = query.adult === true;
-  const live = (await searchFiles(config, query, ctx, limit)).filter((c) => adult || isSafeCandidate(c));
+  const live = (await searchFiles(config, query, ctx, limit)).filter((candidate) =>
+    opts.adultOnly ? candidate.adult === true || !isSafeCandidate(candidate) : adult || isSafeCandidate(candidate),
+  );
   let indexed: Candidate[] = [];
   try {
     const entries = entriesForMode(await currentIndexEntries(), adult ? "adult" : "safe");
-    indexed = searchFileIndex(entries, query.title, { limit, minCoverage: 0.6 }).map(entryToCandidate);
+    const pool = opts.adultOnly ? entries.filter((entry) => !isSafeIndexEntry(entry)) : entries;
+    indexed = searchFileIndex(pool, query.title, { limit, minCoverage: 0.6 }).map(entryToCandidate);
   } catch {
     indexed = [];
   }

@@ -546,6 +546,21 @@ test("mainstream index releases appear as Stremio streams for users with a debri
   }
 });
 
+test("the Android APK is served for download", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const res = await app.inject({ url: "/download/android" });
+    assert.equal(res.statusCode, 200);
+    assert.match(String(res.headers["content-type"]), /android\.package-archive/);
+    assert.match(String(res.headers["content-disposition"]), /quantum-discover\.apk/);
+    assert.ok(res.rawPayload.length > 50_000, "a real APK is bundled");
+    const landing = await app.inject({ url: "/" });
+    assert.match(landing.body, /\/download\/android/, "the landing page links to the app");
+  } finally {
+    await app.close();
+  }
+});
+
 test("every page starts with the same header and page-head structure", async () => {
   const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
   try {

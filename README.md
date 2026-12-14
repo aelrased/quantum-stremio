@@ -65,9 +65,9 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 
 [**Quantum Discover**](android/) searches Cinemeta and this server's file index from an Android
 phone or tablet, includes an explicit 18+ switch, and opens results in Stremio or the host page.
-It uses your own install link, so accounts already in the link choose the playable host. Build it
-with `cd android && ./gradlew assembleDebug`; the APK lands in
-`android/app/build/outputs/apk/debug/`.
+It uses your own install link, so accounts already in the link choose the playable host. Download
+the current debug build at **<https://qntm.sh/download/android>**, or build it with
+`cd android && ./gradlew assembleDebug`; the APK lands in `android/app/build/outputs/apk/debug/`.
 
 ![Quantum Discover on Android](docs/images/android-discover.png)
 
