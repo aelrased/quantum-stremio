@@ -85,9 +85,10 @@ word and by resolution (`4K`, `1080p`, `720p`) or type (`TV`, `Films`).
 
 The JSON API mirrors this: `/api/files/suggest?q=…` returns up to 20 deduplicated titles for
 typeahead, and `/api/files` accepts `q`, `page`, `limit`, `h`, `quality`, `type`, `lang`, `sort` and
-`nsfw`. Results include `poster`, `adult`, `indexed` and `hasMore`; pass `cfg=<config segment>` to
-make the returned `play` links unlock through the accounts in that addon link. This is what the
-Android companion uses.
+`nsfw`. Results include `poster`, `adult`, `indexed`, `hasMore`, `hosterLabel`, `unlockers`
+(debrid badges), `login`, `playable` and `locked`; pass `cfg=<config segment>` to make the returned
+`play` links unlock through the accounts in that addon link. This is what the Android companion
+uses to pair a result with the provider that can stream it.
 
 Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
 StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,

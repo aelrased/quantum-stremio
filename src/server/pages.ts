@@ -840,6 +840,7 @@ export function filesPage(
   <div class="hosts">${hostButtons}</div>
   <div class="actions">
     ${stremioUrl ? `<a class="btn small ghost" href="${esc(stremioUrl)}" rel="nofollow" title="Open this title in the Stremio app, where Quantum lists its streams">${icon("external")}Open in Stremio</a>` : ""}
+    ${locked ? `<a class="btn small secondary" href="${esc(baseUrl)}/configure#debrid">${icon("lock")}Unlock with debrid</a>` : ""}
     ${first.playUrl ? `<button class="btn small ghost" type="button" data-copy="${esc(first.playUrl)}" aria-label="Copy link to ${esc(g.title.slice(0, 80))}">${icon("copy")}Copy link</button>` : ""}
     ${first.pageUrl ? `<a class="btn small ghost" href="${esc(first.pageUrl)}" target="_blank" rel="noreferrer nofollow">${icon("external")}Host page</a>` : ""}
   </div>

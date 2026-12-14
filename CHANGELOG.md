@@ -26,7 +26,8 @@ All notable changes to this project are documented here. The format is based on
 - `/files` pages search results (`?p=`) as well as browsing.
 - File search now has typeahead suggestions from the local index and a browser-local recent-search
   list. `/api/files/suggest` powers it, and the `/api/files` API gains paging, `hasMore`, posters,
-  an `adult` marker and optional config-carrying play links.
+  an `adult` marker, provider pairing (`hosterLabel`, `unlockers`, `login`, `playable`) and optional
+  config-carrying play links. Locked rows on `/files` link straight to the debrid setup.
 - A native Android companion, **Quantum Discover**, searches Cinemeta and the file index, includes
   an 18+ gate, stores the user's install link locally and opens results in Stremio or the host page.
   Source and build instructions are in [`android/`](android/).

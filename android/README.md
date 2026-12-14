@@ -5,7 +5,8 @@ replacement for Stremio:
 
 - **Movies & TV** — search or browse Cinemeta and open a title directly in Stremio.
 - **Files** — search the server's file index through `/api/files`, with posters, hoster names,
-  quality and a direct "open host page" action.
+  quality and a direct "open host page" action. Results are paired with the debrid provider or
+  host login that can actually open them; locked rows lead to the debrid setup.
 - **18+** — an explicit age confirmation switches to the adult file index.
 - **Your Quantum config** — paste your addon install link in Setup; play links then carry that
   config, so FileJoker/K2S and debrid accounts already in the link are used.

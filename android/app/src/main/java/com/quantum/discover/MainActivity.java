@@ -499,9 +499,19 @@ public class MainActivity extends Activity {
             String play = row.optString("play", "");
             String poster = row.optString("poster", "");
             String quality = row.optString("quality", "");
-            String hoster = row.optString("hoster", "");
+            String hoster = row.optString("hosterLabel", row.optString("hoster", ""));
             String source = row.optString("source", "");
             boolean isAdult = row.optBoolean("adult", false);
+            boolean playable = row.optBoolean("playable", true);
+            String login = row.optString("login", "");
+            JSONArray unlockerArray = row.optJSONArray("unlockers");
+            List<String> unlockers = new ArrayList<>();
+            if (unlockerArray != null) {
+                for (int u = 0; u < unlockerArray.length(); u++) {
+                    String value = unlockerArray.optString(u, "");
+                    if (!value.isEmpty()) unlockers.add(value);
+                }
+            }
             StringBuilder subtitle = new StringBuilder();
             if (!quality.isEmpty()) subtitle.append(quality);
             if (!source.isEmpty()) {
@@ -512,11 +522,27 @@ public class MainActivity extends Activity {
                 if (subtitle.length() > 0) subtitle.append(" · ");
                 subtitle.append(hoster);
             }
+            String action;
+            if (!playable) {
+                if (subtitle.length() > 0) subtitle.append(" · ");
+                subtitle.append("needs debrid");
+                action = "Configure debrid";
+            } else if (!unlockers.isEmpty()) {
+                if (subtitle.length() > 0) subtitle.append(" · ");
+                subtitle.append("via ").append(String.join("+", unlockers));
+                action = "Stream via " + String.join("+", unlockers);
+            } else if (!login.isEmpty()) {
+                if (subtitle.length() > 0) subtitle.append(" · ");
+                subtitle.append("via ").append(login);
+                action = "Open with " + login;
+            } else {
+                action = "Open file";
+            }
             if (isAdult) {
                 if (subtitle.length() > 0) subtitle.append(" · ");
                 subtitle.append("18+");
             }
-            out.add(new Result(title, subtitle.toString(), poster, null, null, play, true, isAdult));
+            out.add(new Result(title, subtitle.toString(), poster, null, null, play, true, isAdult, action, playable));
         }
         return out;
     }
@@ -566,6 +592,10 @@ public class MainActivity extends Activity {
 
     private void openResult(Result result) {
         if (result.file) {
+            if (!result.playable) {
+                openUrl(baseUrl + "/configure");
+                return;
+            }
             if (result.play == null || result.play.isEmpty()) {
                 toast("No play link for this result");
                 return;
@@ -676,8 +706,12 @@ public class MainActivity extends Activity {
                 subtitle.setPadding(0, dp(3), 0, 0);
                 copy.addView(subtitle);
             }
-            if (result.file) {
-                TextView hint = text("Open host page", 11, ACCENT, true);
+            if (result.file && result.action != null && !result.action.isEmpty()) {
+                TextView hint = text(result.action, 11, ACCENT, true);
+                hint.setPadding(0, dp(4), 0, 0);
+                copy.addView(hint);
+            } else if (!result.file) {
+                TextView hint = text("Open in Stremio", 11, ACCENT, true);
                 hint.setPadding(0, dp(4), 0, 0);
                 copy.addView(hint);
             }
@@ -726,9 +760,16 @@ public class MainActivity extends Activity {
         final String play;
         final boolean file;
         final boolean adult;
+        final String action;
+        final boolean playable;
 
         Result(String title, String subtitle, String poster, String type, String id, String play,
                boolean file, boolean adult) {
+            this(title, subtitle, poster, type, id, play, file, adult, "", true);
+        }
+
+        Result(String title, String subtitle, String poster, String type, String id, String play,
+               boolean file, boolean adult, String action, boolean playable) {
             this.title = title;
             this.subtitle = subtitle;
             this.poster = poster;
@@ -737,6 +778,8 @@ public class MainActivity extends Activity {
             this.play = play;
             this.file = file;
             this.adult = adult;
+            this.action = action;
+            this.playable = playable;
         }
     }
 }

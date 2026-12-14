@@ -1798,6 +1798,11 @@ test("the files API suggests titles and pages search results", async () => {
     const withCfg = await app.inject({ url: `/api/files?q=quiet&limit=1&cfg=${cfg}` });
     const configPlay = String(withCfg.json().results[0]?.play ?? "");
     assert.ok(configPlay.includes(`/${cfg}/l/`), "a companion app can ask for links that carry its config");
+    assert.equal(withCfg.json().results[0]?.playable, false, "without a debrid key the premium link is locked");
+    const withDebrid = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "RD-KEY" } })).toString("base64url");
+    const paired = await app.inject({ url: `/api/files?q=quiet&limit=1&cfg=${withDebrid}` });
+    assert.deepEqual(paired.json().results[0]?.unlockers, ["RD"]);
+    assert.equal(paired.json().results[0]?.playable, true, "the provider that can unlock the host is paired");
   } finally {
     await app.close();
     delete process.env.FILE_INDEX_FILE;

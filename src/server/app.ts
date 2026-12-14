@@ -1206,11 +1206,21 @@ ${items
     // the accounts in that link. Keep it to the URL-safe alphabet used by base64url/sealed links.
     const cfgRaw = String((req.query as { cfg?: string }).cfg ?? "").trim();
     const cfg = /^[A-Za-z0-9_.-]{1,16000}$/.test(cfgRaw) ? cfgRaw : "";
-    const linkBase = cfg ? `${base}/${cfg}/l` : `${base}/l`;
+    let viewConfig = publicConfig;
+    let cfgValid = false;
+    if (cfg) {
+      try {
+        viewConfig = effectiveConfig(decodeConfig(cfg), publicConfig);
+        cfgValid = true;
+      } catch {
+        // A broken/foreign config should not break search; just omit unlocked links.
+      }
+    }
+    const linkBase = cfgValid ? `${base}/${cfg}/l` : `${base}/l`;
     try {
       // Live sources only answer the first page; the index is stable and pageable.
       const found =
-        q && apiPage === 1 ? await searchFiles(publicConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
+        q && apiPage === 1 ? await searchFiles(viewConfig, { type: "movie", title: q, adult }, ctx, limit) : [];
       const candidates = found.filter((candidate) => {
         if (!adult && !isSafeCandidate(candidate)) return false;
         if (!liveMatchesFilters(candidate.title, quality, kind, lang)) return false;
@@ -1218,22 +1228,29 @@ ${items
         if (hosterFilter) return hoster === hosterFilter;
         return hoster !== "porndd";
       });
-      const live = candidates.map((candidate) => ({
-        title: candidate.title,
-        hoster: candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? null,
-        source: candidate.sourceLabel,
-        url: candidate.webUrl ?? null,
-        play: candidate.webUrl
-          ? `${linkBase}/${seal({ p: "ln", u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
-          : null,
-        direct: candidate.direct === true,
-        adult: !isSafeCandidate(candidate),
-        ...(candidate.webUrl && candidate.poster
-          ? { poster: previewProxyUrl(base, candidate.webUrl, candidate.poster) }
-          : {}),
-        ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
-        ...(candidate.size ? { size: candidate.size } : {}),
-      }));
+      const live = candidates.map((candidate) => {
+        const hoster = candidate.hoster ?? hosterIdForUrl(candidate.webUrl ?? "") ?? "generic";
+        const pairing = pairingFor(hoster, viewConfig);
+        return {
+          title: candidate.title,
+          hoster,
+          hosterLabel: hosterLabel(hoster),
+          source: candidate.sourceLabel,
+          url: candidate.webUrl ?? null,
+          play: candidate.webUrl
+            ? `${linkBase}/${seal({ p: "ln", u: candidate.webUrl, ...(candidate.direct ? {} : { h: candidate.hoster }) })}`
+            : null,
+          direct: candidate.direct === true,
+          adult: !isSafeCandidate(candidate),
+          ...pairing,
+          playable: pairing.locked !== true,
+          ...(candidate.webUrl && candidate.poster
+            ? { poster: previewProxyUrl(base, candidate.webUrl, candidate.poster) }
+            : {}),
+          ...(parseReleaseName(candidate.title).quality ? { quality: parseReleaseName(candidate.title).quality } : {}),
+          ...(candidate.size ? { size: candidate.size } : {}),
+        };
+      });
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
       const visible = entriesForMode(state.entries, mode);
@@ -1269,19 +1286,25 @@ ${items
         : (browse?.entries ?? []);
       const indexed = indexedEntries
         .filter((entry) => !seen.has(entry.url))
-        .map((entry) => ({
-          title: entry.title,
-          hoster: entry.hoster,
-          source: "Index",
-          url: entry.url,
-          play: `${linkBase}/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
-          direct: false,
-          indexed: true,
-          adult: !isSafeIndexEntry(entry),
-          ...(entry.image ? { poster: previewProxyUrl(base, entry.url, entry.image) } : {}),
-          ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
-          addedAt: entry.addedAt,
-        }));
+        .map((entry) => {
+          const pairing = pairingFor(entry.hoster, viewConfig);
+          return {
+            title: entry.title,
+            hoster: entry.hoster,
+            hosterLabel: hosterLabel(entry.hoster),
+            source: "Index",
+            url: entry.url,
+            play: `${linkBase}/${seal({ p: "ln", u: entry.url, h: entry.hoster })}`,
+            direct: false,
+            indexed: true,
+            adult: !isSafeIndexEntry(entry),
+            ...pairing,
+            playable: pairing.locked !== true,
+            ...(entry.image ? { poster: previewProxyUrl(base, entry.url, entry.image) } : {}),
+            ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
+            addedAt: entry.addedAt,
+          };
+        });
       sendJson(reply, {
         query: q || null,
         mode,
