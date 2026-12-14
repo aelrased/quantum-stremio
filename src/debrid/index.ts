@@ -146,8 +146,15 @@ export async function unrestrictWithDebrid(
   link: string,
   config: Config,
   ctx: WebUnrestrictContext,
+  preferred: readonly DebridId[] = [],
 ): Promise<ResolvedLink | undefined> {
-  for (const id of configuredDebrids(config)) {
+  const ids = configuredDebrids(config);
+  // Providers that list this host go first: a web-download provider earlier in the visitor's
+  // order must not spend a minute polling for a link another provider opens instantly.
+  const order = preferred.length
+    ? [...ids.filter((id) => preferred.includes(id)), ...ids.filter((id) => !preferred.includes(id))]
+    : ids;
+  for (const id of order) {
     const key = config.debrid[id];
     if (!key) continue;
     const debridCtx: DebridContext = { ...ctx, key };

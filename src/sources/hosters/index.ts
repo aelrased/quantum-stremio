@@ -459,13 +459,25 @@ async function scrapeResolve(
 const hosterLogger = createLogger({ module: "hosters" });
 
 async function viaDebrid(pageUrl: string, ctx: HosterResolveContext): Promise<HosterResolved | undefined> {
-  if (!configuredDebrids(ctx.config).length) return undefined;
-  const resolved = await unrestrictWithDebrid(pageUrl, ctx.config, {
-    http: ctx.http,
-    logger: ctx.logger ?? hosterLogger,
-    baseUrl: ctx.baseUrl ?? "https://qntm.sh",
-    ...(ctx.signal ? { signal: ctx.signal } : {}),
-  });
+  const configured = configuredDebrids(ctx.config);
+  if (!configured.length) return undefined;
+  // Ask only about this host: a debrid that lists the host goes first, and when none of the
+  // visitor's debrids lists it at all (FileJoker today) the attempt is skipped entirely —
+  // TorBox/Offcloud web downloads can otherwise poll for a minute on a host they cannot open.
+  const hoster = hosterIdForUrl(pageUrl);
+  const preferred = hoster && hoster !== "generic" ? hosterUnlockers(hoster, configured) : [];
+  if (hoster && hoster !== "generic" && hosterNeedsDebrid(hoster) && preferred.length === 0) return undefined;
+  const resolved = await unrestrictWithDebrid(
+    pageUrl,
+    ctx.config,
+    {
+      http: ctx.http,
+      logger: ctx.logger ?? hosterLogger,
+      baseUrl: ctx.baseUrl ?? "https://qntm.sh",
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    },
+    preferred,
+  );
   if (!resolved?.url) return undefined;
   return {
     url: resolved.url,
@@ -487,7 +499,7 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
     16,
   );
   const cacheId = cacheKey(["hoster", hoster, pageUrl, account]);
-  return resolveCache.getOrSet(cacheId, 20 * 60_000, async () => {
+  const result = await resolveCache.getOrSet(cacheId, 20 * 60_000, async () => {
     let url: URL;
     try {
       url = new URL(pageUrl);
@@ -515,9 +527,12 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
         case "generic":
           return await scrapeResolve(pageUrl, ctx);
         case "filejoker":
+          // The account login (or reseller API key) is the only way FileJoker opens for most
+          // visitors — no major debrid lists the host. Try it before any debrid so slow
+          // web-download pollers cannot stall a working login.
           return (
-            (await viaDebrid(pageUrl, ctx)) ??
             (await filejokerResolve(url, ctx).catch(() => undefined)) ??
+            (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
         case "keep2share":
@@ -560,6 +575,10 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
       return undefined;
     }
   });
+  // Never cache a failure: a transient login timeout or debrid hiccup would otherwise poison
+  // this link for the whole 20-minute cache window.
+  if (!result) resolveCache.delete(cacheId);
+  return result;
 }
 
 const LINK_RE =

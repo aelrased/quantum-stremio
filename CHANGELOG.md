@@ -9,6 +9,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **FileJoker playback with a login no longer stalls behind debrids that cannot open it.** The
+  account login is tried first, and debrids whose host lists do not include a host are skipped
+  (TorBox/Offcloud web-download attempts could poll for a minute per provider before the login
+  ran). When several debrids are configured, one that lists the host is tried before the rest.
+- **A failed hoster resolve is no longer cached.** One transient failure (timeout, rejected
+  login, debrid hiccup) used to poison the link for the 20-minute cache window, making every retry
+  look like "no provider" until it expired.
+- **Adult detection recognises studio and platform names** (Brazzers, RealityKings, OnlyFans,
+  PornHub, XVideos, …), so adult titles opened from other catalogs are routed to the adult index,
+  tube and torrent sources instead of finding nothing.
 - **The file index is matched to the visitor's providers before ranking.** Index stream lookup used
   to score the whole pool first and filter unplayable hosts afterwards, so a FileJoker-heavy index
   could push playable K2S/Rapidgator/Nitroflare mirrors out of the result window. The pool is now

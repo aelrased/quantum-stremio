@@ -196,21 +196,73 @@ test("debrid unrestricts premium file-host links", async () => {
   assert.equal(resolved?.provider, "realdebrid");
 });
 
-test("resolveHoster falls back to debrid for FileJoker", async () => {
+test("resolveHoster opens a host through the debrid that lists it", async () => {
+  let rdCalls = 0;
   const http = fakeHttp((url) => {
     if (url.includes("/unrestrict/link")) {
+      rdCalls += 1;
       return { json: { download: "https://cdn.real-debrid.example/Scene.mp4", filename: "Scene.mp4" } };
     }
-    return { text: "<html><title>FileJoker</title></html>" };
+    return { text: "<html><title>Keep2Share</title></html>" };
   });
   const config = normalizeConfig({ debrid: { realdebrid: "rd-key" } });
-  const resolved = await resolveHoster("https://filejoker.net/abcdefgh/Scene.mp4", {
+  const resolved = await resolveHoster("https://keep2share.cc/file/abcdefgh/Scene.mp4", {
     http,
     config,
     logger,
   });
   assert.equal(resolved?.url, "https://cdn.real-debrid.example/Scene.mp4");
   assert.equal(resolved?.filename, "Scene.mp4");
+  assert.equal(rdCalls, 1);
+});
+
+test("FileJoker opens through the account login first and never asks debrids that do not list it", async () => {
+  let rdCalls = 0;
+  let filejokerPageFetches = 0;
+  const http = fakeHttp((url) => {
+    if (url.includes("/unrestrict/link")) {
+      rdCalls += 1;
+      return { json: { download: "https://cdn.real-debrid.example/wrong.mp4" } };
+    }
+    if (url === "https://filejoker.net/login") {
+      return {
+        text: `<form action="/login" method="post"><input name="op" value="login"><input name="email"><input name="password"></form>`,
+      };
+    }
+    if (url.includes("filejoker.net/abcdefgh/Scene.mp4")) {
+      filejokerPageFetches += 1;
+      return {
+        text: `<html><body><a href="https://s12.filejoker.net/x1/Scene.mp4" id="downloadbtn">Download</a></body></html>`,
+      };
+    }
+    return { text: "" };
+  });
+  const config = normalizeConfig({
+    debrid: { realdebrid: "rd-key" },
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  const resolved = await resolveHoster("https://filejoker.net/abcdefgh/Scene.mp4", { http, config, logger });
+  assert.equal(resolved?.url, "https://s12.filejoker.net/x1/Scene.mp4", "the account login wins over debrid fallbacks");
+  assert.equal(rdCalls, 0, "Real-Debrid does not list FileJoker: it is never even called");
+  assert.ok(filejokerPageFetches >= 1);
+});
+
+test("a failed hoster resolve is not cached", async () => {
+  let calls = 0;
+  const http = fakeHttp((url) => {
+    calls += 1;
+    if (url === "https://filejoker.net/login") {
+      return { text: `<form action="/login" method="post"><input name="op" value="login"></form>` };
+    }
+    if (url.includes("filejoker.net/abcdefgh/Scene.mp4")) return { text: "<html>no download button here</html>" };
+    return { text: "" };
+  });
+  const config = normalizeConfig({ files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } } });
+  const page = "https://filejoker.net/abcdefgh/Scene.mp4";
+  assert.equal(await resolveHoster(page, { http, config, logger }), undefined);
+  const first = calls;
+  assert.equal(await resolveHoster(page, { http, config, logger }), undefined);
+  assert.ok(calls > first, "the second attempt runs again instead of replaying the cached failure");
 });
 
 test("file index normalises, merges and searches FileJoker links", () => {
@@ -648,7 +700,7 @@ function keyAwareHttp(): HttpClient {
 
 test("unlocked hoster links are cached per account, never shared between users", async () => {
   const http = keyAwareHttp();
-  const page = "https://filejoker.net/percache1/Scene.mp4";
+  const page = "https://keep2share.cc/file/percache1/Scene.mp4";
   const alice = await resolveHoster(page, {
     http,
     logger,
