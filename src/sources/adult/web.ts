@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createCache, cacheKey } from "../../core/cache.js";
+import type { HttpClient } from "../../core/http.js";
 import { parseReleaseName } from "../../core/title.js";
 import { packId, unpackId } from "../../core/tokens.js";
 import { decodeHtmlEntities } from "../../core/util.js";
-import type { AdultProvider, AdultScene } from "../types.js";
+import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
 import { adultSites } from "../../core/config.js";
 
 const execFileAsync = promisify(execFile);
@@ -154,6 +155,88 @@ function sceneFromEntry(entry: FlatEntry, siteKey: string): AdultScene | undefin
   };
 }
 
+/**
+ * Sites with a public JSON search API. Finding scenes on these needs no yt-dlp — only playing
+ * them does — so they answer even when the binary is missing, and their pages resolve through the
+ * same yt-dlp extractors at play time.
+ */
+function durationToSeconds(text: string | undefined): number | undefined {
+  if (!text) return undefined;
+  const parts = text.split(":").map((part) => Number(part));
+  if (!parts.length || parts.some((part) => !Number.isFinite(part))) return undefined;
+  return parts.reduce((seconds, part) => seconds * 60 + part, 0);
+}
+
+interface ApiSite {
+  label: string;
+  search: (http: HttpClient, query: string, limit: number) => Promise<FlatEntry[]>;
+}
+
+const API_SITES: Record<string, ApiSite> = {
+  redtube: {
+    label: "RedTube",
+    async search(http, query, limit) {
+      const data = await http.json<{
+        videos?: Array<{ video?: { title?: string; url?: string; thumb?: string; duration?: string } }>;
+      }>(
+        `https://api.redtube.com/?data=redtube.Videos.searchVideos&search=${encodeURIComponent(
+          query,
+        )}&output=json&per_page=${limit}`,
+        { timeoutMs: 10_000, headers: { "user-agent": USER_AGENT } },
+      );
+      return (data?.videos ?? [])
+        .map(({ video }) => video)
+        .filter((video): video is NonNullable<typeof video> => Boolean(video))
+        .map((video) => ({
+          title: video.title,
+          url: video.url,
+          webpage_url: video.url,
+          thumbnail: video.thumb,
+          duration: durationToSeconds(video.duration),
+          extractor_key: "RedTube",
+        }));
+    },
+  },
+  eporner: {
+    label: "Eporner",
+    async search(http, query, limit) {
+      const data = await http.json<{
+        videos?: Array<{
+          title?: string;
+          url?: string;
+          length_sec?: number;
+          default_thumb?: { src?: string };
+        }>;
+      }>(
+        `https://www.eporner.com/api/v2/video/search/?query=${encodeURIComponent(
+          query,
+        )}&per_page=${limit}&format=json&order=relevance&gay=0&lq=1`,
+        { timeoutMs: 10_000, headers: { "user-agent": USER_AGENT } },
+      );
+      return (data?.videos ?? []).map((video) => ({
+        title: video.title,
+        url: video.url,
+        webpage_url: video.url,
+        thumbnail: video.default_thumb?.src,
+        duration: video.length_sec,
+        extractor_key: "Eporner",
+      }));
+    },
+  },
+};
+
+async function apiSearch(siteKey: string, query: string, limit: number, ctx: SourceContext): Promise<AdultScene[]> {
+  const site = API_SITES[siteKey];
+  if (!site) return [];
+  try {
+    const entries = await site.search(ctx.http, query, limit);
+    return entries.map((entry) => sceneFromEntry(entry, siteKey)).filter((s): s is AdultScene => Boolean(s));
+  } catch (error) {
+    ctx.logger.debug({ site: siteKey, err: String(error) }, "tube API search failed");
+    return [];
+  }
+}
+
 async function searchSite(siteKey: string, query: string, limit: number, signal?: AbortSignal): Promise<AdultScene[]> {
   const site = SITES[siteKey];
   if (!site) return [];
@@ -188,27 +271,37 @@ export function createWebAdultProvider(): AdultProvider {
     },
     async search(query, ctx, limit): Promise<AdultScene[]> {
       if (ctx.config.adult?.web?.enabled === false) return [];
-      if (!(await ytdlpAvailable())) return [];
       const sites = adultSites(ctx.config);
       const maxPerSite = Math.min(20, Math.max(2, ctx.config.adult?.web?.maxPerSite ?? 8));
       const key = cacheKey(["web", sites.join(","), query.toLowerCase(), maxPerSite]);
       return searchCache.getOrSet(key, 8 * 60_000, async () => {
         const results: AdultScene[] = [];
-        // Sites answer in ~1s each, but only some yield entries for a phrase; the rest fail fast
+        // JSON-API sites first: sub-second, keyless, and they answer even without yt-dlp installed.
+        const apiKeys = sites.filter((site) => API_SITES[site]);
+        if (apiKeys.length) {
+          const apiSettled = await Promise.allSettled(apiKeys.map((site) => apiSearch(site, query, maxPerSite, ctx)));
+          for (const result of apiSettled) {
+            if (result.status === "fulfilled") results.push(...result.value);
+          }
+        }
+        // yt-dlp sites follow: only some yield entries for a phrase; the rest fail fast
         // (unsupported search URL, Cloudflare). Four at a time with a wall-clock budget keeps the
         // whole fan-out inside the caller's search deadline instead of grinding through every site.
-        const deadline = Date.now() + 8_000;
-        for (let i = 0; i < sites.length; i += 4) {
-          if (Date.now() > deadline) break;
-          const batch = sites.slice(i, i + 4);
-          const settled = await Promise.allSettled(
-            batch.map((site) => searchSite(site, query, maxPerSite, ctx.signal)),
-          );
-          for (const result of settled) {
-            if (result.status === "fulfilled") results.push(...result.value);
-            else ctx.logger.debug({ err: String(result.reason) }, "adult site search failed");
+        const ytdlpKeys = sites.filter((site) => SITES[site] && !API_SITES[site]);
+        if (results.length < limit && ytdlpKeys.length && (await ytdlpAvailable())) {
+          const deadline = Date.now() + 8_000;
+          for (let i = 0; i < ytdlpKeys.length; i += 4) {
+            if (Date.now() > deadline) break;
+            const batch = ytdlpKeys.slice(i, i + 4);
+            const settled = await Promise.allSettled(
+              batch.map((site) => searchSite(site, query, maxPerSite, ctx.signal)),
+            );
+            for (const result of settled) {
+              if (result.status === "fulfilled") results.push(...result.value);
+              else ctx.logger.debug({ err: String(result.reason) }, "adult site search failed");
+            }
+            if (results.length >= limit) break;
           }
-          if (results.length >= limit) break;
         }
         const seen = new Set<string>();
         return results

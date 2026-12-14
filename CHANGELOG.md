@@ -33,6 +33,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Tube-site search covers more ground: RedTube and Eporner are searched through their public
+  JSON APIs (keyless, sub-second, and they work even when `yt-dlp` is not installed — playback
+  still resolves through yt-dlp's page extractors at play time), alongside the yt-dlp site search.
 - "New files" and "Adult new" page through the whole local index instead of stopping after a few
   dozen rows: 60 rows a page, `skip` honoured, one row per release (quality variants collapse).
   Adult rows and adult searches now come from the indexed FileJoker/K2S links too, not only live

@@ -299,6 +299,67 @@ test("adult catalog search includes playable tube scenes beside file rows", asyn
   }
 });
 
+test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp", async () => {
+  const { handleCatalog: catalog } = await import("../src/addon/catalog.js");
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false"; // binary unavailable: API sites must still answer
+  try {
+    const http = fakeHttp((url) => {
+      if (url.includes("api.redtube.com")) {
+        return {
+          videos: [
+            {
+              video: {
+                title: "RedTube Scene One",
+                url: "https://www.redtube.com/12345",
+                thumb: "https://img.example/red.jpg",
+                duration: "30:00",
+              },
+            },
+          ],
+        };
+      }
+      if (url.includes("eporner.com")) {
+        return {
+          videos: [
+            {
+              title: "Eporner Scene Two",
+              url: "https://www.eporner.com/video-abc123/scene-two/",
+              length_sec: 600,
+              default_thumb: { src: "https://img.example/epo.jpg" },
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    const config = normalizeConfig({ adult: { enabled: true } });
+    const result = await catalog(
+      config,
+      "movie",
+      "quantum-adult",
+      { search: "api tubes" },
+      {
+        http,
+        logger,
+        baseUrl: "https://qntm.sh",
+      },
+    );
+    const byName = new Map(result.metas.map((meta) => [meta.name, meta]));
+    const red = byName.get("RedTube Scene One");
+    const epo = byName.get("Eporner Scene Two");
+    assert.ok(red, "the RedTube API scene joins the search results");
+    assert.ok(red?.id.startsWith("quantum:w:"));
+    assert.equal(red?.runtime, "30 min");
+    const epoPacked = epo ? JSON.parse(Buffer.from(epo.id.slice("quantum:w:".length), "base64url").toString()) : {};
+    assert.equal(epoPacked.x, "Eporner", "the scene id carries its site for playback");
+    assert.equal(epo?.runtime, "10 min");
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});
+
 test("the adult file catalog pages the index and has its own manifest row", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
