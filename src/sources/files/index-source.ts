@@ -83,20 +83,20 @@ export const indexSource: Source = {
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (!indexStreamsEnabled(ctx.config)) return [];
-    let pool: FileIndexEntry[];
+    let hits: FileIndexEntry[];
     try {
-      // Adult metadata scenes can be matched against the full index; safe searches stay in the
-      // safe subset. The hoster check still decides whether this visitor can open the link.
-      pool = query.adult ? await entries() : safeIndexEntries(await entries());
+      // Only links this visitor can actually open (their debrid account or their host login) enter
+      // the search pool at all: filtering after scoring could let a FileJoker-heavy top window
+      // push playable K2S/Rapidgator mirrors out of the result slice.
+      const pool = (query.adult ? await entries() : safeIndexEntries(await entries())).filter(
+        (entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId) && hosterPlayable(entry.hoster, ctx.config),
+      );
+      hits = searchFileIndex(pool, query.title, { limit: Math.max(1, limit * 3), minCoverage: 0.75 })
+        .filter((entry) => matches(entry, query))
+        .slice(0, Math.max(1, limit));
     } catch {
       return [];
     }
-    const hits = searchFileIndex(pool, query.title, { limit: 200, minCoverage: 0.75 })
-      .filter((entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId))
-      // Only links this visitor can actually open: their debrid account or their host login.
-      .filter((entry) => hosterPlayable(entry.hoster, ctx.config))
-      .filter((entry) => matches(entry, query))
-      .slice(0, Math.max(1, limit));
     return hits.map(
       (entry): Candidate => ({
         key: `web:${entry.url}`,

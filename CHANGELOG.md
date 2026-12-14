@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **The file index is matched to the visitor's providers before ranking.** Index stream lookup used
+  to score the whole pool first and filter unplayable hosts afterwards, so a FileJoker-heavy index
+  could push playable K2S/Rapidgator/Nitroflare mirrors out of the result window. The pool is now
+  filtered to hosts the visitor's debrid accounts or logins can open before scoring, and series
+  requests match only the right season/episode rows.
 - A premium host that cannot be opened (a rejected FileJoker login, a debrid that does not list
   the host) now says exactly that in the player instead of falling into a slow, pointless yt-dlp
   attempt on the hoster's HTML page.
@@ -50,6 +55,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **HDEncode RSS** joined the index presets: daily 1080p/4K releases on Rapidgator, Nitroflare and
+  DDownload; its feed is excerpt-only, so the indexer follows each article to reach the hoster
+  links.
 - **BitSearch torrent index:** a new default torrent source (bitsearch.eu, the successor of
   SolidTorrents) — a DHT/meta index with infohashes, seeders and both mainstream and adult
   categories (the XXX category only answers adult queries). Toggle: `torrent.bitsearch`.

@@ -2472,3 +2472,80 @@ test("file search collapses host mirrors into one row per release", async () => 
     await rm(path, { force: true });
   }
 });
+
+test("index streams filter to playable hosts before the result window and match series episodes", async () => {
+  const { indexSource, indexStreamsEnabled, resetIndexSourceCache } = await import(
+    "../src/sources/files/index-source.js"
+  );
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-window-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  // 260 newer FileJoker mirrors (unplayable with Real-Debrid alone) must not push the older
+  // playable Rapidgator copy out of the result window.
+  await saveFileIndex(
+    {
+      entries: [
+        ...Array.from({ length: 260 }, (_, index) => ({
+          url: `https://filejoker.net/window${index}/Severance.S02E03.1080p.mkv`,
+          title: `Severance.S02E03.1080p.WEB.x264-GRP.r${index}`,
+          hoster: "filejoker" as const,
+          source: "Feed",
+          addedAt: now - index,
+        })),
+        {
+          url: "https://rapidgator.net/file/window/ok.mkv",
+          title: "Severance.S01E05.1080p.WEB.x264-GRP",
+          hoster: "rapidgator" as const,
+          source: "Feed",
+          addedAt: now - 500,
+        },
+        {
+          url: "https://rapidgator.net/file/window/film.mkv",
+          title: "Severance.Film.2024.1080p.mkv",
+          hoster: "rapidgator" as const,
+          source: "Feed",
+          addedAt: now - 400,
+        },
+        {
+          url: "https://rapidgator.net/file/window/s2.mkv",
+          title: "Severance.S02E01.1080p.WEB.x264-GRP",
+          hoster: "rapidgator" as const,
+          source: "Feed",
+          addedAt: now - 300,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexSourceCache();
+  try {
+    const rdOnly = normalizeConfig({ debrid: { realdebrid: "RD" } });
+    assert.equal(indexStreamsEnabled(normalizeConfig({})), false, "no account: no index streams");
+    assert.equal(indexStreamsEnabled(rdOnly), true);
+    const ctx = { config: rdOnly, http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+    const episode = await indexSource.search(
+      { type: "series", title: "Severance", season: 1, episode: 5 },
+      ctx as never,
+      10,
+    );
+    assert.deepEqual(
+      episode.map((candidate) => candidate.webUrl),
+      ["https://rapidgator.net/file/window/ok.mkv"],
+      "only the playable, matching episode survives the window",
+    );
+    const film = await indexSource.search({ type: "movie", title: "Severance", year: 2024 }, ctx as never, 10);
+    assert.deepEqual(
+      film.map((candidate) => candidate.webUrl),
+      ["https://rapidgator.net/file/window/film.mkv"],
+      "a film request keeps the film row and rejects episode rows",
+    );
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
