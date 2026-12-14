@@ -84,6 +84,16 @@ function p2pSupported(candidate: Candidate, config: Config): boolean {
   return !Object.values(config.debrid).some(Boolean);
 }
 
+/** True when a premium host has neither a debrid account nor a host login to open it. */
+function lockedHoster(candidate: Candidate, config: Config): boolean {
+  if (candidate.protocol !== "web" || !candidate.hoster) return false;
+  if (!hosterNeedsDebrid(candidate.hoster)) return false;
+  return (
+    hosterUnlockers(candidate.hoster, configuredDebrids(config)).length === 0 &&
+    !hosterHasLogin(candidate.hoster, config)
+  );
+}
+
 /** Premium audio worth showing on the stream card; lossy codecs stay in the filename. */
 function audioBadge(candidate: Candidate): string | undefined {
   const audio = candidate.parsed.audio;
@@ -268,8 +278,19 @@ export async function handleStream(
 
   if (!query) return { streams: [] };
 
-  // A file-hoster link packs everything needed: don't re-run the whole search.
-  if (fixed?.protocol === "web" && (fixed.direct || fixed.hoster)) {
+  // A playable file-host link packs everything needed. A locked one is only a seed: keep its
+  // exact link and run the normal search too, so FileJoker/K2S cannot hide the torrents, Usenet
+  // copies or other providers that can actually play the title.
+  const fixedPlayable =
+    fixed?.protocol === "web" &&
+    (fixed.direct === true ||
+      Boolean(
+        fixed.hoster &&
+          (!hosterNeedsDebrid(fixed.hoster) ||
+            hosterUnlockers(fixed.hoster, configuredDebrids(config)).length > 0 ||
+            hosterHasLogin(fixed.hoster, config)),
+      ));
+  if (fixed && fixedPlayable) {
     const playback = resolvePlayback(config);
     const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];
     if (playback.downloads) direct.push(streamEntry(config, query, fixed, deps, "d"));
@@ -295,6 +316,16 @@ export async function handleStream(
   for (const candidate of candidates) {
     if (candidate.protocol === "nzb" && !usenet) continue;
     if (candidate.protocol === "web") {
+      if (lockedHoster(candidate, config) && candidate.webUrl) {
+        streams.push({
+          name: "Quantum · Host page",
+          title: `${hosterLabel(candidate.hoster ?? "generic")} · needs debrid or login`,
+          description: "This release is on a premium host. Open its page to download it or sign in.",
+          externalUrl: candidate.webUrl,
+          behaviorHints: { bingeGroup: "quantum-host-page" },
+        });
+        continue;
+      }
       streams.push(streamEntry(config, query, candidate, deps, "s"));
       if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
       continue;
@@ -315,6 +346,17 @@ export async function handleStream(
       description: "Scene trailer. The full release is in the other streams.",
       url: adultScene.trailer,
       behaviorHints: { bingeGroup: "quantum-preview" },
+    });
+  }
+
+  // A metadata scene with no playable source still tells the visitor where the provider is.
+  if (!streams.length && adultScene?.url) {
+    streams.push({
+      name: "Quantum · Source",
+      title: `Open on ${adultScene.site ?? "the source site"}`,
+      description: "No stream matched this scene. This opens its source page.",
+      externalUrl: adultScene.url,
+      behaviorHints: { bingeGroup: "quantum-source" },
     });
   }
 

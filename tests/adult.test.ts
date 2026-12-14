@@ -151,6 +151,50 @@ test("an adult scene offers its trailer as a preview stream", async () => {
   assert.equal(preview?.url, "https://cdn.example/trailer.mp4");
 });
 
+test("a locked file catalog item still offers other providers", async () => {
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const { handleStream } = await import("../src/addon/stream.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("apibay.org")) {
+      return [
+        {
+          id: "1",
+          name: "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+          info_hash: "f".repeat(40),
+          seeders: "500",
+          size: "2000000000",
+          category: "207",
+        },
+      ];
+    }
+    return {};
+  });
+  const config = normalizeConfig({ files: { enabled: true }, torrent: { apibay: true } });
+  const id = packReleaseMeta({
+    key: "web:https://filejoker.net/abcdef123456/The.Matrix.1999.1080p.mkv",
+    title: "The.Matrix.1999.1080p.mkv",
+    parsed: { title: "The.Matrix.1999.1080p.mkv", cleanTitle: "The Matrix", year: 1999, quality: "1080p" },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://filejoker.net/abcdef123456/The.Matrix.1999.1080p.mkv",
+    hoster: "filejoker",
+  });
+  const result = await handleStream(config, "movie", id, {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    result.streams.some((stream) => stream.infoHash === "f".repeat(40)),
+    "the P2P provider is offered even when the file host is locked",
+  );
+  assert.ok(
+    result.streams.some((stream) => /FileJoker|needs debrid/.test(String(stream.title))),
+    "the file link remains visible with its lock label",
+  );
+});
+
 test("the adult file catalog pages the index and has its own manifest row", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");

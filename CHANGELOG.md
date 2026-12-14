@@ -31,6 +31,9 @@ All notable changes to this project are documented here. The format is based on
 - A native Android companion, **Quantum Discover**, searches Cinemeta and the file index, includes
   an 18+ gate, stores the user's install link locally and opens results in Stremio or the host page.
   Source and build instructions are in [`android/`](android/).
+- Stremio file-catalog items now also run the normal provider search: a locked FileJoker/K2S copy
+  no longer hides torrents, Usenet copies or other providers. Locked premium links expose their
+  host page, and metadata-only adult scenes fall back to their source page when nothing plays.
 - Stream cards show dynamic range (HDR, HDR10+, Dolby Vision), premium audio (Atmos, TrueHD,
   DTS-HD) and REMUX, and rank them above a plain encode of the same resolution. Titles no longer
   keep `DTS-HD MA`/`5.1` fragments.

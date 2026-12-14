@@ -22,6 +22,8 @@ const PLAYABLE_HOSTS = new Set<HosterId>([
   "tezfiles",
   "gofile",
   "pixeldrain",
+  "bunkr",
+  "turbo",
 ]);
 
 let cache: { at: number; entries: FileIndexEntry[] } | undefined;
@@ -77,13 +79,15 @@ export const indexSource: Source = {
   label: "Index",
   protocol: "web",
   supports(query) {
-    return !query.adult && !query.anime && Boolean(query.title);
+    return !query.anime && Boolean(query.title);
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (!indexStreamsEnabled(ctx.config)) return [];
     let pool: FileIndexEntry[];
     try {
-      pool = safeIndexEntries(await entries());
+      // Adult metadata scenes can be matched against the full index; safe searches stay in the
+      // safe subset. The hoster check still decides whether this visitor can open the link.
+      pool = query.adult ? await entries() : safeIndexEntries(await entries());
     } catch {
       return [];
     }
@@ -104,6 +108,7 @@ export const indexSource: Source = {
         webUrl: entry.url,
         hoster: entry.hoster,
         webExtractor: entry.hoster,
+        ...(query.adult ? { adult: true } : {}),
       }),
     );
   },
