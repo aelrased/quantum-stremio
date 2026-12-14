@@ -167,7 +167,7 @@ async function searchSite(siteKey: string, query: string, limit: number, signal?
       "--no-progress",
       site.search(query || "trending"),
     ],
-    22_000,
+    15_000,
   );
   let parsed: FlatPlaylist;
   try {
@@ -194,9 +194,13 @@ export function createWebAdultProvider(): AdultProvider {
       const key = cacheKey(["web", sites.join(","), query.toLowerCase(), maxPerSite]);
       return searchCache.getOrSet(key, 8 * 60_000, async () => {
         const results: AdultScene[] = [];
-        // Two at a time keeps CPU and site rate limits sane.
-        for (let i = 0; i < sites.length; i += 2) {
-          const batch = sites.slice(i, i + 2);
+        // Sites answer in ~1s each, but only some yield entries for a phrase; the rest fail fast
+        // (unsupported search URL, Cloudflare). Four at a time with a wall-clock budget keeps the
+        // whole fan-out inside the caller's search deadline instead of grinding through every site.
+        const deadline = Date.now() + 8_000;
+        for (let i = 0; i < sites.length; i += 4) {
+          if (Date.now() > deadline) break;
+          const batch = sites.slice(i, i + 4);
           const settled = await Promise.allSettled(
             batch.map((site) => searchSite(site, query, maxPerSite, ctx.signal)),
           );
