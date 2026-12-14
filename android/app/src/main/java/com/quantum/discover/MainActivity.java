@@ -488,14 +488,13 @@ public class MainActivity extends Activity {
         JSONArray rows = body.optJSONArray("results");
         List<Result> out = new ArrayList<>();
         if (rows == null) return out;
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.Map<String, Integer> positions = new java.util.HashMap<>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             String title = row.optString("title", "");
             if (title.isEmpty()) continue;
             String key = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
-            if (!key.isEmpty() && !seen.add(key)) continue;
             String play = row.optString("play", "");
             String poster = row.optString("poster", "");
             String quality = row.optString("quality", "");
@@ -542,7 +541,16 @@ public class MainActivity extends Activity {
                 if (subtitle.length() > 0) subtitle.append(" · ");
                 subtitle.append("18+");
             }
-            out.add(new Result(title, subtitle.toString(), poster, null, null, play, true, isAdult, action, playable));
+            Result result = new Result(title, subtitle.toString(), poster, null, null, play, true, isAdult, action, playable);
+            Integer existing = key.isEmpty() ? null : positions.get(key);
+            if (existing != null) {
+                // Prefer the mirror the visitor can actually open; same release on K2S may be
+                // playable while the FileJoker copy needs a provider they do not have.
+                if (!out.get(existing).playable && playable) out.set(existing, result);
+                continue;
+            }
+            if (!key.isEmpty()) positions.put(key, out.size());
+            out.add(result);
         }
         return out;
     }
