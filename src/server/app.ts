@@ -60,7 +60,9 @@ import {
 import { ASSETS } from "./assets.js";
 import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
 import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
-import { providerBadge } from "../debrid/types.js";
+import { providerBadge, providerLabel } from "../debrid/types.js";
+import { unrestrictWithDebrid } from "../debrid/index.js";
+import { resolveWebUrl } from "../sources/adult/web.js";
 import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
 import {
   type AlertEvent,
@@ -756,6 +758,72 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/p/:token", playHandler("s"));
   app.get("/d/:token", playHandler("d"));
+
+  /**
+   * "Save to cloud": hand a tube scene (or a direct web file) to the visitor's debrid web download
+   * (Offcloud, TorBox). Stremio opens this in the browser; it redirects to the debrid copy when the
+   * downloader finishes quickly, and otherwise explains where the file will appear.
+   */
+  const cloudHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    let payload: PlayToken;
+    try {
+      payload = open<PlayToken>((req.params as { token?: string }).token ?? "");
+    } catch {
+      return reply.code(400).send("Invalid link");
+    }
+    if (payload.m !== "c") return reply.code(400).send("Invalid link");
+    const config = payload.c;
+    const candidate = payload.k;
+    const base = requestBaseUrl(config, req);
+    const notice = (status: number, title: string, message: string) => {
+      reply.code(status);
+      return sendHtml(reply, errorPage(base, status, title, message));
+    };
+    const cloudId = configuredDebrids(config).find((id) => id === "offcloud" || id === "torbox");
+    if (!cloudId) {
+      return notice(
+        400,
+        "No cloud account",
+        "Configure Offcloud or TorBox in your addon settings to save a video to your cloud.",
+      );
+    }
+    if (!candidate.webUrl) return notice(400, "Nothing to save", "This entry has no media page.");
+    let link = candidate.webUrl;
+    // A tube watch page is not a file; ask the site for the best direct URL first.
+    if (!candidate.hoster && candidate.webExtractor) {
+      try {
+        const resolved = await resolveWebUrl(link);
+        if (resolved.hls) {
+          return notice(
+            200,
+            "Playlist stream",
+            "This site serves an HLS playlist that cloud downloaders cannot archive. Use the ⬇ download entry instead — it saves the stream through Quantum.",
+          );
+        }
+        link = resolved.url;
+      } catch {
+        // Some cloud downloaders understand the page itself; try that before giving up.
+      }
+    }
+    try {
+      const saved = await unrestrictWithDebrid(link, config, {
+        http,
+        logger: logger.child({ route: "cloud", id: candidate.title.slice(0, 60) }),
+        baseUrl: base,
+        signal: AbortSignal.timeout(40_000),
+      });
+      if (saved?.url) return reply.redirect(saved.url);
+    } catch {
+      // Fall through to the notice below.
+    }
+    return notice(
+      200,
+      "Cloud save started",
+      `Quantum asked ${providerLabel(cloudId)} to fetch this video, but it did not finish in time. Check your ${providerLabel(cloudId)} cloud in a few minutes — the download continues there.`,
+    );
+  };
+  app.get("/c/:token", cloudHandler);
 
   app.get("/x/:token", async (req, reply) => {
     const payload = (() => {

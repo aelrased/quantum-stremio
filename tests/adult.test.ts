@@ -417,3 +417,101 @@ test("the adult file catalog pages the index and has its own manifest row", asyn
     await rm(path, { force: true });
   }
 });
+
+test("a tube scene offers a save-to-cloud card when Offcloud or TorBox is configured", async () => {
+  const { packId, seal, open } = await import("../src/core/tokens.js");
+  const { handleStream } = await import("../src/addon/stream.js");
+  const sceneId = `quantum:w:${packId({
+    u: "https://www.eporner.com/video-abc123/scene-two/",
+    t: "Scene Two",
+    x: "Eporner",
+  })}`;
+  const http = fakeHttp(() => ({}));
+  const cloud = normalizeConfig({ adult: { enabled: true }, debrid: { offcloud: "OC" } });
+  const result = await handleStream(cloud, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
+  const card = result.streams.find((stream) => stream.name === "Quantum ☁");
+  assert.ok(card, "the cloud action is offered");
+  assert.match(String(card?.title), /OC · save to cloud/);
+  assert.ok(card?.externalUrl?.startsWith("https://qntm.sh/c/"), "the action opens the save route");
+  const token = card?.externalUrl?.split("/c/")[1] ?? "";
+  const payload = open<{ m?: string }>(token);
+  assert.equal(payload.m, "c");
+
+  const noCloud = normalizeConfig({ adult: { enabled: true } });
+  const plain = await handleStream(noCloud, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
+  assert.ok(!plain.streams.some((stream) => stream.name === "Quantum ☁"), "no cloud action without a cloud account");
+});
+
+test("the save route hands the scene to Offcloud and redirects to the cloud copy", async () => {
+  const { seal } = await import("../src/core/tokens.js");
+  const { buildServer } = await import("../src/server/app.js");
+  const config = normalizeConfig({ adult: { enabled: true }, debrid: { offcloud: "OC" } });
+  const http = fakeHttp((url, opts) => {
+    if (!url.includes("offcloud.com")) return {};
+    if (url.includes("/cloud/status")) {
+      return { status: "downloaded", files: [{ name: "scene.mp4", url: "https://oc.example/scene.mp4" }] };
+    }
+    if (url.includes("/cloud")) {
+      return { requestId: "r1", status: "created" };
+    }
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const token = seal({
+      c: config,
+      k: {
+        key: "web:https://www.eporner.com/video-abc123/",
+        title: "Scene Two",
+        parsed: { title: "Scene Two", adult: true },
+        protocol: "web",
+        sourceId: "web",
+        sourceLabel: "Stream",
+        webUrl: "https://www.eporner.com/video-abc123/",
+        direct: true,
+        adult: true,
+      },
+      q: { type: "movie", title: "Scene Two", adult: true },
+      m: "c",
+    });
+    const saved = await app.inject({ url: `/c/${token}` });
+    assert.equal(saved.statusCode, 302);
+    assert.equal(saved.headers.location, "https://oc.example/scene.mp4");
+  } finally {
+    await app.close();
+  }
+});
+
+test("the save route explains a failed cloud download and never leaves the user stuck", async () => {
+  const { seal } = await import("../src/core/tokens.js");
+  const { buildServer } = await import("../src/server/app.js");
+  const config = normalizeConfig({ adult: { enabled: true }, debrid: { offcloud: "OC" } });
+  const http = fakeHttp((url) => {
+    if (url.includes("offcloud.com")) throw new Error("plan does not cover this host");
+    return {};
+  });
+  const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+  try {
+    const token = seal({
+      c: config,
+      k: {
+        key: "web:https://example.com/clip.mp4",
+        title: "clip.mp4",
+        parsed: { title: "clip.mp4" },
+        protocol: "web",
+        sourceId: "web",
+        sourceLabel: "Stream",
+        webUrl: "https://example.com/clip.mp4",
+        direct: true,
+      },
+      q: { type: "movie", title: "clip" },
+      m: "c",
+    });
+    const page = await app.inject({ url: `/c/${token}` });
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, /Cloud save started/);
+    assert.match(page.body, /Offcloud/);
+  } finally {
+    await app.close();
+  }
+});

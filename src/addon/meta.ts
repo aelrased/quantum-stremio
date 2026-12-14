@@ -1,6 +1,9 @@
-import type { AddonMeta, Config, Logger, MediaType } from "../core/types.js";
+import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
-import { fetchCinemetaMeta } from "../meta/cinemeta.js";
+import { createCache, cacheKey } from "../core/cache.js";
+import { normalizeText } from "../core/title.js";
+import { fetchCinemetaMeta, searchCinemeta } from "../meta/cinemeta.js";
+import { posterQueryFor } from "../server/posters.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { sceneToMeta } from "./catalog.js";
 import { unpackReleaseMeta } from "./ids.js";
@@ -12,6 +15,36 @@ export interface MetaDeps {
   logger: Logger;
   baseUrl: string;
   signal?: AbortSignal;
+}
+
+const releaseMetaCache = createCache<AddonMeta | undefined>({ max: 200, ttlMs: 6 * 60 * 60_000 });
+
+/**
+ * Cinemeta metadata for a mainstream release name, so a file-index detail page shows a real
+ * synopsis, background art, genres, cast and rating instead of a bare file name. Looked up once per
+ * title and cached for six hours; adult rows never reach here.
+ */
+async function cinemetaForRelease(candidate: Candidate, deps: MetaDeps): Promise<AddonMeta | undefined> {
+  const q = posterQueryFor(candidate.title);
+  if (!q) return undefined;
+  const key = cacheKey(["release-meta", q.type, q.title.toLowerCase(), q.year ?? 0]);
+  return releaseMetaCache.getOrSet(key, 6 * 60 * 60_000, async () => {
+    try {
+      const results = await searchCinemeta(deps.http, q.type, q.title, deps.signal);
+      const wanted = normalizeText(q.title);
+      const best = results.find((result) => {
+        const name = normalizeText(result.name);
+        if (name !== wanted && !name.includes(wanted) && !wanted.includes(name)) return false;
+        const year = Number(result.year);
+        if (q.year && Number.isFinite(year) && year > 0 && Math.abs(year - q.year) > 1) return false;
+        return true;
+      });
+      if (!best) return undefined;
+      return await fetchCinemetaMeta(deps.http, q.type, best.id, deps.signal);
+    } catch {
+      return undefined;
+    }
+  });
 }
 
 async function handleMetaInner(
@@ -50,7 +83,13 @@ async function handleMetaInner(
         name: scene.title,
         ...(scene.poster ? { poster: scene.poster } : {}),
         ...(scene.duration ? { runtime: `${scene.duration} min` } : {}),
-        ...(scene.url ? { website: scene.url } : {}),
+        ...(scene.url
+          ? {
+              website: scene.url,
+              description: `Full scene on ${scene.extractor ?? "the source site"}.`,
+            }
+          : {}),
+        genres: scene.extractor ? ["Adult", scene.extractor] : ["Adult"],
       },
     };
   }
@@ -58,20 +97,36 @@ async function handleMetaInner(
   if (id.startsWith("quantum:r:")) {
     const candidate = unpackReleaseMeta(id);
     if (!candidate) return {};
+    const extra = candidate.adult ? undefined : await cinemetaForRelease(candidate, deps);
     return {
       meta: {
         id,
         type: "movie",
         name: candidate.title,
-        ...(candidate.poster ? { poster: candidate.poster } : {}),
-        ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
-        ...(candidate.year ? { year: String(candidate.year) } : {}),
-        ...(candidate.performers?.length ? { cast: candidate.performers } : {}),
-        ...(candidate.tags?.length
-          ? { genres: candidate.tags.slice(0, 5) }
-          : candidate.adult
-            ? { genres: ["Adult"] }
+        ...((candidate.poster ?? extra?.poster) ? { poster: candidate.poster ?? extra?.poster } : {}),
+        ...(extra?.background ? { background: extra.background } : {}),
+        ...(extra?.logo ? { logo: extra.logo } : {}),
+        ...(extra?.description ? { description: extra.description } : {}),
+        ...(extra?.released ? { released: extra.released } : {}),
+        ...((candidate.parsed.quality ?? extra?.releaseInfo)
+          ? { releaseInfo: candidate.parsed.quality ?? extra?.releaseInfo }
+          : {}),
+        ...(candidate.year ? { year: String(candidate.year) } : extra?.year ? { year: extra.year } : {}),
+        ...(extra?.genres?.length
+          ? { genres: extra.genres }
+          : candidate.tags?.length
+            ? { genres: candidate.tags.slice(0, 5) }
+            : candidate.adult
+              ? { genres: ["Adult"] }
+              : {}),
+        ...(extra?.cast?.length
+          ? { cast: extra.cast }
+          : candidate.performers?.length
+            ? { cast: candidate.performers }
             : {}),
+        ...(extra?.imdbRating ? { imdbRating: extra.imdbRating } : {}),
+        ...(extra?.trailerStreams?.length ? { trailerStreams: extra.trailerStreams } : {}),
+        ...(candidate.webUrl ? { website: candidate.webUrl } : extra?.website ? { website: extra.website } : {}),
       },
     };
   }

@@ -2119,3 +2119,61 @@ test("a small file on the visitor's own drive is not dropped as a sample", async
   const scraped = { ...candidate, webdav: undefined, sourceId: "index", sourceLabel: "Index" };
   assert.equal(rankCandidates([scraped], query, config).length, 0, "a scraped 5 MB movie is still treated as a sample");
 });
+
+test("a mainstream index item gets a real detail page from Cinemeta", async () => {
+  const { handleMeta } = await import("../src/addon/meta.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("/meta/")) {
+      return {
+        json: {
+          meta: {
+            id: "tt0133093",
+            type: "movie",
+            name: "The Matrix",
+            year: "1999",
+            description: "A hacker learns the truth about his reality.",
+            background: "https://images.metahub.space/background/tt0133093/medium",
+            genres: ["Action", "Sci-Fi"],
+            cast: ["Keanu Reeves", "Laurence Fishburne"],
+            imdbRating: "8.7",
+          },
+        },
+      };
+    }
+    return {
+      json: {
+        metas: [
+          {
+            id: "tt0133093",
+            type: "movie",
+            name: "The Matrix",
+            year: "1999",
+            poster: "https://images.metahub.space/poster/tt0133093/medium",
+          },
+        ],
+      },
+    };
+  });
+  const id = packReleaseMeta({
+    key: "web:https://k2s.cc/file/abc/The.Matrix.1999.1080p.mkv",
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv",
+    parsed: { title: "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv", cleanTitle: "The Matrix", year: 1999 },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://k2s.cc/file/abc/The.Matrix.1999.1080p.mkv",
+    hoster: "keep2share",
+  });
+  const config = normalizeConfig({});
+  const result = await handleMeta(config, "movie", id, { http, logger, baseUrl: "https://qntm.sh" });
+  const meta = result.meta;
+  assert.equal(meta?.name, "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv");
+  assert.equal(meta?.description, "A hacker learns the truth about his reality.");
+  assert.deepEqual(meta?.genres, ["Action", "Sci-Fi"]);
+  assert.ok(meta?.background?.startsWith("https://qntm.sh/img/"), "art is proxied, never hotlinked");
+  assert.equal(meta?.imdbRating, "8.7");
+  assert.equal(meta?.year, "1999");
+  assert.equal(meta?.releaseInfo, "1080p");
+  assert.ok(meta?.website?.startsWith("https://k2s.cc/"), "the host page stays one click away");
+});

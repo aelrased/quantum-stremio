@@ -42,7 +42,8 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV, Nyaa.
 - **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …), generic Torznab (Jackett) and Prowlarr.
 - **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize, Offcloud — cached results first, on-demand
-  resolution for the rest, automatic fallback between providers.
+  resolution for the rest, automatic fallback between providers, and "save to cloud" for tube scenes
+  through Offcloud/TorBox web downloads.
 - **Anime:** AniList metadata, episode lists, trending/season/film catalogs; Nyaa torrents.
 - **Public domain:** Internet Archive feature films, streamed directly.
 - **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr — searchable

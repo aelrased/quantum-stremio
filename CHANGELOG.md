@@ -36,6 +36,15 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Save a tube scene to your debrid cloud:** scenes from RedTube/Eporner/PornHub and direct web
+  files now offer a "Quantum ☁ · save to cloud" card when Offcloud or TorBox is configured. The
+  action resolves the scene to its real video URL (or hands the page over) and lets the debrid
+  download it into your cloud, so the copy outlives the signed CDN link. HLS-only sites say so
+  honestly and point at the download entry instead.
+- **Real detail pages for file-index rows:** clicking a mainstream item from the file catalogs now
+  shows Cinemeta's synopsis, background art, genres, cast, rating and trailer, with the host page
+  one click away. Looked up once per title and cached for six hours; adult rows keep their own
+  metadata.
 - **Your own Nextcloud/WebDAV:** set a folder URL plus login on Configure and its videos join movie
   and series searches. Listings are live and per-user (never written to the shared file index);
   playback goes through the proxy with the visitor's Basic auth inside the sealed token, and a

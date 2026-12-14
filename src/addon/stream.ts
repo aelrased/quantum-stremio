@@ -1,5 +1,14 @@
 import { adultEnabled, configuredDebrids, resolvePlayback } from "../core/config.js";
-import type { AddonMeta, AddonStream, Candidate, Config, Logger, MediaType, SearchQuery } from "../core/types.js";
+import type {
+  AddonMeta,
+  AddonStream,
+  Candidate,
+  Config,
+  DebridId,
+  Logger,
+  MediaType,
+  SearchQuery,
+} from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { seal } from "../core/tokens.js";
 import { looksAdult, parseReleaseName } from "../core/title.js";
@@ -9,7 +18,7 @@ import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
-import { providerBadge } from "../debrid/types.js";
+import { providerBadge, providerLabel } from "../debrid/types.js";
 import { createDebridProviders } from "../debrid/index.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
@@ -50,8 +59,8 @@ export interface PlayToken {
   c: Config;
   k: Candidate;
   q: SearchQuery;
-  /** s = stream, d = download */
-  m: "s" | "d";
+  /** s = stream, d = download, c = save to the visitor's debrid cloud */
+  m: "s" | "d" | "c";
 }
 
 async function findScene(config: Config, id: string, deps: StreamDeps): Promise<AdultScene | undefined> {
@@ -82,6 +91,36 @@ function metaYear(meta: AddonMeta | undefined): number | undefined {
 function p2pSupported(candidate: Candidate, config: Config): boolean {
   if (candidate.protocol !== "torrent") return false;
   return !Object.values(config.debrid).some(Boolean);
+}
+
+/**
+ * The first configured debrid that can archive an arbitrary URL (a web download). Only Offcloud and
+ * TorBox take a generic link; the others unlock known file hosts instead.
+ */
+function cloudSaveProvider(config: Config, candidate: Candidate): DebridId | undefined {
+  if (candidate.protocol !== "web" || !candidate.webUrl) return undefined;
+  if (candidate.hoster || candidate.webdav) return undefined;
+  if (!candidate.webExtractor && !candidate.direct) return undefined;
+  return configuredDebrids(config).find((id) => id === "offcloud" || id === "torbox");
+}
+
+/** "Save to cloud" action card for a tube scene or a direct web file, when a cloud provider exists. */
+function cloudSaveEntry(
+  config: Config,
+  query: SearchQuery,
+  candidate: Candidate,
+  deps: StreamDeps,
+): AddonStream | undefined {
+  const cloud = cloudSaveProvider(config, candidate);
+  if (!cloud) return undefined;
+  const cloudToken = seal({ c: config, k: candidate, q: query, m: "c" } satisfies PlayToken);
+  return {
+    name: "Quantum ☁",
+    title: `${providerBadge(cloud)} · save to cloud`,
+    description: `Sends the video to ${providerLabel(cloud)} so it keeps playing from your cloud.`,
+    externalUrl: `${deps.baseUrl}/c/${cloudToken}`,
+    behaviorHints: { bingeGroup: "quantum-cloud" },
+  };
 }
 
 /** True when a premium host has neither a debrid account nor a host login to open it. */
@@ -311,7 +350,11 @@ export async function handleStream(
   if (fixed && fixedPlayable) {
     const playback = resolvePlayback(config);
     const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];
-    if (playback.downloads) direct.push(streamEntry(config, query, fixed, deps, "d"));
+    if (playback.downloads) {
+      direct.push(streamEntry(config, query, fixed, deps, "d"));
+      const cloud = cloudSaveEntry(config, query, fixed, deps);
+      if (cloud) direct.push(cloud);
+    }
     return { streams: direct };
   }
 
@@ -350,6 +393,10 @@ export async function handleStream(
       }
       streams.push(streamEntry(config, query, candidate, deps, "s"));
       if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+      // A tube scene has no file host behind it; a debrid web download is how it becomes a lasting
+      // copy. The action opens in the browser (externalUrl) because it is a save, not a player.
+      const cloud = playback.downloads ? cloudSaveEntry(config, query, candidate, deps) : undefined;
+      if (cloud) streams.push(cloud);
       continue;
     }
     if (p2pSupported(candidate, config)) {
