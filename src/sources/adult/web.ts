@@ -287,8 +287,10 @@ export async function browseTubeScenes(
   return browseCache.getOrSet(key, 10 * 60_000, async () => {
     const results: AdultScene[] = [];
     if (sites.includes("eporner")) {
+      // Leave room on page one for the PornHub half so the API's full page cannot crowd it out.
+      const epornerLimit = page === 1 && sites.includes("pornhub") ? Math.max(20, limit - 16) : limit;
       try {
-        const entries = await epornerEntries(ctx.http, { query: "", limit, order: "top", page });
+        const entries = await epornerEntries(ctx.http, { query: "", limit: epornerLimit, order: "top", page });
         for (const entry of entries) {
           const scene = sceneFromEntry(entry, "eporner");
           if (scene) results.push(scene);
