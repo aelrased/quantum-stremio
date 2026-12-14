@@ -255,14 +255,13 @@ export async function handleStream(
   } else if (id.startsWith("quantum:r:")) {
     fixed = unpackReleaseMeta(id);
     if (!fixed) return { streams: [] };
-    const series = fixed.parsed.season !== undefined || fixed.parsed.episode !== undefined;
     query = {
-      type: series ? "series" : "movie",
+      type,
       title: fixed.parsed.cleanTitle || fixed.title,
       ...(fixed.parsed.adult || fixed.adult ? { adult: true } : {}),
       ...(fixed.parsed.year ? { year: fixed.parsed.year } : {}),
-      ...(fixed.parsed.season !== undefined ? { season: fixed.parsed.season } : {}),
-      ...(fixed.parsed.episode !== undefined ? { episode: fixed.parsed.episode } : {}),
+      ...(type === "series" && fixed.parsed.season !== undefined ? { season: fixed.parsed.season } : {}),
+      ...(type === "series" && fixed.parsed.episode !== undefined ? { episode: fixed.parsed.episode } : {}),
     };
   } else {
     const meta = await fetchCinemetaMeta(deps.http, type, baseId, deps.signal);
