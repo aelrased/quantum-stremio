@@ -2097,3 +2097,25 @@ test("the configure page offers the Nextcloud/WebDAV fields", async () => {
     await app.close();
   }
 });
+
+test("a small file on the visitor's own drive is not dropped as a sample", async () => {
+  const { rankCandidates } = await import("../src/core/scoring.js");
+  const { parseReleaseName } = await import("../src/core/title.js");
+  const candidate = {
+    key: "webdav:https://cloud.example.com/dav/Holiday.2026.1080p.mp4",
+    title: "Holiday.2026.1080p.mp4",
+    parsed: parseReleaseName("Holiday.2026.1080p.mp4"),
+    protocol: "web" as const,
+    sourceId: "webdav",
+    sourceLabel: "My cloud",
+    webUrl: "https://cloud.example.com/dav/Holiday.2026.1080p.mp4",
+    direct: true,
+    webdav: true,
+    size: 5_000_000,
+  };
+  const query = { type: "movie" as const, title: "Holiday 2026", year: 2026 };
+  const config = normalizeConfig({});
+  assert.equal(rankCandidates([candidate], query, config).length, 1, "own-drive files skip the release-size filters");
+  const scraped = { ...candidate, webdav: undefined, sourceId: "index", sourceLabel: "Index" };
+  assert.equal(rankCandidates([scraped], query, config).length, 0, "a scraped 5 MB movie is still treated as a sample");
+});

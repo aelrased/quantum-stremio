@@ -207,7 +207,9 @@ export function rankCandidates(
       if (candidate.seeders !== undefined && candidate.seeders < (filters.minSeeders ?? 0)) continue;
       if (!candidate.infoHash && !candidate.magnet) continue;
     }
-    if (candidate.size !== undefined && candidate.size > 0) {
+    // Release-size filters exist to trim junk from scrapes; a file on the visitor's own drive is
+    // curated by definition (a 20 MB clip is still their video), so WebDAV skips them.
+    if (candidate.size !== undefined && candidate.size > 0 && !candidate.webdav) {
       if (candidate.size < minSize || candidate.size > maxSize) continue;
       // A multi-file pack's total size can be huge; keep it if no single file
       // size is known, but drop obvious samples.

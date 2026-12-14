@@ -41,7 +41,8 @@ All notable changes to this project are documented here. The format is based on
   playback goes through the proxy with the visitor's Basic auth inside the sealed token, and a
   LAN/Tailscale address works even with `PRIVATE_URLS=block` because the proxy learns that the
   target is the visitor's own drive. Two levels, sixteen folders and eight seconds bound each
-  listing, and adult-named files follow the usual opt-in rule.
+  listing, adult-named files follow the usual opt-in rule, and their files skip the release-size
+  filters (a 20 MB clip on your drive is still your video).
 - Tube-site search covers more ground: RedTube and Eporner are searched through their public
   JSON APIs (keyless, sub-second, and they work even when `yt-dlp` is not installed — playback
   still resolves through yt-dlp's page extractors at play time), alongside the yt-dlp site search.
