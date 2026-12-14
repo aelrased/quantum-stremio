@@ -7,6 +7,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Debrid↔host pairing now tells the truth: the built-in host lists were stale (FileJoker was
+  labelled "unlocked by Real-Debrid/TorBox/AllDebrid" long after all three dropped it, so found
+  content showed streams no account could open). The server now refreshes Real-Debrid's, TorBox's
+  and AllDebrid's published host lists every six hours, and falls back to a snapshot verified on
+  2026-12-14. Locked premium links say "not unlocked by your debrids" instead of implying a
+  debrid exists.
+- The production image bundles `yt-dlp` (musllinux build), so adult tube search and playback work
+  out of the box instead of silently disabled.
+- Adult and file search results no longer include split archives (`.rar`, `.zip`, `.part1`);
+  they could never stream in Stremio even after a debrid unlocked them.
+
+### Changed
+
+- An adult film or series opened from Cinemeta (an "Adult"/"Erotic" genre) searches the adult
+  pool for visitors who enabled adult catalogs, instead of finding no providers.
+- Adult scene searches pass performer names as extra terms, matching scene file names
+  ("Performer.26.01.01…") more often.
+
 ### Added
 
 - "New files" and "Adult new" page through the whole local index instead of stopping after a few

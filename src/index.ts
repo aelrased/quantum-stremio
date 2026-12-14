@@ -1,6 +1,8 @@
 import { configFromEnv } from "./core/config.js";
+import { createHttp } from "./core/http.js";
 import { createLogger } from "./core/logger.js";
 import { buildServer } from "./server/app.js";
+import { startDebridHostRefresh } from "./sources/hosters/debrid-hosts.js";
 import { USER_AGENT, VERSION } from "./version.js";
 
 const logger = createLogger({ module: "quantum" });
@@ -9,6 +11,10 @@ const port = Number(process.env.PORT ?? 7010);
 const host = process.env.HOST ?? "0.0.0.0";
 
 const app = buildServer({ logger, envConfig, scheduleIndexRefresh: true });
+
+// Keep the debrid↔host pairing truthful: Real-Debrid, TorBox and AllDebrid publish
+// host lists that change without notice, and a stale map shows streams no account can open.
+startDebridHostRefresh(createHttp(), logger);
 
 async function main(): Promise<void> {
   await app.listen({ port, host });

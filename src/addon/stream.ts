@@ -1,8 +1,8 @@
-import { configuredDebrids, resolvePlayback } from "../core/config.js";
+import { adultEnabled, configuredDebrids, resolvePlayback } from "../core/config.js";
 import type { AddonMeta, AddonStream, Candidate, Config, Logger, MediaType, SearchQuery } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { seal } from "../core/tokens.js";
-import { parseReleaseName } from "../core/title.js";
+import { looksAdult, parseReleaseName } from "../core/title.js";
 import { languageBadge } from "../core/languages.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
@@ -94,6 +94,9 @@ function lockedHoster(candidate: Candidate, config: Config): boolean {
   );
 }
 
+/** Cinemeta genres that mark a film or series as adult. */
+const ADULT_GENRES = /^(adult|erotic|erotica)$/i;
+
 /** Premium audio worth showing on the stream card; lossy codecs stay in the filename. */
 function audioBadge(candidate: Candidate): string | undefined {
   const audio = candidate.parsed.audio;
@@ -135,6 +138,7 @@ function streamEntry(
       const unlockers = hosterUnlockers(candidate.hoster, configuredDebrids(config));
       if (unlockers.length) details.push(`⇄ ${unlockers.map(providerBadge).join("+")}`);
       else if (hosterHasLogin(candidate.hoster, config)) details.push("⇄ login");
+      else if (configuredDebrids(config).length) details.push("host login needed");
       else details.push("needs debrid");
     }
   }
@@ -217,7 +221,11 @@ export async function handleStream(
       adult: true,
       ...(scene.performers.length ? { performers: scene.performers } : {}),
       ...(scene.site ? { site: scene.site } : {}),
-      ...(scene.tags.length ? { extraTerms: scene.tags.slice(0, 4) } : {}),
+      // Performer names are the strongest match against scene file names ("Performer.26.01.01…");
+      // tags only refine. Both feed the extra-term scoring, never the main title coverage.
+      ...(scene.performers.length || scene.tags.length
+        ? { extraTerms: [...scene.performers.slice(0, 2), ...scene.tags.slice(0, 2)] }
+        : {}),
       ...(scene.year ? { year: scene.year } : {}),
     };
   } else if (id.startsWith("quantum:w:")) {
@@ -268,10 +276,15 @@ export async function handleStream(
     titleMeta = meta;
     const title = meta?.name ?? baseId;
     const year = metaYear(meta);
+    // A visitor who opted into adult catalogs gets the adult pool searched for adult films and
+    // series, not just the safe subset — otherwise an 18+ title shows no providers at all.
+    const adultQuery =
+      adultEnabled(config) && ((meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title));
     query = {
       type,
       title,
       ...(year ? { year } : {}),
+      ...(adultQuery ? { adult: true } : {}),
       ...(season !== undefined ? { season } : {}),
       ...(episode !== undefined ? { episode } : {}),
       ...(baseId.startsWith("tt") ? { imdbId: baseId } : {}),
@@ -319,10 +332,14 @@ export async function handleStream(
     if (candidate.protocol === "nzb" && !usenet) continue;
     if (candidate.protocol === "web") {
       if (lockedHoster(candidate, config) && candidate.webUrl) {
+        const label = hosterLabel(candidate.hoster ?? "generic");
+        const hasDebrids = configuredDebrids(config).length > 0;
         streams.push({
           name: "Quantum · Host page",
-          title: `${hosterLabel(candidate.hoster ?? "generic")} · needs debrid or login`,
-          description: "This release is on a premium host. Open its page to download it or sign in.",
+          title: hasDebrids ? `${label} · not unlocked by your debrids` : `${label} · needs debrid or login`,
+          description: hasDebrids
+            ? `Your debrid accounts do not list ${label}. Open its page to download, or configure a ${label} login.`
+            : "This release is on a premium host. Open its page to download it or sign in.",
           externalUrl: candidate.webUrl,
           behaviorHints: { bingeGroup: "quantum-host-page" },
         });

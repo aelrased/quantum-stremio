@@ -6,7 +6,10 @@ import { configuredDebrids } from "../../core/config.js";
 import { createLogger } from "../../core/logger.js";
 import { unrestrictWithDebrid } from "../../debrid/index.js";
 import { basename as basenameOf } from "../../core/util.js";
+import { bindHosterLookup, debridSupportsHost } from "./debrid-hosts.js";
 import { bestMediaUrl, fetchHtml, pageTitle, type ScrapeContext } from "./scrape.js";
+
+bindHosterLookup(hosterIdForUrl);
 
 export type HosterId =
   | "filejoker"
@@ -42,29 +45,13 @@ export const DEBRID_ONLY_HOSTERS: ReadonlySet<HosterId> = new Set([
 ]);
 
 /**
- * Which debrid services can unrestrict which host, as far as their published host lists go. Used to
- * rank the links a user can actually play and to label the rest, never to drop a result.
- * A hoster missing here (GoFile, Pixeldrain, Bunkr, stream tubes) is scraped or opened directly.
+ * The user's own debrid services that can unlock this host, in their configured order. Backed by
+ * the live host lists (see debrid-hosts.ts), so a link is only labelled with a debrid that
+ * actually lists the host.
  */
-const HOSTER_DEBRIDS: Partial<Record<HosterId, DebridId[]>> = {
-  filejoker: ["realdebrid", "torbox", "alldebrid"],
-  keep2share: ["realdebrid", "torbox", "alldebrid"],
-  tezfiles: ["realdebrid", "torbox"],
-  rapidgator: ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
-  nitroflare: ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
-  ddownload: ["realdebrid", "torbox", "alldebrid", "debridlink"],
-  "1fichier": ["realdebrid", "torbox", "alldebrid", "debridlink", "premiumize", "offcloud"],
-  katfile: ["realdebrid", "torbox", "alldebrid"],
-  turbobit: ["realdebrid", "torbox", "alldebrid", "debridlink"],
-  mediafire: ["realdebrid", "torbox", "alldebrid", "premiumize"],
-};
-
-/** The user's own debrid services that can unlock this host, in their configured order. */
 export function hosterUnlockers(hoster: string | undefined, configured: readonly DebridId[]): DebridId[] {
   if (!hoster) return [];
-  const supported = HOSTER_DEBRIDS[hoster as HosterId];
-  if (!supported?.length) return [];
-  return configured.filter((id) => supported.includes(id));
+  return configured.filter((id) => debridSupportsHost(id, hoster));
 }
 
 const LOGIN_HOSTERS: ReadonlySet<HosterId> = new Set(["filejoker", "keep2share", "tezfiles"]);

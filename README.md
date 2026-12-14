@@ -166,7 +166,9 @@ the third-party RSS feeds, forum listings and search-engine dorks you configure.
   account.
 - `GET /api/files/status` shows the index; `POST /api/files/refresh` with
   `x-index-token: $FILE_INDEX_TOKEN` refreshes it now.
-- FileJoker, Keep2Share and TezFiles links are unlocked by any configured debrid service. A normal
+- Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload, 1Fichier, Katfile, Turbobit and Mediafire
+  links are unlocked by the debrid services that still list them (the pairing follows the providers'
+  published host lists, refreshed while the server runs). FileJoker links need a
   FileJoker account login (email and password — website accounts have no API key), or a K2S/TezFiles
   login, also works. Keyless hosts resolve automatically.
 

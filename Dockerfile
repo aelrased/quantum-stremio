@@ -14,6 +14,18 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY assets ./assets
+# yt-dlp resolves adult tube pages (PornHub, XVideos, …) into playable URLs at runtime.
+# The musllinux build runs on Alpine without Python; TARGETARCH picks the right binary.
+ARG YTDLP_VERSION=2026.12.12
+ARG TARGETARCH
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      arm64|aarch64) asset="yt-dlp_musllinux_aarch64" ;; \
+      *) asset="yt-dlp_musllinux" ;; \
+    esac; \
+    wget -qO /usr/local/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/${asset}" && \
+    chmod 0755 /usr/local/bin/yt-dlp && \
+    /usr/local/bin/yt-dlp --version
 RUN mkdir -p /data && chown -R node:node /app /data
 ENV SECRET_FILE=/data/quantum-secret
 EXPOSE 7010

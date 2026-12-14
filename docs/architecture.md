@@ -118,8 +118,10 @@ reason.
   (each attempt capped at 65 s); the first success wins and failures fall through. Uncached torrents
   are added and polled until a link is ready.
 - **File hosters** ([`src/sources/hosters/index.ts`](../src/sources/hosters/index.ts)): GoFile and
-  Pixeldrain via their APIs; FileJoker, Keep2Share and TezFiles through any debrid provider's hoster
-  unlock, then the hoster API or account login (if one is configured), then the file page; Bunkr, Turbo.cr, StreamTape, DoodStream,
+  Pixeldrain via their APIs; premium hosts through the debrid providers that still list them
+  ([debrid-hosts](../src/sources/hosters/debrid-hosts.ts) keeps the pairing in step with the
+  providers' published host lists), then the hoster API or account login (if one is configured),
+  then the file page; Bunkr, Turbo.cr, StreamTape, DoodStream,
   MixDrop, VOE and generic pages by extracting the media URL. Results are cached for 20 minutes.
 - **Direct web media** (Internet Archive, direct MP4/M3U8): returned as-is with suitable headers.
 - **Adult web scenes:** resolved with `yt-dlp` on demand and proxied with the right `Referer`.

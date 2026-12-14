@@ -195,6 +195,63 @@ test("a locked file catalog item still offers other providers", async () => {
   );
 });
 
+test("a locked host says so honestly when the visitor's debrids do not list it", async () => {
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const { handleStream: stream } = await import("../src/addon/stream.js");
+  const http = fakeHttp(() => ({}));
+  const config = normalizeConfig({ files: { enabled: true }, debrid: { realdebrid: "KEY" } });
+  const id = packReleaseMeta({
+    key: "web:https://filejoker.net/abcdef123456/Scene.mp4",
+    title: "Scene.1080p.mp4",
+    parsed: { title: "Scene.1080p.mp4", cleanTitle: "Scene" },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://filejoker.net/abcdef123456/Scene.mp4",
+    hoster: "filejoker",
+  });
+  const result = await stream(config, "movie", id, { http, logger, baseUrl: "https://qntm.sh" });
+  const hostPage = result.streams.find((stream) => stream.name === "Quantum · Host page");
+  assert.ok(hostPage, "the locked link stays reachable through its host page");
+  assert.match(String(hostPage?.title), /not unlocked by your debrids/);
+});
+
+test("an adult film from Cinemeta searches the adult pool for visitors who opted in", async () => {
+  const { handleStream: stream } = await import("../src/addon/stream.js");
+  const cinemeta = {
+    meta: { id: "tt0000001", type: "movie", name: "Sea Adventures", year: "2001", genres: ["Adult"] },
+  };
+  const http = fakeHttp((url) => {
+    if (url.includes("cinemeta")) return cinemeta;
+    if (url.includes("apibay.org")) {
+      return [
+        {
+          id: "1",
+          name: "Sea.Adventures.2001.XXX.720p.WEB-GROUP",
+          info_hash: "a".repeat(40),
+          seeders: "9",
+          size: "700000000",
+          category: "500",
+        },
+      ];
+    }
+    return {};
+  });
+  const adultOn = normalizeConfig({ adult: { enabled: true }, torrent: { apibay: true } });
+  const withAdult = await stream(adultOn, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
+  assert.ok(
+    withAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
+    "the adult copy is offered to visitors who enabled adult catalogs",
+  );
+
+  const adultOff = normalizeConfig({ torrent: { apibay: true } });
+  const withoutAdult = await stream(adultOff, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
+  assert.ok(
+    !withoutAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
+    "visitors without adult catalogs never see the adult copy",
+  );
+});
+
 test("the adult file catalog pages the index and has its own manifest row", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");

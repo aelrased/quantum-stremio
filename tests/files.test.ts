@@ -13,6 +13,7 @@ import {
   extractHosterLinks,
   resolveHoster,
 } from "../src/sources/hosters/index.js";
+import { refreshDebridHosts, resetDebridHosts } from "../src/sources/hosters/debrid-hosts.js";
 import { unrestrictWithDebrid } from "../src/debrid/index.js";
 import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
 import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
@@ -672,9 +673,9 @@ test("file search opens links through the visitor's own keys and stays browsable
   await saveFileIndex(
     {
       entries: Array.from({ length: 60 }, (_, i) => ({
-        url: `https://filejoker.net/brw${String(i).padStart(4, "0")}/Show.S01E${String(i + 1).padStart(2, "0")}.1080p.mkv`,
+        url: `https://k2s.cc/file/brw${String(i).padStart(4, "0")}/Show.S01E${String(i + 1).padStart(2, "0")}.1080p.mkv`,
         title: `Show.S01E${String(i + 1).padStart(2, "0")}.1080p.WEB.x264-GRP`,
-        hoster: "filejoker" as const,
+        hoster: "keep2share" as const,
         source: "Feed",
         addedAt: now - i * 1000,
       })),
@@ -703,20 +704,20 @@ test("file search opens links through the visitor's own keys and stays browsable
     const api = (await app.inject({ url: "/api/files?limit=5" })).json();
     assert.equal(api.results.length, 5);
     const status = (await app.inject({ url: "/api/files/status" })).json();
-    assert.equal(status.hosts.filejoker, 60);
+    assert.equal(status.hosts.keep2share, 60);
     assert.equal(status.sourceCount, 1);
 
     // Without settings, the operator's account is not used: the hoster page opens instead.
-    const token = seal({ u: "https://filejoker.net/brw0000/Scene.mp4", h: "filejoker" });
+    const token = seal({ u: "https://k2s.cc/file/brw0000/Scene.mp4", h: "keep2share" });
     const anonymous = await app.inject({ url: `/l/${token}` });
     assert.equal(anonymous.statusCode, 302);
-    assert.equal(anonymous.headers.location, "https://filejoker.net/brw0000/Scene.mp4");
+    assert.equal(anonymous.headers.location, "https://k2s.cc/file/brw0000/Scene.mp4");
 
     // The visitor's own settings in the query make the cards say what can open the link.
-    const visitorCfg = Buffer.from(JSON.stringify({ v: 1, debrid: { torbox: "visitor" } })).toString("base64url");
+    const visitorCfg = Buffer.from(JSON.stringify({ v: 1, debrid: { realdebrid: "visitor" } })).toString("base64url");
     const paired = await app.inject({ url: `/files?cfg=${visitorCfg}` });
     assert.equal(paired.statusCode, 200);
-    assert.ok(paired.body.includes("⇄ TB"), "a configured debrid account is named on the card");
+    assert.ok(paired.body.includes("⇄ RD"), "a configured debrid account is named on the card");
     const unpaired = await app.inject({ url: "/files" });
     assert.ok(unpaired.body.includes("Needs debrid"), "without settings the premium host is labelled");
     assert.ok(paired.body.includes(`cfg=${visitorCfg}`), "filters and pages keep the visitor's settings");
@@ -1512,7 +1513,7 @@ test("FileJoker opens with a normal account login, because website accounts have
 
 test("premium host links are paired with the account that can open them", () => {
   const none = normalizeConfig({});
-  const withDebrid = normalizeConfig({ debrid: { torbox: "TB" } });
+  const withDebrid = normalizeConfig({ debrid: { realdebrid: "RD" } });
   const withLogin = normalizeConfig({
     files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
   });
@@ -1523,8 +1524,54 @@ test("premium host links are paired with the account that can open them", () => 
   assert.equal(hosterPlayable("gofile", none), true, "free hosts need nothing");
   assert.equal(hosterHasLogin("filejoker", withLogin), true);
   assert.equal(hosterHasLogin("filejoker", withDebrid), false);
-  assert.deepEqual(hosterUnlockers("filejoker", ["torbox", "alldebrid", "offcloud"]), ["torbox", "alldebrid"]);
+  // The fallback map is verified against the providers' published host lists: none of
+  // these debrids still lists FileJoker, but Real-Debrid still unlocks keep2share.
+  assert.deepEqual(hosterUnlockers("filejoker", ["realdebrid", "torbox", "alldebrid", "offcloud"]), []);
+  assert.deepEqual(hosterUnlockers("keep2share", ["torbox", "realdebrid", "alldebrid"]), ["realdebrid"]);
   assert.deepEqual(hosterUnlockers("gofile", ["torbox"]), []);
+});
+
+test("debrid host lists refresh from the providers and keep a bad answer from emptying the map", async () => {
+  resetDebridHosts();
+  const calls: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      calls.push(url);
+      if (url.includes("real-debrid")) {
+        return { "keep2share.cc": {}, "rapidgator.net": {}, "unknown-host.example": {} };
+      }
+      if (url.includes("torbox")) {
+        return {
+          data: [
+            { domains: ["mediafire.com"], status: true },
+            { domains: ["nitroflare.com"], status: false },
+          ],
+        };
+      }
+      if (url.includes("alldebrid")) {
+        return { data: { hosts: { "1fichier": { domains: ["1fichier.com"], status: true } } } };
+      }
+      return {};
+    },
+  } as unknown as HttpClient;
+  await refreshDebridHosts(http, logger);
+  // Real-Debrid: mapped domains only; TorBox: status=false hosts dropped; AllDebrid parsed.
+  assert.deepEqual(hosterUnlockers("keep2share", ["realdebrid", "torbox"]), ["realdebrid"]);
+  assert.deepEqual(hosterUnlockers("rapidgator", ["realdebrid", "torbox", "alldebrid"]), ["realdebrid"]);
+  assert.deepEqual(hosterUnlockers("mediafire", ["torbox"]), ["torbox"]);
+  assert.deepEqual(hosterUnlockers("nitroflare", ["torbox", "realdebrid"]), []);
+  assert.deepEqual(hosterUnlockers("1fichier", ["alldebrid", "torbox"]), ["alldebrid"]);
+  assert.ok(calls.some((url) => url.includes("torbox.app")));
+
+  // A failed fetch keeps the previous list instead of wiping it.
+  const failing = {
+    json: async () => {
+      throw new Error("network down");
+    },
+  } as unknown as HttpClient;
+  await refreshDebridHosts(failing, logger);
+  assert.deepEqual(hosterUnlockers("keep2share", ["realdebrid"]), ["realdebrid"]);
+  resetDebridHosts();
 });
 
 test("FileJoker follows its own download forms, never the payment form", async () => {

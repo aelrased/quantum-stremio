@@ -214,8 +214,11 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.index` | object | — | Local hoster index settings, see below. |
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
 
-FileJoker, Keep2Share and TezFiles links are also unlocked by any configured debrid provider, so a
-hoster login is optional. Links whose host nothing in the document can open are kept but labelled
+Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and other premium hosts are unlocked by
+the debrid providers that still list them (the server refreshes Real-Debrid's, TorBox's and
+AllDebrid's published host lists and falls back to a verified snapshot), so a hoster login is
+optional. FileJoker is no longer listed by the major debrid services and needs its own login. Links
+whose host nothing in the document can open are kept but labelled
 "Needs debrid", and rank below links the visitor can actually play.
 
 ### `files.index`

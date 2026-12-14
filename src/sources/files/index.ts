@@ -98,6 +98,8 @@ export async function searchFiles(
     for (const candidate of result.value) {
       if (seen.has(candidate.key) || isBlockedContent(candidate.title, candidate.sourceLabel, candidate.webUrl))
         continue;
+      // Split archives download but cannot stream; search rows keep only playable files.
+      if (candidate.webUrl && isArchive({ title: candidate.title, url: candidate.webUrl })) continue;
       seen.add(candidate.key);
       out.push(candidate);
     }
@@ -328,7 +330,10 @@ export async function searchFilesWithIndex(
   try {
     const entries = entriesForMode(await currentIndexEntries(), adult ? "adult" : "safe");
     const pool = opts.adultOnly ? entries.filter((entry) => !isSafeIndexEntry(entry)) : entries;
-    indexed = searchFileIndex(pool, query.title, { limit, minCoverage: 0.6 }).map(entryToCandidate);
+    indexed = searchFileIndex(pool, query.title, { limit, minCoverage: 0.6 })
+      // Split archives (".part1.rar", ".zip") cannot stream; browse rows already skip them.
+      .filter((entry) => !isArchive(entry))
+      .map(entryToCandidate);
   } catch {
     indexed = [];
   }

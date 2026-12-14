@@ -49,7 +49,8 @@ npm start               # node dist/index.js → http://localhost:7010
 ```
 
 For development use `npm run dev` (`tsx watch`). `yt-dlp` is optional; install it
-(`pipx install yt-dlp`) to enable direct adult-site search.
+(`pipx install yt-dlp`) to enable direct adult-site search. The Docker image bundles a
+pinned `yt-dlp` musllinux build, so container installs need nothing.
 
 On macOS, port `7000` is taken by AirPlay, which is why Quantum defaults to `7010`.
 
