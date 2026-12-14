@@ -47,6 +47,7 @@ export const DEFAULT_TORRENT_SOURCES: Required<TorrentSourcesConfig> = {
   apibay: true,
   knaben: true,
   torrentscsv: true,
+  bitsearch: true,
   yts: true,
   eztv: true,
   nyaa: true,

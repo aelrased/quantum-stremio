@@ -174,6 +174,8 @@ export interface TorrentSourcesConfig {
   yts?: boolean;
   eztv?: boolean;
   torrentscsv?: boolean;
+  /** DHT/meta-search index with an adult section (bitsearch.eu). */
+  bitsearch?: boolean;
   /** Anime torrents from nyaa.si. */
   nyaa?: boolean;
   /** Legal public-domain film from archive.org (direct web streams). */

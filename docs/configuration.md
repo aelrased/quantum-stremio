@@ -130,6 +130,7 @@ All sources are on by default. Only values that differ from the default are stor
 | --- | --- | --- |
 | `torrent.apibay` | `true` | The Pirate Bay (apibay) |
 | `torrent.knaben` | `true` | Knaben |
+| `torrent.bitsearch` | `true` | BitSearch DHT index (mainstream and adult; adult categories only answer adult queries) |
 | `torrent.yts` | `true` | YTS |
 | `torrent.eztv` | `true` | EZTV |
 | `torrent.torrentscsv` | `true` | Torrents-CSV |

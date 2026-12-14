@@ -42,6 +42,23 @@ export const INDEX_PRESETS: IndexPreset[] = [
     pages: 20,
     follow: false,
   },
+  // Foreign-language film and TV releases: the archives carry full posts with hoster links.
+  {
+    id: "rlsbb-foreign",
+    name: "RlsBB Foreign Movies",
+    kind: "page",
+    url: "https://rlsbb.in/category/foreign-movies/page/{page}/",
+    pages: 10,
+    follow: false,
+  },
+  {
+    id: "rlsbb-foreign-tv",
+    name: "RlsBB Foreign TV",
+    kind: "page",
+    url: "https://rlsbb.in/category/foreign-tv-shows/page/{page}/",
+    pages: 10,
+    follow: false,
+  },
   // SCNLOG's WordPress feeds page with ?paged=N (RlsBB's ignore it, hence its listing archives).
   { id: "scnlog-movies", name: "SCNLOG Movies", kind: "rss", url: "https://scnlog.me/movies/feed/", pages: 5 },
   { id: "scnlog-tv", name: "SCNLOG TV", kind: "rss", url: "https://scnlog.me/tv-shows/feed/", pages: 5 },

@@ -82,6 +82,7 @@
   const SOURCES = {
     apibay: "srcApibay",
     knaben: "srcKnaben",
+    bitsearch: "srcBitsearch",
     yts: "srcYts",
     eztv: "srcEztv",
     torrentscsv: "srcCsv",

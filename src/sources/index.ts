@@ -1,5 +1,6 @@
 import type { Config } from "../core/types.js";
 import { apibaySource } from "./torrent/apibay.js";
+import { bitsearchSource } from "./torrent/bitsearch.js";
 import { archiveSource } from "./torrent/archive.js";
 import { eztvSource } from "./torrent/eztv.js";
 import { knabenSource } from "./torrent/knaben.js";
@@ -21,6 +22,7 @@ export function buildSources(config: Config): Source[] {
   const sources: Source[] = [
     apibaySource,
     knabenSource,
+    bitsearchSource,
     ytsSource,
     eztvSource,
     torrentsCsvSource,

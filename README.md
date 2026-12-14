@@ -39,7 +39,7 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 
 ## Features
 
-- **Torrents:** The Pirate Bay (apibay), Knaben, YTS, EZTV, Torrents-CSV, Nyaa.
+- **Torrents:** The Pirate Bay (apibay), Knaben, BitSearch, YTS, EZTV, Torrents-CSV, Nyaa.
 - **Usenet:** any Newznab indexer (nzb.life, NZBgeek, …), generic Torznab (Jackett) and Prowlarr.
 - **Debrid:** Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize, Offcloud — cached results first, on-demand
   resolution for the rest, automatic fallback between providers, and "save to cloud" for tube scenes

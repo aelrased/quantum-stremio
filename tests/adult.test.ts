@@ -583,3 +583,40 @@ test("the adult file catalog hides rows nothing can open when an account is conf
     await rm(path, { force: true });
   }
 });
+
+test("adult file rows without art get a neutral 18+ cover poster", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-cover-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/cover000001/Amira_Mae_1080p.mp4",
+          title: "Amira_Mae_1080p.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const config = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const page = await handleCatalog(config, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    assert.equal(page.metas.length, 1);
+    assert.equal(page.metas[0]?.poster, "https://qntm.sh/assets/adult-cover.png");
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});

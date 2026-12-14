@@ -481,3 +481,63 @@ test("audit follow-ups: bad list escapes, bounded pacer, Offcloud key check send
   assert.equal(result.offcloud?.ok, true);
   assert.equal(new URL(offcloudUrl).searchParams.get("key"), "oc-key");
 });
+
+test("bitsearch source maps infohashes and keeps adult categories apart", async () => {
+  const { bitsearchSource } = await import("../src/sources/torrent/bitsearch.js");
+  let seenUrl = "";
+  const http = fakeHttp((url) => {
+    seenUrl = url;
+    return {
+      json: {
+        success: true,
+        results: [
+          {
+            infohash: "A".repeat(40),
+            title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+            size: "2000000000",
+            category: "2",
+            seeders: "120",
+            leechers: "4",
+            updatedAt: "2026-12-01T00:00:00Z",
+          },
+          {
+            infohash: "b".repeat(40),
+            title: "Brazzers Scene 1080p",
+            size: "1500000000",
+            category: "10",
+            seeders: "50",
+          },
+          {
+            infohash: "c".repeat(40),
+            title: "Matrix Reloaded 2003",
+            size: "None",
+            category: "1",
+            seeders: "None",
+          },
+        ],
+      },
+    };
+  });
+  const rows = await bitsearchSource.search({ type: "movie", title: "The Matrix", year: 1999 }, ctx(http), 5);
+  assert.match(seenUrl, /bitsearch\.eu\/api\/v1\/search\?q=The%20Matrix%201999/);
+  assert.match(seenUrl, /sort=seeders/);
+  assert.deepEqual(
+    rows.map((row) => row.infoHash),
+    ["a".repeat(40), "c".repeat(40)],
+    "the XXX category stays out of an ordinary query, and string numbers parse",
+  );
+  assert.equal(rows[0]?.parsed.quality, "1080p");
+  assert.equal(rows[0]?.seeders, 120);
+  assert.equal(rows[0]?.size, 2_000_000_000);
+  assert.equal(rows[1]?.size, undefined, '"None" does not become zero');
+
+  const adult = await bitsearchSource.search({ type: "movie", title: "brazzers", adult: true }, ctx(http), 5);
+  assert.deepEqual(
+    adult.map((row) => row.infoHash),
+    ["b".repeat(40)],
+    "adult queries take the XXX category and nothing else",
+  );
+
+  const off = ctx(http, normalizeConfig({ torrent: { bitsearch: false } }));
+  assert.deepEqual(await bitsearchSource.search({ type: "movie", title: "The Matrix" }, off, 5), []);
+});

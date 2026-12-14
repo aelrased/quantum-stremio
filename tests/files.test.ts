@@ -2091,7 +2091,9 @@ test("the configure page offers the Nextcloud/WebDAV fields", async () => {
     assert.ok(page.body.includes('id="webdavUrl"'));
     assert.ok(page.body.includes('id="webdavUser"'));
     assert.ok(page.body.includes('id="webdavPass"'));
+    assert.ok(page.body.includes('id="srcBitsearch"'), "BitSearch is a toggleable torrent source");
     const script = await app.inject({ url: "/assets/configure.js" });
+    assert.ok(script.body.includes('bitsearch: "srcBitsearch"'));
     assert.ok(script.body.includes('val("webdavUrl")'), "the page assembles the WebDAV config");
   } finally {
     await app.close();
@@ -2424,4 +2426,49 @@ test("a premium host whose login and debrids fail says why instead of trying yt-
     ),
     /FileJoker login was rejected/,
   );
+});
+
+test("file search collapses host mirrors into one row per release", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-dedupe-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://k2s.cc/file/aaaaaaaa/The.Matrix.1999.1080p.BluRay.mkv",
+          title: "The.Matrix.1999.1080p.BluRay.mkv",
+          hoster: "keep2share",
+          source: "Index",
+          addedAt: now,
+        },
+        {
+          url: "https://rapidgator.net/file/bbbbbbbb/The.Matrix.1999.1080p.BluRay.mkv",
+          title: "The.Matrix.1999.1080p.BluRay.mkv",
+          hoster: "rapidgator",
+          source: "Index",
+          addedAt: now - 10,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  try {
+    const config = normalizeConfig({ files: { enabled: true } });
+    const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+    const result = await handleCatalog(config, "movie", "quantum-files", { search: "the matrix 1999" }, deps);
+    const copies = result.metas.filter((meta) => /Matrix\.1999/.test(meta.name));
+    assert.equal(copies.length, 1, `one row per release, got: ${copies.map((m) => m.name).join(", ")}`);
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
 });

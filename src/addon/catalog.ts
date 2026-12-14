@@ -567,6 +567,14 @@ async function handleCatalogInner(
           ctx,
           Math.min(200, skip + 60),
         );
+        // Mirrors on other hosts collapse to the best-ranked copy: one row per release.
+        const seen = new Set<string>();
+        candidates = candidates.filter((candidate) => {
+          const key = recentTitleKey(candidate.title) ?? candidate.title.toLowerCase().replace(/\s+/g, " ").trim();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       }
     } catch (error) {
       deps.logger.debug({ err: String(error) }, "file catalog failed");
@@ -622,6 +630,12 @@ export async function handleCatalog(
         return next;
       }),
     };
+  }
+  // Adult rows from the file index often have no post picture; a neutral 18+ cover keeps the
+  // board readable instead of empty tiles.
+  if (id.startsWith("quantum-adult")) {
+    const cover = `${deps.baseUrl}/assets/adult-cover.png`;
+    return { metas: metas.map((meta) => (meta.poster ? meta : { ...meta, poster: cover })) };
   }
   return { metas };
 }

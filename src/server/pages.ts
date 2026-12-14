@@ -23,6 +23,7 @@ const PROVIDER_LABEL = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.label]))
 const TORRENT_SOURCES: Array<{ key: keyof typeof DEFAULT_TORRENT_SOURCES; id: string; label: string; note: string }> = [
   { key: "apibay", id: "srcApibay", label: "The Pirate Bay", note: "General movies and TV" },
   { key: "knaben", id: "srcKnaben", label: "Knaben", note: "Meta-search across trackers" },
+  { key: "bitsearch", id: "srcBitsearch", label: "BitSearch", note: "DHT index with a large adult section" },
   { key: "yts", id: "srcYts", label: "YTS", note: "Small, high-quality movie encodes" },
   { key: "eztv", id: "srcEztv", label: "EZTV", note: "TV episodes" },
   { key: "torrentscsv", id: "srcCsv", label: "Torrents-CSV", note: "Open torrent database" },
@@ -1131,6 +1132,7 @@ export interface StatusView {
 const SOURCE_NAMES: Record<string, string> = {
   apibay: "The Pirate Bay",
   knaben: "Knaben",
+  bitsearch: "BitSearch",
   yts: "YTS",
   eztv: "EZTV",
   torrentscsv: "Torrents-CSV",

@@ -50,6 +50,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **BitSearch torrent index:** a new default torrent source (bitsearch.eu, the successor of
+  SolidTorrents) — a DHT/meta index with infohashes, seeders and both mainstream and adult
+  categories (the XXX category only answers adult queries). Toggle: `torrent.bitsearch`.
+- **More SFW archive seeding:** RlsBB Foreign Movies and Foreign TV archives joined the presets
+  (the foreign TV archive carries ~165 hoster links per page).
 - **Your own cloud row in Discover:** a configured Nextcloud/WebDAV folder now appears as a
   browsable "Quantum · My cloud" catalog, and its videos join the File search catalog, the `/files`
   tool and stream searches alike. WebDAV rows lead every file result list, and the auth flag
