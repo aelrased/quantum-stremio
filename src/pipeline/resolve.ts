@@ -3,7 +3,7 @@ import type { HttpClient } from "../core/http.js";
 import type { Candidate, Config, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
 import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
-import { resolveHoster } from "../sources/hosters/index.js";
+import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, resolveHoster } from "../sources/hosters/index.js";
 import { webdavAuthHeaders } from "../sources/files/webdav.js";
 import { easynewsAuth, isEasynewsUrl } from "../sources/easynews.js";
 
@@ -59,6 +59,16 @@ export async function resolveCandidate(
           headers: { ...webHeaders(resolved.url), ...(resolved.headers ?? {}) },
           filename: resolved.filename ?? candidate.title,
         };
+      }
+      // A premium host with a working login or debrid never reaches here; falling through to
+      // yt-dlp on the hoster's HTML page only adds a slow failure. Say what to fix instead.
+      if (hosterNeedsDebrid(hoster)) {
+        const label = hosterLabel(hoster);
+        throw new Error(
+          hosterHasLogin(hoster, config)
+            ? `The ${label} login was rejected — check the account on the addon's Configure page and reinstall the updated link.`
+            : `${label} links need a ${label} login or a debrid account that lists this host — see Configure in the addon.`,
+        );
       }
     }
     const resolved = await resolveWebUrl(pageUrl);

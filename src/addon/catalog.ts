@@ -21,6 +21,7 @@ import { runSearch } from "../pipeline/search.js";
 import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
 import { hasHostPreview } from "../sources/hosters/previews.js";
 import { hosterPlayable } from "../sources/hosters/index.js";
+import { listWebdavVideos } from "../sources/files/webdav.js";
 import { packReleaseMeta } from "./ids.js";
 import { libraryMetas } from "./library.js";
 
@@ -311,6 +312,30 @@ async function handleCatalogInner(
   if (id === "quantum-archive") {
     const metas = await archiveMetas(config, search, deps, 24);
     return { metas: metas.slice(skip, skip + 60) };
+  }
+
+  if (id === "quantum-webdav") {
+    const webdav = config.files?.webdav;
+    if (!webdav) return { metas: [] };
+    let candidates: Candidate[] = [];
+    try {
+      candidates = await listWebdavVideos(
+        webdav,
+        {
+          config,
+          http: deps.http,
+          logger: deps.logger,
+          baseUrl: deps.baseUrl,
+          ...(deps.signal ? { signal: deps.signal } : {}),
+        },
+        skip + 60,
+      );
+    } catch (error) {
+      deps.logger.debug({ err: String(error) }, "WebDAV catalog failed");
+    }
+    // Adult-looking files on the drive follow the same opt-in rule as everywhere else.
+    const visible = adultEnabled(config) ? candidates : candidates.filter((candidate) => !candidate.adult);
+    return { metas: visible.slice(skip, skip + 60).map((candidate) => candidateToMeta(candidate)) };
   }
 
   if (id === "quantum-adult-files") {

@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- A premium host that cannot be opened (a rejected FileJoker login, a debrid that does not list
+  the host) now says exactly that in the player instead of falling into a slow, pointless yt-dlp
+  attempt on the hoster's HTML page.
 - **A file row now offers the providers that can actually play it first.** Opening a premium
   file-host link (FileJoker, K2S, …) used to return only that link — or a dead "Host page" card —
   instead of also searching torrents, magnets and NZBs for the same release. The search always
@@ -47,6 +50,15 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Your own cloud row in Discover:** a configured Nextcloud/WebDAV folder now appears as a
+  browsable "Quantum · My cloud" catalog, and its videos join the File search catalog, the `/files`
+  tool and stream searches alike. WebDAV rows lead every file result list, and the auth flag
+  survives catalog packing so clicking a row on the board plays with the visitor's Basic auth.
+- **Indexer seeding and robustness:** the rotating dorks now look directly for the hosts debrid
+  accounts actually unlock (K2S, Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload) instead
+  of mostly FileJoker, and the preset listings walk deeper (PornBB HD/videos 8 pages, RlsBB
+  archives 20). A single failing page no longer aborts a source — the crawl continues and a source
+  that found nothing because of errors now reports the reason in the refresh status.
 - **Save a tube scene to your debrid cloud:** scenes from RedTube/Eporner/PornHub and direct web
   files now offer a "Quantum ☁ · save to cloud" card when Offcloud or TorBox is configured. The
   action resolves the scene to its real video URL (or hands the page over) and lets the debrid

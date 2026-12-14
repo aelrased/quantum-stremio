@@ -48,6 +48,8 @@ export interface PackedRelease {
   w?: 1;
   /** URL is already a playable file. */
   v?: 1;
+  /** The URL is on the visitor's own WebDAV drive (needs their Basic auth on play). */
+  wd?: 1;
   x?: string;
   /** File-hoster id. */
   hs?: string;
@@ -73,6 +75,7 @@ export function packReleaseMeta(candidate: Candidate): string {
     ...(candidate.parsed.group ? { g: candidate.parsed.group } : {}),
     ...(candidate.webUrl ? { u: candidate.webUrl, w: 1 } : {}),
     ...(candidate.direct ? { v: 1 } : {}),
+    ...(candidate.webdav ? { wd: 1 } : {}),
     ...(candidate.webExtractor ? { x: candidate.webExtractor } : {}),
     ...(candidate.hoster ? { hs: candidate.hoster } : {}),
     ...(candidate.performers?.length ? { pf: candidate.performers.slice(0, 8) } : {}),
@@ -99,6 +102,7 @@ export function unpackReleaseMeta(id: string): Candidate | undefined {
     ...(payload.m ? { magnet: payload.m } : {}),
     ...(web ? { webUrl: payload.u } : {}),
     ...(payload.v ? { direct: true } : {}),
+    ...(payload.wd ? { webdav: true } : {}),
     ...(payload.x ? { webExtractor: payload.x } : {}),
     ...(payload.hs ? { hoster: payload.hs } : {}),
     ...(payload.sz ? { size: payload.sz } : {}),

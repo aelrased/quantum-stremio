@@ -11,9 +11,8 @@ import { createNewznabSource, createProwlarrSource } from "./nzb/newznab.js";
 import { createFansdbProvider, createStashdbProvider } from "./adult/stashdb.js";
 import { createTpdbProvider } from "./adult/tpdb.js";
 import { createWebAdultProvider } from "./adult/web.js";
-import { fileSources, filesEnabled } from "./files/index.js";
+import { fileSources } from "./files/index.js";
 import { indexSource } from "./files/index-source.js";
-import { createWebdavSource } from "./files/webdav.js";
 import { easynewsSource } from "./easynews.js";
 import type { AdultProvider, Source } from "./types.js";
 
@@ -37,8 +36,6 @@ export function buildSources(config: Config): Source[] {
   if (config.prowlarr) sources.push(createProwlarrSource(config.prowlarr));
   if (config.easynews) sources.push(easynewsSource);
   sources.push(...fileSources(config));
-  // The visitor's own Nextcloud/WebDAV videos, searched live (never written to the shared index).
-  if (config.files?.webdav && filesEnabled(config)) sources.push(createWebdavSource(config.files.webdav));
   // Mainstream file-host releases from the local index (only with a debrid account).
   sources.push(indexSource);
   return sources;

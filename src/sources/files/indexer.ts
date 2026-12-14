@@ -487,6 +487,7 @@ async function crawlPage(
   const maxPages = templated ? Math.max(1, Math.min(50, page.pages ?? 1)) : Math.max(1, Math.min(20, page.pages ?? 5));
   const entries: FileIndexEntry[] = [];
   const visited = new Set<string>();
+  let firstError: string | undefined;
   let url: string | undefined = templated ? pageUrl(1) : page.url;
 
   for (let n = 1; n <= maxPages && url; n++) {
@@ -496,7 +497,14 @@ async function crawlPage(
     try {
       html = await politeHtml(url, ctx);
     } catch (error) {
+      // One 429 or timeout must not drop the rest of the pages: skip to the next page (when the
+      // URL template gives us one) and surface the reason if the whole source ends up empty.
+      if (!firstError) firstError = truncate(String(error), 200);
       ctx.logger.debug({ err: String(error), url }, "index page failed");
+      if (templated) {
+        url = n < maxPages ? pageUrl(n + 1) : undefined;
+        continue;
+      }
       break;
     }
     entries.push(...extractPageEntries(html, url, page.name, now));
@@ -526,6 +534,7 @@ async function crawlPage(
       if (page.pages && n + 1 > maxPages) url = undefined;
     }
   }
+  if (!entries.length && firstError) throw new Error(firstError);
   return entries;
 }
 

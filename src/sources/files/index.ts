@@ -9,6 +9,7 @@ import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
 import { isArchive } from "./index-source.js";
+import { createWebdavSource } from "./webdav.js";
 import {
   filterFileIndex,
   loadFileIndex,
@@ -23,16 +24,23 @@ export function filesEnabled(config: Config): boolean {
 
 export function hasFileSources(config: Config): boolean {
   if (!filesEnabled(config)) return false;
-  return config.files?.porndd !== false || config.files?.smg !== false || Boolean(config.files?.feeds?.length);
+  return (
+    config.files?.porndd !== false ||
+    config.files?.smg !== false ||
+    Boolean(config.files?.feeds?.length) ||
+    Boolean(config.files?.webdav)
+  );
 }
 
-/** File-sharing forums, adult RSS feeds and file-hoster sources for this config. */
+/** File-sharing forums, adult RSS feeds, the visitor's WebDAV drive and file-hoster sources. */
 export function fileSources(config: Config): Source[] {
   if (!filesEnabled(config)) return [];
   const sources: Source[] = [];
   if (config.files?.porndd !== false) sources.push(pornddSource);
   if (config.files?.smg !== false) sources.push(smgSource);
   for (const feed of config.files?.feeds ?? []) sources.push(createRssSource(feed));
+  // The visitor's own cloud joins every file search (catalogs, the /files tool and stream searches).
+  if (config.files?.webdav) sources.push(createWebdavSource(config.files.webdav));
   return sources;
 }
 
@@ -65,12 +73,14 @@ const HOSTER_PRIORITY: Record<string, number> = {
 };
 
 /**
- * Sort key: the host's usual order, with premium links the user's own debrid account can unlock
- * ahead of premium links it cannot (those would only open in a browser with a host account).
+ * Sort key: the host's usual order, with the visitor's own WebDAV drive first and premium links
+ * the user's own debrid account can unlock ahead of premium links it cannot (those would only
+ * open in a browser with a host account).
  */
-function hosterRank(hoster: string | undefined, config: Config): number {
-  const base = HOSTER_PRIORITY[hoster ?? "generic"] ?? 9;
-  return hosterPlayable(hoster, config) ? base : base + 20;
+function hosterRank(candidate: Pick<Candidate, "hoster" | "webdav">, config: Config): number {
+  if (candidate.webdav) return -5;
+  const base = HOSTER_PRIORITY[candidate.hoster ?? "generic"] ?? 9;
+  return hosterPlayable(candidate.hoster, config) ? base : base + 20;
 }
 
 export async function searchFiles(
@@ -106,7 +116,7 @@ export async function searchFiles(
   }
   // FileJoker first, then the other premium hosts, then keyless sources. A premium link the user's
   // debrid cannot unlock sinks below the ones it can.
-  out.sort((a, b) => hosterRank(a.hoster, config) - hosterRank(b.hoster, config));
+  out.sort((a, b) => hosterRank(a, config) - hosterRank(b, config));
   return out.slice(0, limit);
 }
 
@@ -350,6 +360,6 @@ export async function searchFilesWithIndex(
     }),
     ...live,
   ];
-  merged.sort((a, b) => hosterRank(a.hoster, config) - hosterRank(b.hoster, config));
+  merged.sort((a, b) => hosterRank(a, config) - hosterRank(b, config));
   return merged.slice(0, limit);
 }

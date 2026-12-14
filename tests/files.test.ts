@@ -2235,3 +2235,193 @@ test("the account checker validates a FileJoker login and reports a rejected one
   const denied = await checkOtherAccounts(config, bad);
   assert.equal(denied.find((check) => check.label === "FileJoker")?.ok, false);
 });
+
+test("the indexer skips a failing page and reports a source that found nothing because of errors", async () => {
+  const { refreshFileIndex } = await import("../src/sources/files/indexer.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const http = {
+    text: async (url: string) => {
+      if (url.includes("forum-0.html")) throw new Error("HTTP 429 for board.example");
+      if (url.includes("forum-50.html")) {
+        return {
+          status: 200,
+          headers: new Headers(),
+          body: `<html><body><a href="https://keep2share.cc/file/aaaaaaaa/Skip.One.1080p.mkv">One</a></body></html>`,
+          url,
+        };
+      }
+      if (url.includes("dead-0.html")) throw new Error("HTTP 503 for dead.example");
+      if (url.includes("dead-50.html")) throw new Error("HTTP 503 for dead.example");
+      return { status: 200, headers: new Headers(), body: "", url };
+    },
+  } as unknown as HttpClient;
+  const path = join(tmpdir(), `quantum-index-resilience-${process.pid}.json`);
+  try {
+    const config = normalizeConfig({ files: { index: { dorks: [] } } });
+    const presets = [
+      {
+        id: "flaky",
+        name: "Flaky board",
+        kind: "page" as const,
+        url: "https://board.example/forum-{offset}.html",
+        pages: 2,
+        step: 50,
+        follow: false,
+      },
+      {
+        id: "dead",
+        name: "Dead board",
+        kind: "page" as const,
+        url: "https://dead.example/dead-{offset}.html",
+        pages: 2,
+        step: 50,
+        follow: false,
+      },
+    ];
+    const report = await refreshFileIndex(config, { http, logger }, path, { presets });
+    const flaky = report.sources.find((source) => source.name === "Flaky board");
+    const dead = report.sources.find((source) => source.name === "Dead board");
+    assert.equal(flaky?.found, 1, "page two is still read after page one fails");
+    assert.equal(dead?.found, 0);
+    assert.match(String(dead?.error), /503/, "an all-failed source reports why");
+  } finally {
+    await rm(path, { force: true });
+  }
+});
+
+test("the seeded pool covers debrid-playable hosts and deeper listings", async () => {
+  const { DORK_POOL } = await import("../src/sources/files/discovery.js");
+  const { INDEX_PRESETS } = await import("../src/sources/files/presets.js");
+  for (const host of ["k2s.cc", "keep2share", "tezfiles", "rapidgator", "nitroflare", "ddownload"]) {
+    assert.ok(
+      DORK_POOL.some((dork) => dork.includes(host)),
+      `the rotating dorks look directly for ${host}`,
+    );
+  }
+  const hd = INDEX_PRESETS.find((preset) => preset.id === "pornbb-hd");
+  assert.ok((hd?.pages ?? 0) >= 8, "PornBB HD walks a deeper archive");
+  const rlsbbTv = INDEX_PRESETS.find((preset) => preset.id === "rlsbb-tv-archive");
+  assert.ok((rlsbbTv?.pages ?? 0) >= 20, "the RlsBB TV archive goes deeper");
+});
+
+test("a WebDAV file keeps its auth flag through a catalog round trip and gets its own row", async () => {
+  const { packReleaseMeta, unpackReleaseMeta } = await import("../src/addon/ids.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const { handleStream } = await import("../src/addon/stream.js");
+  const config = normalizeConfig({
+    files: {
+      enabled: true,
+      webdav: {
+        url: "https://cloud.example.com/remote.php/dav/files/me/Videos2",
+        user: "me",
+        password: "pw",
+        name: "Home",
+      },
+    },
+  });
+  const packed = packReleaseMeta({
+    key: "webdav:https://cloud.example.com/remote.php/dav/files/me/Videos2/Holiday%202026.mp4",
+    title: "Holiday 2026.mp4",
+    parsed: { title: "Holiday 2026.mp4" },
+    protocol: "web",
+    sourceId: "webdav",
+    sourceLabel: "Home",
+    webUrl: "https://cloud.example.com/remote.php/dav/files/me/Videos2/Holiday%202026.mp4",
+    direct: true,
+    webdav: true,
+    size: 5_000_000,
+  });
+  const unpacked = unpackReleaseMeta(packed);
+  assert.equal(unpacked?.webdav, true, "the WebDAV flag survives packing");
+  assert.equal(unpacked?.direct, true);
+  const resolved = await resolveCandidate(
+    config,
+    unpacked!,
+    { type: "movie", title: "Holiday 2026" },
+    {
+      http: fakeHttp(() => ({})),
+      logger,
+      baseUrl: "https://qntm.sh",
+    },
+  );
+  assert.equal(
+    resolved.headers?.authorization,
+    `Basic ${Buffer.from("me:pw").toString("base64")}`,
+    "a packed WebDAV row still authenticates on play",
+  );
+
+  const manifest = buildManifest("https://qntm.sh", config);
+  const row = manifest.catalogs.find((catalog) => catalog.id === "quantum-webdav");
+  assert.ok(row, "the cloud folder is a browsable catalog row");
+  assert.match(String(row?.name), /Home/);
+
+  const multistatus = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+    <d:response><d:href>/remote.php/dav/files/me/Videos2/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>Videos2</d:displayname></d:prop></d:propstat></d:response>
+    <d:response><d:href>/remote.php/dav/files/me/Videos2/Holiday%202026.mp4</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>Holiday 2026.mp4</d:displayname><d:getcontentlength>5000000</d:getcontentlength><d:getlastmodified>Sat, 13 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>
+  </d:multistatus>`;
+  const http = {
+    text: async (url: string) => ({ status: 207, headers: new Headers(), body: multistatus, url }),
+    json: async () => ({}),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("{}", { status: 200 }),
+  } as unknown as HttpClient;
+  const deps = { http, logger, baseUrl: "https://qntm.sh" };
+  const listed = await handleCatalog(config, "movie", "quantum-webdav", {}, deps);
+  assert.equal(listed.metas.length, 1);
+  assert.equal(listed.metas[0]?.name, "Holiday 2026.mp4");
+
+  // The same file is found by the File search catalog (fileSources includes WebDAV).
+  const searched = await handleCatalog(config, "movie", "quantum-files", { search: "holiday 2026" }, deps);
+  assert.ok(
+    searched.metas.some((meta) => meta.name === "Holiday 2026.mp4"),
+    "WebDAV files join the file catalog search",
+  );
+
+  // Clicking the catalog row plays through the sealed token with the visitor's Basic auth.
+  const stream = await handleStream(config, "movie", listed.metas[0]!.id, deps);
+  const card = stream.streams[0];
+  assert.ok(card?.url?.startsWith("https://qntm.sh/p/"));
+  const token = card?.url?.split("/p/")[1] ?? "";
+  const payload = (await import("../src/core/tokens.js")).open<{ k: { webdav?: boolean } }>(token);
+  assert.equal(payload.k.webdav, true);
+});
+
+test("a premium host whose login and debrids fail says why instead of trying yt-dlp", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "wrong" } } },
+    debrid: { realdebrid: "RD" },
+  });
+  const http = {
+    json: async () => {
+      throw new Error("HTTP 401");
+    },
+    text: async () => {
+      throw new Error("HTTP 403");
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response("", { status: 403 }),
+  } as unknown as HttpClient;
+  await assert.rejects(
+    resolveCandidate(
+      config,
+      {
+        key: "web:https://filejoker.net/abc/Scene.1080p.mp4",
+        title: "Scene.1080p.mp4",
+        parsed: { title: "Scene.1080p.mp4" },
+        protocol: "web",
+        sourceId: "index",
+        sourceLabel: "Index",
+        webUrl: "https://filejoker.net/abc/Scene.1080p.mp4",
+        hoster: "filejoker",
+      },
+      { type: "movie", title: "Scene" },
+      { http, logger, baseUrl: "https://qntm.sh" },
+    ),
+    /FileJoker login was rejected/,
+  );
+});

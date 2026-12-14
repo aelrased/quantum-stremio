@@ -136,6 +136,36 @@ async function listWebdav(ctx: SourceContext, webdav: WebdavConfig): Promise<Web
   });
 }
 
+function webdavCandidate(file: WebdavItem, label: string): Candidate {
+  const parsed = parseReleaseName(file.name);
+  return {
+    key: `webdav:${file.url}`,
+    title: file.name,
+    parsed,
+    protocol: "web",
+    sourceId: "webdav",
+    sourceLabel: label,
+    webUrl: file.url,
+    direct: true,
+    webdav: true,
+    ...(file.size ? { size: file.size } : {}),
+    ...(parsed.adult ? { adult: true } : {}),
+  };
+}
+
+/**
+ * The folder's video files, newest first, for the "My cloud" catalog row. The caller decides how
+ * adult-looking names are treated; nothing here is cached beyond the short listing cache.
+ */
+export async function listWebdavVideos(webdav: WebdavConfig, ctx: SourceContext, limit = 60): Promise<Candidate[]> {
+  const files = await listWebdav(ctx, webdav);
+  const label = webdav.name?.trim() || "My cloud";
+  return [...files]
+    .sort((a, b) => b.addedAt - a.addedAt || a.name.localeCompare(b.name))
+    .slice(0, Math.max(1, Math.min(400, limit)))
+    .map((file) => webdavCandidate(file, label));
+}
+
 /** A source over one WebDAV folder; searches match the folder's video file names. */
 export function createWebdavSource(webdav: WebdavConfig): Source {
   const label = webdav.name?.trim() || "My cloud";
@@ -160,23 +190,12 @@ export function createWebdavSource(webdav: WebdavConfig): Source {
       const matched = searchFileIndex(entries, query.title, { limit, minCoverage: 0.6 });
       const candidates: Candidate[] = [];
       for (const entry of matched) {
-        const parsed = parseReleaseName(entry.title);
-        // Adult-looking files follow the same opt-in rule as every other source.
-        if (parsed.adult && query.adult !== true) continue;
         const file = byUrl.get(entry.url);
-        candidates.push({
-          key: `webdav:${entry.url}`,
-          title: entry.title,
-          parsed,
-          protocol: "web",
-          sourceId: "webdav",
-          sourceLabel: label,
-          webUrl: entry.url,
-          direct: true,
-          webdav: true,
-          ...(file?.size ? { size: file.size } : {}),
-          ...(parsed.adult ? { adult: true } : {}),
-        });
+        if (!file) continue;
+        const candidate = webdavCandidate(file, label);
+        // Adult-looking files follow the same opt-in rule as every other source.
+        if (candidate.adult && query.adult !== true) continue;
+        candidates.push(candidate);
       }
       return candidates;
     },

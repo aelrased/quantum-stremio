@@ -280,6 +280,16 @@ export function buildManifest(
     );
   }
 
+  // The visitor's own Nextcloud/WebDAV folder as a browsable row in Discover.
+  if (config.files?.webdav) {
+    catalogs.push({
+      type: "movie",
+      id: "quantum-webdav",
+      name: `Quantum · ${config.files.webdav.name?.trim() || "My cloud"}`,
+      extra: [{ name: "skip" }],
+    });
+  }
+
   return {
     id: ADDON_ID,
     version: VERSION,
