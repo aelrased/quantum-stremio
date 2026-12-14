@@ -102,7 +102,75 @@ const ADULT_GENRES = [
   "Mofos",
 ];
 
-const ADULT_FILE_GENRES = ["4K", "1080p", "720p", "FileJoker", "K2S", "TezFiles", "OnlyFans", "Megathreads", "Fetish"];
+/** Studio picker for the Adult studios catalog (matched against index release names). */
+const ADULT_STUDIOS = [
+  "Brazzers",
+  "Reality Kings",
+  "Naughty America",
+  "Bang Bros",
+  "Team Skeet",
+  "Blacked",
+  "Tushy",
+  "Vixen",
+  "Evil Angel",
+  "Digital Playground",
+  "Pure Taboo",
+  "Adult Time",
+  "Mofos",
+  "Nubiles",
+  "OnlyFans",
+  "Fansly",
+  "ManyVids",
+  "MetArt",
+  "Dorcel",
+  "Sweet Sinner",
+  "Wicked",
+  "Penthouse",
+  "Hustler",
+  "Jules Jordan",
+];
+
+/** Tag/category picker for the Adult tags catalog. */
+const ADULT_TAGS = [
+  "Amateur",
+  "Anal",
+  "Asian",
+  "BBW",
+  "BDSM",
+  "Big Tits",
+  "Blonde",
+  "Brunette",
+  "Cosplay",
+  "Creampie",
+  "Ebony",
+  "Fetish",
+  "Gangbang",
+  "Interracial",
+  "Latina",
+  "Lesbian",
+  "MILF",
+  "POV",
+  "Squirt",
+  "Teen",
+  "Threesome",
+  "Vintage",
+  "VR",
+];
+
+const ADULT_FILE_GENRES = [
+  "4K",
+  "1080p",
+  "720p",
+  "FileJoker",
+  "K2S",
+  "TezFiles",
+  "Rapidgator",
+  "Nitroflare",
+  "DDownload",
+  "OnlyFans",
+  "Megathreads",
+  "Fetish",
+];
 
 const FILE_GENRES = [
   "4K",
@@ -113,6 +181,10 @@ const FILE_GENRES = [
   "FileJoker",
   "K2S",
   "TezFiles",
+  "Rapidgator",
+  "Nitroflare",
+  "DDownload",
+  "1Fichier",
   "GoFile",
   "Bunkr",
   "Turbo.cr",
@@ -247,6 +319,12 @@ export function buildManifest(
         extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
         genres: ADULT_GENRES,
       },
+      {
+        type: "movie",
+        id: "quantum-adult-tube",
+        name: "Quantum · Tube",
+        extra: [{ name: "skip" }],
+      },
       ...(files
         ? [
             {
@@ -255,6 +333,20 @@ export function buildManifest(
               name: "Quantum · Adult files",
               extra: [{ name: "genre", options: ADULT_FILE_GENRES }, { name: "skip" }],
               genres: ADULT_FILE_GENRES,
+            },
+            {
+              type: "movie" as const,
+              id: "quantum-adult-studios",
+              name: "Quantum · Studios",
+              extra: [{ name: "genre", options: ADULT_STUDIOS }, { name: "skip" }],
+              genres: ADULT_STUDIOS,
+            },
+            {
+              type: "movie" as const,
+              id: "quantum-adult-tags",
+              name: "Quantum · Tags",
+              extra: [{ name: "genre", options: ADULT_TAGS }, { name: "skip" }],
+              genres: ADULT_TAGS,
             },
           ]
         : []),

@@ -620,3 +620,139 @@ test("adult file rows without art get a neutral 18+ cover poster", async () => {
     await rm(path, { force: true });
   }
 });
+
+test("adult catalogs expose Tube, Studios and Tags pickers alongside files", async () => {
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const adult = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+  const manifest = buildManifest("https://qntm.sh", adult);
+  const ids = manifest.catalogs.map((catalog) => catalog.id);
+  assert.ok(ids.includes("quantum-adult-tube"), "the Tube row is advertised");
+  assert.ok(ids.includes("quantum-adult-studios"), "the Studios picker is advertised");
+  assert.ok(ids.includes("quantum-adult-tags"), "the Tags picker is advertised");
+  const studios = manifest.catalogs.find((catalog) => catalog.id === "quantum-adult-studios");
+  const studioOptions = studios?.extra?.find((entry) => entry.name === "genre")?.options ?? [];
+  assert.ok(studioOptions.includes("Brazzers") && studioOptions.includes("Reality Kings"));
+  const tags = manifest.catalogs.find((catalog) => catalog.id === "quantum-adult-tags");
+  const tagOptions = tags?.extra?.find((entry) => entry.name === "genre")?.options ?? [];
+  assert.ok(tagOptions.includes("Big Tits") && tagOptions.includes("Anal"));
+  const files = manifest.catalogs.find((catalog) => catalog.id === "quantum-adult-files");
+  const fileOptions = files?.extra?.find((entry) => entry.name === "genre")?.options ?? [];
+  assert.ok(fileOptions.includes("Rapidgator") && fileOptions.includes("Nitroflare"));
+  const safe = buildManifest("https://qntm.sh", normalizeConfig({}));
+  assert.ok(!safe.catalogs.some((catalog) => catalog.id.startsWith("quantum-adult")));
+});
+
+test("the Tube catalog lists browse scenes from the Eporner listing API", async () => {
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    let apiHits = 0;
+    const http = fakeHttp((url) => {
+      if (url.includes("eporner.com/api/v2")) {
+        apiHits += 1;
+        assert.match(url, /order=top/);
+        assert.match(url, /query=&/);
+        return {
+          videos: [
+            {
+              title: "Top Scene One",
+              url: "https://www.eporner.com/video-aaa111/top-scene-one/",
+              length_sec: 900,
+              default_thumb: { src: "https://img.example/one.jpg" },
+            },
+            {
+              title: "Top Scene Two",
+              url: "https://www.eporner.com/video-bbb222/top-scene-two/",
+              length_sec: 600,
+              default_thumb: { src: "https://img.example/two.jpg" },
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    const config = normalizeConfig({ adult: { enabled: true } });
+    const deps = { http, logger, baseUrl: "https://qntm.sh" };
+    const page = await handleCatalog(config, "movie", "quantum-adult-tube", {}, deps);
+    assert.equal(page.metas.length, 2);
+    assert.equal(page.metas[0]?.name, "Top Scene One");
+    assert.ok(page.metas[0]?.id.startsWith("quantum:w:"));
+    assert.match(String(page.metas[0]?.poster), /^https:\/\/qntm\.sh\/img\//, "thumbnails go through the image proxy");
+    assert.deepEqual(page.metas[0]?.behaviorHints, { adult: true });
+    const again = await handleCatalog(config, "movie", "quantum-adult-tube", {}, deps);
+    assert.equal(again.metas.length, 2);
+    assert.equal(apiHits, 1, "the browse listing is cached");
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});
+
+test("Studios and Tags filter the adult index by release name with separator-insensitive matching", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-pickers-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/rk00000001/rk.mp4",
+          title: "RealityKings.Sizzling.Summer.1080p.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/bt00000001/bt.mp4",
+          title: "Big.Tits.College.Girls.720p.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now - 10,
+        },
+        {
+          url: "https://filejoker.net/cn00000001/cn.mp4",
+          title: "Canal.Boat.Analysis.1080p.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now - 20,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const config = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const studio = await handleCatalog(config, "movie", "quantum-adult-studios", { genre: "Reality Kings" }, deps);
+    assert.deepEqual(
+      studio.metas.map((meta) => meta.name),
+      ["RealityKings.Sizzling.Summer.1080p.mp4"],
+      '"Reality Kings" matches "RealityKings" in the release name',
+    );
+    const tag = await handleCatalog(config, "movie", "quantum-adult-tags", { genre: "Big Tits" }, deps);
+    assert.deepEqual(
+      tag.metas.map((meta) => meta.name),
+      ["Big.Tits.College.Girls.720p.mp4"],
+      '"Big Tits" matches "Big.Tits" across the dot separator',
+    );
+    const anal = await handleCatalog(config, "movie", "quantum-adult-tags", { genre: "Anal" }, deps);
+    assert.deepEqual(
+      anal.metas.map((meta) => meta.name),
+      [],
+      '"Anal" does not match "Canal" or "Analysis"',
+    );
+    assert.equal(studio.metas[0]?.poster, "https://qntm.sh/assets/adult-cover.png", "missing art gets the 18+ cover");
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});

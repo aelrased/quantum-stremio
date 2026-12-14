@@ -4,7 +4,8 @@ import { createCache, cacheKey } from "../../core/cache.js";
 import type { HttpClient } from "../../core/http.js";
 import { parseReleaseName } from "../../core/title.js";
 import { packId, unpackId } from "../../core/tokens.js";
-import { decodeHtmlEntities } from "../../core/util.js";
+import { decodeHtmlEntities, sleep } from "../../core/util.js";
+import type { Config } from "../../core/types.js";
 import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
 import { adultSites } from "../../core/config.js";
 
@@ -12,13 +13,16 @@ const execFileAsync = promisify(execFile);
 
 const availableCache = createCache<boolean>({ max: 4, ttlMs: 5 * 60_000 });
 const searchCache = createCache<AdultScene[]>({ max: 300, ttlMs: 8 * 60_000 });
+const browseCache = createCache<AdultScene[]>({ max: 60, ttlMs: 10 * 60_000 });
 const resolveCache = createCache<{ url: string; hls: boolean }>({ max: 1000, ttlMs: 20 * 60_000 });
 
-const SITES: Record<string, { label: string; search: (q: string) => string; key: string }> = {
+const SITES: Record<string, { label: string; search: (q: string) => string; browse?: string; key: string }> = {
   pornhub: {
     label: "PornHub",
     key: "pornhub",
     search: (q) => `https://www.pornhub.com/video/search?search=${encodeURIComponent(q)}`,
+    // Trending listing, used by the browsable "Tube" catalog row.
+    browse: "https://www.pornhub.com/video?o=tr",
   },
   xvideos: {
     label: "XVideos",
@@ -200,30 +204,40 @@ const API_SITES: Record<string, ApiSite> = {
   eporner: {
     label: "Eporner",
     async search(http, query, limit) {
-      const data = await http.json<{
-        videos?: Array<{
-          title?: string;
-          url?: string;
-          length_sec?: number;
-          default_thumb?: { src?: string };
-        }>;
-      }>(
-        `https://www.eporner.com/api/v2/video/search/?query=${encodeURIComponent(
-          query,
-        )}&per_page=${limit}&format=json&order=relevance&gay=0&lq=1`,
-        { timeoutMs: 10_000, headers: { "user-agent": USER_AGENT } },
-      );
-      return (data?.videos ?? []).map((video) => ({
-        title: video.title,
-        url: video.url,
-        webpage_url: video.url,
-        thumbnail: video.default_thumb?.src,
-        duration: video.length_sec,
-        extractor_key: "Eporner",
-      }));
+      return epornerEntries(http, { query, limit, order: "relevance" });
     },
   },
 };
+
+interface EpornerVideo {
+  title?: string;
+  url?: string;
+  length_sec?: number;
+  default_thumb?: { src?: string };
+}
+
+/** Eporner's JSON API: search with `order=relevance`, or browse with `order=top` and `query=`. */
+async function epornerEntries(
+  http: HttpClient,
+  opts: { query: string; limit: number; order: string; page?: number },
+): Promise<FlatEntry[]> {
+  const page = Math.max(1, Math.min(50, opts.page ?? 1));
+  const url =
+    `https://www.eporner.com/api/v2/video/search/?query=${encodeURIComponent(opts.query)}` +
+    `&per_page=${opts.limit}&page=${page}&format=json&order=${opts.order}&gay=0&lq=1`;
+  const data = await http.json<{ videos?: EpornerVideo[] }>(url, {
+    timeoutMs: 10_000,
+    headers: { "user-agent": USER_AGENT },
+  });
+  return (data?.videos ?? []).map((video) => ({
+    title: video.title,
+    url: video.url,
+    webpage_url: video.url,
+    thumbnail: video.default_thumb?.src,
+    duration: video.length_sec,
+    extractor_key: "Eporner",
+  }));
+}
 
 async function apiSearch(siteKey: string, query: string, limit: number, ctx: SourceContext): Promise<AdultScene[]> {
   const site = API_SITES[siteKey];
@@ -235,6 +249,77 @@ async function apiSearch(siteKey: string, query: string, limit: number, ctx: Sou
     ctx.logger.debug({ site: siteKey, err: String(error) }, "tube API search failed");
     return [];
   }
+}
+
+/** A site's own trending/browse listing through yt-dlp (only sites with a flat browse URL). */
+async function browseSite(siteKey: string, limit: number, signal?: AbortSignal): Promise<AdultScene[]> {
+  const site = SITES[siteKey];
+  if (!site?.browse || signal?.aborted) return [];
+  const stdout = await run(
+    ["--flat-playlist", "--dump-single-json", "--playlist-end", String(limit), "--no-progress", site.browse],
+    12_000,
+  );
+  let parsed: FlatPlaylist;
+  try {
+    parsed = JSON.parse(stdout) as FlatPlaylist;
+  } catch {
+    return [];
+  }
+  const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+  return entries.map((entry) => sceneFromEntry(entry, siteKey)).filter((s): s is AdultScene => Boolean(s));
+}
+
+/**
+ * Browse scenes for the "Quantum · Tube" catalog row: Eporner's top listing (JSON API, paged)
+ * mixed with PornHub's trending page on the first page. Cached for ten minutes so scrolling and
+ * repeated opens stay instant; the yt-dlp half runs behind a short deadline and a missing binary
+ * simply leaves the API half.
+ */
+export async function browseTubeScenes(
+  config: Config,
+  ctx: SourceContext,
+  page = 1,
+  limit = 60,
+): Promise<AdultScene[]> {
+  if (config.adult?.web?.enabled === false) return [];
+  const sites = adultSites(config);
+  const key = cacheKey(["browse", sites.join(","), page, limit]);
+  return browseCache.getOrSet(key, 10 * 60_000, async () => {
+    const results: AdultScene[] = [];
+    if (sites.includes("eporner")) {
+      try {
+        const entries = await epornerEntries(ctx.http, { query: "", limit, order: "top", page });
+        for (const entry of entries) {
+          const scene = sceneFromEntry(entry, "eporner");
+          if (scene) results.push(scene);
+        }
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "Eporner browse failed");
+      }
+    }
+    if (page === 1 && sites.includes("pornhub") && (await ytdlpAvailable())) {
+      try {
+        const scenes = await Promise.race([
+          browseSite("pornhub", 16, ctx.signal).catch((error) => {
+            ctx.logger.debug({ err: String(error) }, "PornHub browse failed");
+            return [] as AdultScene[];
+          }),
+          sleep(6_500).then(() => [] as AdultScene[]),
+        ]);
+        results.push(...scenes);
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "PornHub browse failed");
+      }
+    }
+    const seen = new Set<string>();
+    return results
+      .filter((scene) => {
+        if (!scene.webUrl || seen.has(scene.webUrl)) return false;
+        seen.add(scene.webUrl);
+        return true;
+      })
+      .slice(0, Math.max(1, limit));
+  });
 }
 
 async function searchSite(siteKey: string, query: string, limit: number, signal?: AbortSignal): Promise<AdultScene[]> {

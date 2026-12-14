@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Release-name word filters (studio/tag/genre pills) now match across separators and on token
+  boundaries: "Reality Kings" matches `RealityKings`, "Big Tits" matches `Big.Tits`, and "Anal"
+  no longer matches `Canal` or `Analysis`.
 - **FileJoker playback with a login no longer stalls behind debrids that cannot open it.** The
   account login is tried first, and debrids whose host lists do not include a host are skipped
   (TorBox/Offcloud web-download attempts could poll for a minute per provider before the login
@@ -65,6 +68,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Adult discovery rows on par with the dedicated adult addons:** a browsable `Quantum · Tube`
+  row lists top Eporner scenes (JSON API, paged) mixed with PornHub trending on the first page —
+  click and play instantly through the proxy. `Quantum · Studios` and `Quantum · Tags` rows join
+  `Adult files`, with pickers for 24 studios (Brazzers, Reality Kings, OnlyFans, …) and 23 tags
+  (Big Tits, Anal, MILF, …) that filter the adult index by release name.
+- **More debrid-host pills** in the file pickers: Rapidgator, Nitroflare, DDownload and 1Fichier
+  join FileJoker/K2S/TezFiles so visitors can filter straight to the hosts their accounts unlock.
 - **HDEncode RSS** joined the index presets: daily 1080p/4K releases on Rapidgator, Nitroflare and
   DDownload; its feed is excerpt-only, so the indexer follows each article to reach the hoster
   links.

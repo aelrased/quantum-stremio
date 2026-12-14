@@ -293,6 +293,17 @@ function recentBase(entries: FileIndexEntry[], mode: RecentMode): FileIndexEntry
  * Newest indexed links, for the "New files" / "Adult new" catalogs. `mode` decides which
  * entries may appear; `offset` and `limit` page through the stable, deduplicated list.
  */
+/** All tokens of `word` in order, with release separators allowed between ("Big Tits" ≈ "Big.Tits"). */
+function titleHasWord(title: string, word: string): boolean {
+  const tokens = word
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!tokens.length) return false;
+  return new RegExp(`\\b${tokens.join("[\\s._-]*")}\\b`, "i").test(title);
+}
+
 export async function indexedRecent(
   limit = 30,
   mode: RecentMode = "safe",
@@ -303,10 +314,7 @@ export async function indexedRecent(
     const entries = await currentIndexEntries();
     let list = recentBase(entries, mode);
     if (filter.hoster) list = list.filter((entry) => entry.hoster === filter.hoster);
-    if (filter.word) {
-      const word = filter.word.toLowerCase();
-      list = list.filter((entry) => entry.title.toLowerCase().includes(word));
-    }
+    if (filter.word) list = list.filter((entry) => titleHasWord(entry.title, filter.word as string));
     if (filter.quality || filter.kind) {
       list = filterFileIndex(list, {
         ...(filter.quality ? { quality: filter.quality } : {}),

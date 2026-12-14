@@ -22,6 +22,7 @@ import { previewProxyUrl, proxyAddonImage } from "../core/images.js";
 import { hasHostPreview } from "../sources/hosters/previews.js";
 import { hosterPlayable } from "../sources/hosters/index.js";
 import { listWebdavVideos } from "../sources/files/webdav.js";
+import { browseTubeScenes } from "../sources/adult/web.js";
 import { packReleaseMeta } from "./ids.js";
 import { libraryMetas } from "./library.js";
 
@@ -54,6 +55,10 @@ const FILE_GENRE_HOSTER: Record<string, string> = {
   FileJoker: "filejoker",
   K2S: "keep2share",
   TezFiles: "tezfiles",
+  Rapidgator: "rapidgator",
+  Nitroflare: "nitroflare",
+  DDownload: "ddownload",
+  "1Fichier": "1fichier",
   GoFile: "gofile",
   Bunkr: "bunkr",
   Turbo: "turbo",
@@ -338,7 +343,30 @@ async function handleCatalogInner(
     return { metas: visible.slice(skip, skip + 60).map((candidate) => candidateToMeta(candidate)) };
   }
 
-  if (id === "quantum-adult-files") {
+  if (id === "quantum-adult-tube") {
+    if (!adultEnabled(config) || config.adult?.web?.enabled === false) return { metas: [] };
+    const page = Math.floor(skip / 60) + 1;
+    let scenes: AdultScene[] = [];
+    try {
+      scenes = await browseTubeScenes(
+        config,
+        {
+          config,
+          http: deps.http,
+          logger: deps.logger,
+          baseUrl: deps.baseUrl,
+          ...(deps.signal ? { signal: deps.signal } : {}),
+        },
+        page,
+        60,
+      );
+    } catch (error) {
+      deps.logger.debug({ err: String(error) }, "adult tube catalog failed");
+    }
+    return { metas: scenes.slice(0, 60).map(sceneToMeta) };
+  }
+
+  if (id === "quantum-adult-files" || id === "quantum-adult-studios" || id === "quantum-adult-tags") {
     if (!adultEnabled(config) || !fileCatalogsEnabled(config)) return { metas: [] };
     const genre = extra.genre?.trim();
     const filter = fileGenreFilter(genre);
