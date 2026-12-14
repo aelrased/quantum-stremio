@@ -19,6 +19,7 @@ import {
   type TorrentSourcesConfig,
   type TorznabIndexerConfig,
   type WebAdultConfig,
+  type WebdavConfig,
 } from "./types.js";
 import { isLanguageCode } from "./languages.js";
 import { parseListRef } from "../meta/lists.js";
@@ -466,6 +467,17 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     }
   }
 
+  let webdav: WebdavConfig | undefined;
+  if (isRecord(raw.webdav)) {
+    const url = cleanUrl(raw.webdav.url, "WebDAV folder URL");
+    const user = cleanString(raw.webdav.user, 200);
+    const password = cleanString(raw.webdav.password, 200);
+    const name = cleanString(raw.webdav.name, 32);
+    if (url && user && password) {
+      webdav = { url: url.replace(/\/+$/, ""), user, password, ...(name ? { name } : {}) };
+    }
+  }
+
   if (
     enabled === undefined &&
     catalogs === undefined &&
@@ -477,6 +489,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     !feeds &&
     !hosters &&
     !index &&
+    !webdav &&
     maxLinks === undefined
   ) {
     return undefined;
@@ -492,6 +505,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
     ...(feeds ? { feeds } : {}),
     ...(hosters ? { hosters } : {}),
     ...(index ? { index } : {}),
+    ...(webdav ? { webdav } : {}),
     ...(maxLinks !== undefined ? { maxLinks } : {}),
   };
 }
@@ -665,6 +679,7 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
   if (config.files?.smg === false) out.smg = false;
   if (config.files?.feeds?.length) out.feeds = config.files.feeds.map((feed) => feed.name);
   if (config.files?.hosters) out.hosters = Object.keys(config.files.hosters);
+  if (config.files?.webdav) out.webdav = true;
   if (config.subtitles === false) out.subtitles = false;
   return out;
 }

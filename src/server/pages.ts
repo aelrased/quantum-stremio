@@ -517,6 +517,17 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         ${field("tezUser", "TezFiles user", input("tezUser", 'autocomplete="off"'))}
         ${field("tezPass", "TezFiles password", secret("tezPass"))}
       </div>
+      <details class="more">
+        <summary>Own cloud (Nextcloud / WebDAV)</summary>
+        <div class="mt">
+          <p class="hint">Search and play videos from your own drive. In Nextcloud, copy the folder's WebDAV address (<code>/remote.php/dav/files/you/Folder</code>) and create an app password under Settings → Security.</p>
+          <div class="fields-2">
+            ${field("webdavUrl", "WebDAV folder URL", input("webdavUrl", 'type="url" inputmode="url" autocomplete="off" placeholder="https://cloud.example.com/remote.php/dav/files/you/Videos"'))}
+            ${field("webdavUser", "WebDAV user", input("webdavUser", 'autocomplete="off"'))}
+            ${field("webdavPass", "WebDAV app password", secret("webdavPass"))}
+          </div>
+        </div>
+      </details>
       <details class="more reseller"><summary>FileJoker reseller API key</summary>
         <div class="mt">${field("filejokerKey", "FileJoker API key", secret("filejokerKey"), "Only if you were given one (<code>api.filejoker.net</code>); accounts made on the website have no key.")}</div>
       </details>

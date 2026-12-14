@@ -36,6 +36,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Your own Nextcloud/WebDAV:** set a folder URL plus login on Configure and its videos join movie
+  and series searches. Listings are live and per-user (never written to the shared file index);
+  playback goes through the proxy with the visitor's Basic auth inside the sealed token, and a
+  LAN/Tailscale address works even with `PRIVATE_URLS=block` because the proxy learns that the
+  target is the visitor's own drive. Two levels, sixteen folders and eight seconds bound each
+  listing, and adult-named files follow the usual opt-in rule.
 - Tube-site search covers more ground: RedTube and Eporner are searched through their public
   JSON APIs (keyless, sub-second, and they work even when `yt-dlp` is not installed — playback
   still resolves through yt-dlp's page extractors at play time), alongside the yt-dlp site search.

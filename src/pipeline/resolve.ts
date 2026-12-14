@@ -4,6 +4,7 @@ import type { Candidate, Config, Logger, ResolvedLink, SearchQuery } from "../co
 import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
 import { resolveHoster } from "../sources/hosters/index.js";
+import { webdavAuthHeaders } from "../sources/files/webdav.js";
 import { easynewsAuth, isEasynewsUrl } from "../sources/easynews.js";
 
 export interface ResolveContext {
@@ -32,7 +33,12 @@ export async function resolveCandidate(
     if (candidate.direct) {
       return {
         url: pageUrl,
-        headers: webHeaders(pageUrl),
+        headers: {
+          ...webHeaders(pageUrl),
+          // The visitor's own WebDAV drive needs their Basic auth; it stays inside the sealed
+          // proxy token and is only attached for URLs inside the configured folder.
+          ...(candidate.webdav ? webdavAuthHeaders(config, pageUrl) : {}),
+        },
         ...(candidate.title ? { filename: candidate.title } : {}),
       };
     }

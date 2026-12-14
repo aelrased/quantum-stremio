@@ -735,6 +735,9 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           resolved.url,
           resolved.headers,
           mode === "d" ? (resolved.filename ?? payload.k.title) : undefined,
+          // The visitor's own WebDAV drive is often on a LAN or Tailscale address; the proxy must
+          // reach it even when PRIVATE_URLS=block guards every other user-supplied target.
+          payload.k.webdav === true,
         );
         return reply.redirect(target);
       }

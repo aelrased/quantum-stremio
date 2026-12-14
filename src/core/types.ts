@@ -152,8 +152,20 @@ export interface FilesConfig {
   hosters?: FileHosterConfig;
   /** Local searchable index of hoster links. */
   index?: FileIndexConfig;
+  /** Videos on the user's own Nextcloud/WebDAV drive. */
+  webdav?: WebdavConfig;
   /** Maximum file links returned per thread/item. */
   maxLinks?: number;
+}
+
+/** A Nextcloud (or any WebDAV) folder the visitor owns; credentials never leave their config. */
+export interface WebdavConfig {
+  /** Folder URL, e.g. https://cloud.example.com/remote.php/dav/files/me/Videos */
+  url: string;
+  user: string;
+  password: string;
+  /** Optional label for stream cards. */
+  name?: string;
 }
 
 export interface TorrentSourcesConfig {
@@ -313,6 +325,8 @@ export interface Candidate {
   hoster?: string;
   /** The web URL is already a playable media file (no extractor needed). */
   direct?: boolean;
+  /** The web URL lives on the visitor's own WebDAV drive; resolve attaches their Basic auth. */
+  webdav?: boolean;
   size?: number;
   seeders?: number;
   peers?: number;

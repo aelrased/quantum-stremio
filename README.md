@@ -49,6 +49,9 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
   through a local index of the feeds and pages you add, unlocked by your debrid account. Results show
   a preview: the cover or screenshot from the post that shared the link, or the host's own thumbnail
   (Pixeldrain, Bunkr).
+- **Your own cloud:** point a Nextcloud (or any WebDAV) folder at Quantum and its videos join your
+  movie and series searches, streamed through the proxy with your login. Nothing is copied to the
+  server's shared index.
 - **Subtitles:** OpenSubtitles v3 as a native Stremio subtitles resource (can be disabled).
 - **Playback:** AES-256-GCM play tokens that survive restarts, plus a built-in proxy for HLS/web
   sources and downloads. Stream cards label HDR, Dolby Vision, Atmos and REMUX, and an official

@@ -1964,3 +1964,136 @@ test("file catalogs: quality genres and a poster for mainstream releases", async
     await rm(path, { force: true });
   }
 });
+
+test("a Nextcloud/WebDAV folder is searched live and its files play with the visitor's auth", async () => {
+  const { createWebdavSource } = await import("../src/sources/files/webdav.js");
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const { buildSources } = await import("../src/sources/index.js");
+  const config = normalizeConfig({
+    files: {
+      webdav: {
+        url: "https://cloud.example.com/remote.php/dav/files/me/Videos/",
+        user: "me",
+        password: "s3cret",
+      },
+    },
+  });
+  assert.equal(
+    config.files?.webdav?.url,
+    "https://cloud.example.com/remote.php/dav/files/me/Videos",
+    "the folder URL is normalised",
+  );
+  const sources = buildSources(config);
+  assert.ok(
+    sources.some((source) => source.id === "webdav"),
+    "the configured WebDAV folder joins ordinary searches",
+  );
+
+  const requests: Array<{ url: string; headers?: Record<string, string>; method?: string }> = [];
+  const multistatus = (blocks: string) =>
+    `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${blocks}</d:multistatus>`;
+  const folderResponse = (href: string, name: string) =>
+    multistatus(
+      `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>${name}</d:displayname></d:prop></d:propstat></d:response>`,
+    );
+  const fileResponse = (href: string, name: string, size: number) =>
+    multistatus(
+      `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>${name}</d:displayname><d:getcontentlength>${size}</d:getcontentlength><d:getlastmodified>Sat, 13 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>`,
+    );
+  const http = {
+    text: async (url: string, opts?: HttpOptions) => {
+      requests.push({ url, headers: opts?.headers, method: opts?.method });
+      let body: string;
+      if (url.replace(/\/+$/, "").endsWith("/2025")) {
+        body = multistatus(
+          `<d:response><d:href>/remote.php/dav/files/me/Videos/2025/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>2025</d:displayname></d:prop></d:propstat></d:response>` +
+            `<d:response><d:href>/remote.php/dav/files/me/Videos/2025/Beach.Day.2025.1080p.mkv</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>Beach.Day.2025.1080p.mkv</d:displayname><d:getcontentlength>1500000000</d:getcontentlength></d:prop></d:propstat></d:response>`,
+        );
+      } else {
+        body = multistatus(
+          `<d:response><d:href>/remote.php/dav/files/me/Videos/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>Videos</d:displayname></d:prop></d:propstat></d:response>` +
+            `<d:response><d:href>/remote.php/dav/files/me/Videos/2025/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>2025</d:displayname></d:prop></d:propstat></d:response>` +
+            `<d:response><d:href>/remote.php/dav/files/me/Videos/Holiday%202026.mp4</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>Holiday 2026.mp4</d:displayname><d:getcontentlength>734003200</d:getcontentlength><d:getlastmodified>Sat, 13 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response>` +
+            `<d:response><d:href>/remote.php/dav/files/me/Videos/notes.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>notes.txt</d:displayname></d:prop></d:propstat></d:response>` +
+            `<d:response><d:href>/remote.php/dav/files/me/Videos/Split.Part1.rar</d:href><d:propstat><d:prop><d:resourcetype/><d:displayname>Split.Part1.rar</d:displayname></d:prop></d:propstat></d:response>`,
+        );
+      }
+      return { status: 207, headers: new Headers(), body, url };
+    },
+  } as unknown as HttpClient;
+  const source = createWebdavSource(config.files?.webdav ?? { url: "", user: "", password: "" });
+  const candidates = await source.search(
+    { type: "movie", title: "Holiday 2026" },
+    { config, http, logger, baseUrl: "https://qntm.sh" },
+    10,
+  );
+  assert.equal(candidates.length, 1, "only the video matching the search is kept");
+  const candidate = candidates[0];
+  assert.equal(candidate.title, "Holiday 2026.mp4");
+  assert.equal(candidate.webUrl, "https://cloud.example.com/remote.php/dav/files/me/Videos/Holiday%202026.mp4");
+  assert.equal(candidate.direct, true);
+  assert.equal(candidate.webdav, true);
+  assert.equal(candidate.size, 734003200);
+  assert.ok(
+    requests.every((request) => request.method === "PROPFIND"),
+    "listings use PROPFIND",
+  );
+  assert.equal(
+    requests[0]?.headers?.authorization,
+    `Basic ${Buffer.from("me:s3cret").toString("base64")}`,
+    "the visitor's Basic auth goes to their own server",
+  );
+  assert.ok(
+    requests.some((request) => request.url.replace(/\/+$/, "").endsWith("/2025")),
+    "a subfolder is walked one level down",
+  );
+
+  // Playback: the direct link carries the same Basic auth inside the sealed proxy token.
+  const resolved = await resolveCandidate(
+    config,
+    candidate,
+    { type: "movie", title: "Holiday 2026" },
+    {
+      http,
+      logger,
+      baseUrl: "https://qntm.sh",
+    },
+  );
+  assert.equal(
+    resolved.headers?.authorization,
+    `Basic ${Buffer.from("me:s3cret").toString("base64")}`,
+    "the play URL authenticates against the visitor's WebDAV",
+  );
+  // A URL outside the configured folder never gets the credentials attached.
+  const outside = await resolveCandidate(
+    config,
+    { ...candidate, webUrl: "https://elsewhere.example.com/movie.mp4" },
+    { type: "movie", title: "Holiday 2026" },
+    { http, logger, baseUrl: "https://qntm.sh" },
+  );
+  assert.equal(outside.headers?.authorization, undefined);
+});
+
+test("partial WebDAV settings are ignored instead of half-configured", () => {
+  const config = normalizeConfig({ files: { webdav: { url: "https://cloud.example.com/dav", user: "me" } } });
+  assert.equal(config.files?.webdav, undefined);
+  assert.throws(
+    () => normalizeConfig({ files: { webdav: { url: "ftp://cloud.example.com/dav", user: "u", password: "p" } } }),
+    /WebDAV folder URL must use http or https/,
+  );
+});
+
+test("the configure page offers the Nextcloud/WebDAV fields", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const page = await app.inject({ url: "/configure" });
+    assert.ok(page.body.includes('id="webdavUrl"'));
+    assert.ok(page.body.includes('id="webdavUser"'));
+    assert.ok(page.body.includes('id="webdavPass"'));
+    const script = await app.inject({ url: "/assets/configure.js" });
+    assert.ok(script.body.includes('val("webdavUrl")'), "the page assembles the WebDAV config");
+  } finally {
+    await app.close();
+  }
+});

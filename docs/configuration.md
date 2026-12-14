@@ -210,6 +210,7 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.hosters.filejoker.apiKey` | string | — | Optional FileJoker API key, only for reseller accounts that were given one. |
 | `files.hosters.keep2share` | `{ user?, password? }` | — | Keep2Share premium login. |
 | `files.hosters.tezfiles` | `{ user?, password? }` | — | TezFiles premium login. |
+| `files.webdav` | `{ url, user, password, name? }` | — | Videos on the visitor's own Nextcloud (or any WebDAV drive). Searched live for every query and streamed through the proxy with their Basic auth; nothing is written to the shared file index. `url` is the folder's WebDAV address (≤ 2048), `name` ≤ 32 labels the stream cards. An app password is recommended. |
 | `files.hosters.gofile.token` | string | — | GoFile account token. GoFile's API only serves premium accounts; without a token GoFile links open on gofile.io. |
 | `files.index` | object | — | Local hoster index settings, see below. |
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |

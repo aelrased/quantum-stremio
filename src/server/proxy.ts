@@ -11,6 +11,8 @@ export interface ProxyPayload {
   h?: Record<string, string>;
   /** force attachment */
   a?: string;
+  /** The visitor's own WebDAV drive: private (LAN/Tailscale) destinations are their point. */
+  pv?: true;
 }
 
 /**
@@ -31,12 +33,14 @@ export function proxyUrl(
   target: string,
   headers?: Record<string, string>,
   attachment?: string,
+  allowPrivate = false,
 ): string {
   const payload: ProxyPayload = {
     p: "px",
     u: target,
     ...(headers && Object.keys(headers).length ? { h: headers } : {}),
     ...(attachment ? { a: attachment } : {}),
+    ...(allowPrivate ? { pv: true as const } : {}),
   };
   return `${baseUrl}/x/${seal(payload)}`;
 }
@@ -104,9 +108,15 @@ function siteOf(host: string): string {
  * download farm on a sibling host, so credentials are kept for hosts on the same site and dropped
  * everywhere else.
  */
-async function fetchKeepingAuth(http: HttpClient, url: string, headers: Record<string, string>): Promise<Response> {
+async function fetchKeepingAuth(
+  http: HttpClient,
+  url: string,
+  headers: Record<string, string>,
+  allowPrivate = false,
+): Promise<Response> {
   // Targets can come from users' feeds and indexers: honour PRIVATE_URLS=block on every hop.
-  if (!headers.authorization) return http.raw(url, { headers, timeoutMs: 60_000, retries: 1, publicOnly: true });
+  if (!headers.authorization)
+    return http.raw(url, { headers, timeoutMs: 60_000, retries: 1, publicOnly: !allowPrivate });
   const site = siteOf(new URL(url).hostname);
   let target = url;
   let sendHeaders = headers;
@@ -117,7 +127,7 @@ async function fetchKeepingAuth(http: HttpClient, url: string, headers: Record<s
       retries: 1,
       redirect: "manual",
       throwOnError: false,
-      publicOnly: true,
+      publicOnly: !allowPrivate,
     });
     const location = response.headers.get("location");
     if (response.status < 300 || response.status >= 400 || !location) {
@@ -163,7 +173,7 @@ export async function handleProxy(req: FastifyRequest, reply: FastifyReply, deps
 
   let upstream: Response;
   try {
-    upstream = await fetchKeepingAuth(deps.http, payload.u, headers);
+    upstream = await fetchKeepingAuth(deps.http, payload.u, headers, payload.pv === true);
   } catch (error) {
     deps.logger.warn({ err: String(error), url: payload.u }, "proxy upstream failed");
     reply.code(502).send("Upstream fetch failed");

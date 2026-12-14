@@ -305,6 +305,13 @@
     setVal("k2sPass", h.keep2share?.password || "");
     setVal("tezUser", h.tezfiles?.user || "");
     setVal("tezPass", h.tezfiles?.password || "");
+    setVal("webdavUrl", files.webdav?.url || "");
+    setVal("webdavUser", files.webdav?.user || "");
+    setVal("webdavPass", files.webdav?.password || "");
+    if (files.webdav) {
+      const cloud = $("files")?.querySelector("details.more:has(#webdavUrl)");
+      if (cloud) cloud.open = true;
+    }
     if (h.filejoker?.apiKey) {
       const reseller = $("files")?.querySelector("details.more.reseller");
       if (reseller) reseller.open = true;
@@ -587,6 +594,12 @@
     else delete hosters.tezfiles;
     if ((ku && !kp) || (!ku && kp)) errors.push("K2S needs both a user and a password.");
     if ((tu && !tp) || (!tu && tp)) errors.push("TezFiles needs both a user and a password.");
+    const wdu = val("webdavUrl");
+    const wduser = val("webdavUser");
+    const wdpass = val("webdavPass");
+    if (wdu && wduser && wdpass) files.webdav = { url: wdu.replace(/\/+$/, ""), user: wduser, password: wdpass };
+    else delete files.webdav;
+    if (wdu && (!wduser || !wdpass)) errors.push("WebDAV needs the folder URL, user and password together.");
     files.hosters = hosters;
     cfg.files = files;
 
