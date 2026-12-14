@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Adult catalog searches now include tube-site scenes (PornHub, XVideos, …) as first-class
+  results for every visitor with adult enabled, not only as a fallback when few file rows match.
+  The yt-dlp fan-out runs in parallel with the file search behind a hard deadline, so cold
+  searches stay inside the performance budget.
 - An adult film or series opened from Cinemeta (an "Adult"/"Erotic" genre) searches the adult
   pool for visitors who enabled adult catalogs, instead of finding no providers.
 - Adult scene searches pass performer names as extra terms, matching scene file names

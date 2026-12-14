@@ -1,5 +1,5 @@
 import { listItems, listKey, listMetas } from "../meta/lists.js";
-import { truncate } from "../core/util.js";
+import { sleep, truncate } from "../core/util.js";
 import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
@@ -353,6 +353,39 @@ async function handleCatalogInner(
     // of them. This keeps the first rows clickable with the visitor's debrid accounts.
     const page = Math.floor(skip / 60) + 1;
     const hasProviders = metadataProviders(config).length > 0;
+    // Tube scenes stream directly through the proxy, so they belong in every search — not only as a
+    // sparse-results fallback. The yt-dlp fan-out runs in parallel with the file search behind a
+    // hard deadline; whatever answers in time is cached for the next search of the same phrase.
+    const tubeProvider = buildAdultProviders(config).find((provider) => provider.id === "web");
+    const tubeScenes: Promise<AdultScene[]> = search
+      ? (async () => {
+          if (!tubeProvider) return [];
+          try {
+            return await Promise.race([
+              tubeProvider
+                .search(
+                  search,
+                  {
+                    config,
+                    http: deps.http,
+                    logger: deps.logger,
+                    baseUrl: deps.baseUrl,
+                    signal: AbortSignal.any([AbortSignal.timeout(9_000), ...(deps.signal ? [deps.signal] : [])]),
+                  },
+                  12,
+                )
+                .catch((error) => {
+                  deps.logger.debug({ err: String(error) }, "adult tube search failed");
+                  return [] as AdultScene[];
+                }),
+              sleep(9_500).then(() => [] as AdultScene[]),
+            ]);
+          } catch (error) {
+            deps.logger.debug({ err: String(error) }, "adult tube search failed");
+            return [];
+          }
+        })()
+      : Promise.resolve([]);
     const scenes = query
       ? await adultMetadata(config, query, deps, 60)
       : await adultRecent(config, genre, deps, 60, page);
@@ -381,10 +414,12 @@ async function handleCatalogInner(
       const playable = accounts
         ? found.filter((candidate) => !candidate.hoster || hosterPlayable(candidate.hoster, config))
         : found;
-      metas = dedupe([...playable.map((candidate) => candidateToMeta(candidate, true)), ...providerScenes]).slice(
-        0,
-        60,
-      );
+      const tube = await tubeScenes;
+      metas = dedupe([
+        ...playable.map((candidate) => candidateToMeta(candidate, true)),
+        ...tube.map(sceneToMeta),
+        ...providerScenes,
+      ]).slice(0, 60);
     } else {
       const indexed = await indexedRecent(60, "adultOnly", skip, word ? { word } : {});
       const playable = accounts

@@ -218,38 +218,85 @@ test("a locked host says so honestly when the visitor's debrids do not list it",
 
 test("an adult film from Cinemeta searches the adult pool for visitors who opted in", async () => {
   const { handleStream: stream } = await import("../src/addon/stream.js");
-  const cinemeta = {
-    meta: { id: "tt0000001", type: "movie", name: "Sea Adventures", year: "2001", genres: ["Adult"] },
-  };
-  const http = fakeHttp((url) => {
-    if (url.includes("cinemeta")) return cinemeta;
-    if (url.includes("apibay.org")) {
-      return [
-        {
-          id: "1",
-          name: "Sea.Adventures.2001.XXX.720p.WEB-GROUP",
-          info_hash: "a".repeat(40),
-          seeders: "9",
-          size: "700000000",
-          category: "500",
-        },
-      ];
-    }
-    return {};
-  });
-  const adultOn = normalizeConfig({ adult: { enabled: true }, torrent: { apibay: true } });
-  const withAdult = await stream(adultOn, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
-  assert.ok(
-    withAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
-    "the adult copy is offered to visitors who enabled adult catalogs",
-  );
+  // Keep the tube search out of this test: a failing binary skips it instantly without network.
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const cinemeta = {
+      meta: { id: "tt0000001", type: "movie", name: "Sea Adventures", year: "2001", genres: ["Adult"] },
+    };
+    const http = fakeHttp((url) => {
+      if (url.includes("cinemeta")) return cinemeta;
+      if (url.includes("apibay.org")) {
+        return [
+          {
+            id: "1",
+            name: "Sea.Adventures.2001.XXX.720p.WEB-GROUP",
+            info_hash: "a".repeat(40),
+            seeders: "9",
+            size: "700000000",
+            category: "500",
+          },
+        ];
+      }
+      return {};
+    });
+    const adultOn = normalizeConfig({ adult: { enabled: true }, torrent: { apibay: true } });
+    const withAdult = await stream(adultOn, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
+    assert.ok(
+      withAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
+      "the adult copy is offered to visitors who enabled adult catalogs",
+    );
 
-  const adultOff = normalizeConfig({ torrent: { apibay: true } });
-  const withoutAdult = await stream(adultOff, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
-  assert.ok(
-    !withoutAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
-    "visitors without adult catalogs never see the adult copy",
+    const adultOff = normalizeConfig({ torrent: { apibay: true } });
+    const withoutAdult = await stream(adultOff, "movie", "tt0000001", { http, logger, baseUrl: "https://qntm.sh" });
+    assert.ok(
+      !withoutAdult.streams.some((s) => s.infoHash === "a".repeat(40)),
+      "visitors without adult catalogs never see the adult copy",
+    );
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});
+
+test("adult catalog search includes playable tube scenes beside file rows", async () => {
+  const { writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const script = join(tmpdir(), `fake-ytdlp-${process.pid}.sh`);
+  await writeFile(
+    script,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo 2026.12.12; exit 0; fi',
+      'echo \'{"entries":[{"title":"Tube Scene One","url":"https://www.pornhub.com/view_video.php?viewkey=abc","webpage_url":"https://www.pornhub.com/view_video.php?viewkey=abc","thumbnail":"https://ci.example/t.jpg","duration":120,"extractor_key":"PornHub"}]}\'',
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
   );
+  process.env.YTDLP_PATH = script;
+  try {
+    const config = normalizeConfig({ adult: { enabled: true } });
+    const result = await handleCatalog(
+      config,
+      "movie",
+      "quantum-adult",
+      { search: "tubes" },
+      {
+        http: fakeHttp(() => ({})),
+        logger,
+        baseUrl: "https://qntm.sh",
+      },
+    );
+    const tube = result.metas.filter((meta) => meta.id.startsWith("quantum:w:"));
+    assert.ok(tube.length >= 1, "tube scenes join the adult search results");
+    assert.equal(tube[0]?.name, "Tube Scene One");
+    assert.deepEqual(tube[0]?.behaviorHints, { adult: true });
+  } finally {
+    delete process.env.YTDLP_PATH;
+    await rm(script, { force: true });
+  }
 });
 
 test("the adult file catalog pages the index and has its own manifest row", async () => {

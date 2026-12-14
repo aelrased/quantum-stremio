@@ -3,7 +3,7 @@ import { rankCandidates } from "../core/scoring.js";
 import type { HttpClient } from "../core/http.js";
 import { parseReleaseName } from "../core/title.js";
 import type { Candidate, Config, Logger, SearchQuery } from "../core/types.js";
-import { uniqueBy } from "../core/util.js";
+import { sleep, uniqueBy } from "../core/util.js";
 import { checkCachedForCandidates, createDebridProviders } from "../debrid/index.js";
 import { scheduleWarmCache } from "../debrid/warm.js";
 import { buildAdultProviders, buildSources } from "../sources/index.js";
@@ -55,6 +55,27 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
   const sources = buildSources(config).filter(
     (source) => source.supports(query) && (!source.adultOnly || query.adult === true),
   );
+  // Adult queries also search the tube sites (yt-dlp) — in parallel with the other sources, behind
+  // a hard deadline: the fan-out can run a minute cold, and a stream request must answer within the
+  // search budget. Whatever finishes late still lands in the provider's 8-minute search cache.
+  const tubeScenes: Promise<AdultScene[]> = query.adult
+    ? (async () => {
+        const web = buildAdultProviders(config).find((provider) => provider.id === "web");
+        if (!web) return [];
+        try {
+          return await Promise.race([
+            web.search(query.title, sourceCtx, 12).catch((error) => {
+              ctx.logger.debug({ err: String(error) }, "adult web search failed");
+              return [] as AdultScene[];
+            }),
+            sleep(10_000).then(() => [] as AdultScene[]),
+          ]);
+        } catch (error) {
+          ctx.logger.debug({ err: String(error) }, "adult web search failed");
+          return [];
+        }
+      })()
+    : Promise.resolve([]);
   const settled = await Promise.allSettled(
     sources.map(async (source) => {
       const started = performance.now();
@@ -78,19 +99,9 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
     }
   });
 
-  if (query.adult) {
-    const web = buildAdultProviders(config).find((provider) => provider.id === "web");
-    if (web) {
-      try {
-        const scenes = await web.search(query.title, sourceCtx, 12);
-        for (const scene of scenes) {
-          const candidate = sceneToCandidate(scene, "Stream");
-          if (candidate) candidates.push(candidate);
-        }
-      } catch (error) {
-        ctx.logger.debug({ err: String(error) }, "adult web search failed");
-      }
-    }
+  for (const scene of await tubeScenes) {
+    const candidate = sceneToCandidate(scene, "Stream");
+    if (candidate) candidates.push(candidate);
   }
 
   return uniqueBy(candidates, (candidate) => candidate.key);

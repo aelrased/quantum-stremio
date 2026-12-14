@@ -88,7 +88,9 @@ function commonArgs(): string[] {
 }
 
 export async function ytdlpAvailable(): Promise<boolean> {
-  return availableCache.getOrSet("available", 5 * 60_000, async () => {
+  // Keyed by the binary path so tests (and YTDLP_PATH overrides) re-probe instead of inheriting
+  // an answer for a different binary.
+  return availableCache.getOrSet(`available:${binary()}`, 5 * 60_000, async () => {
     try {
       const { stdout } = await execFileAsync(binary(), ["--version"], { timeout: 4_000 });
       return /\d+\.\d+/.test(stdout);
