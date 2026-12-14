@@ -179,6 +179,25 @@ function resolveConfig(encoded: string | undefined, env: Config): Config {
   return effectiveConfig(user, env);
 }
 
+/**
+ * Some clients send an addon id percent-encoded (once, or twice when an already-encoded id was
+ * placed into the request path): "quantum%253Aw%253A...". Fastify decodes the path once; decode
+ * the rest so prefix matching and payload parsing see the real id.
+ */
+function normalizeAddonId(raw: string | undefined): string {
+  let id = raw ?? "";
+  for (let round = 0; round < 2 && /%[0-9a-fA-F]{2}/.test(id); round++) {
+    try {
+      const decoded = decodeURIComponent(id);
+      if (decoded === id) break;
+      id = decoded;
+    } catch {
+      break;
+    }
+  }
+  return id;
+}
+
 function parseExtra(req: FastifyRequest): CatalogExtra {
   const raw = (req.params as { extra?: string }).extra ?? "";
   const params = new URLSearchParams(raw);
@@ -648,15 +667,23 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!type) return reply.code(400).send({ err: "bad type" });
     const config = resolveConfig(params.cfg, publicConfig);
     const base = requestBaseUrl(config, req);
+    const rawId = params.id ?? "";
+    const id = normalizeAddonId(rawId);
     try {
-      const result = await handleMeta(config, type, params.id ?? "", {
+      const result = await handleMeta(config, type, id, {
         http,
-        logger: logger.child({ route: "meta", id: params.id }),
+        logger: logger.child({ route: "meta", id }),
         baseUrl: base,
       });
+      if (process.env.ADDON_DEBUG === "1") {
+        logger.info(
+          { route: "meta", type, idHead: id.slice(0, 22), reencoded: rawId !== id, ok: Boolean(result.meta) },
+          "meta request",
+        );
+      }
       sendJson(reply, result);
     } catch (error) {
-      logger.warn({ err: String(error), id: params.id }, "meta failed");
+      logger.warn({ err: String(error), id }, "meta failed");
       sendJson(reply, {});
     }
   };
@@ -670,16 +697,29 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!type) return reply.code(400).send({ err: "bad type" });
     const config = resolveConfig(params.cfg, publicConfig);
     const base = requestBaseUrl(config, req);
+    const rawId = params.id ?? "";
+    const id = normalizeAddonId(rawId);
     try {
-      const result = await handleStream(config, type, params.id ?? "", {
+      const result = await handleStream(config, type, id, {
         http,
-        logger: logger.child({ route: "stream", id: params.id }),
+        logger: logger.child({ route: "stream", id }),
         baseUrl: base,
         clientIp: req.ip,
       });
+      const detail = {
+        route: "stream",
+        type,
+        idHead: id.slice(0, 22),
+        idLen: id.length,
+        reencoded: rawId !== id,
+        streams: result.streams.length,
+        ua: String(req.headers["user-agent"] ?? "").slice(0, 52),
+      };
+      if (process.env.ADDON_DEBUG === "1") logger.info(detail, "stream request");
+      else if (result.streams.length === 0) logger.debug(detail, "stream returned no entries");
       sendJson(reply, result);
     } catch (error) {
-      logger.warn({ err: String(error), id: params.id }, "stream failed");
+      logger.warn({ err: String(error), id }, "stream failed");
       sendJson(reply, { streams: [] });
     }
   };
@@ -693,7 +733,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (!type) return reply.code(400).send({ err: "bad type" });
     const config = resolveConfig(params.cfg, publicConfig);
     if (config.subtitles === false) return sendJson(reply, { subtitles: [] });
-    const result = await handleSubtitles(http, type, params.id ?? "", undefined, resolveFilters(config).languages);
+    const id = normalizeAddonId(params.id);
+    const result = await handleSubtitles(http, type, id, undefined, resolveFilters(config).languages);
     sendJson(reply, result);
   };
 

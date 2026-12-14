@@ -756,3 +756,34 @@ test("Studios and Tags filter the adult index by release name with separator-ins
     await rm(path, { force: true });
   }
 });
+
+test("addon routes accept percent-encoded and double-encoded scene ids", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { packId } = await import("../src/core/tokens.js");
+  const sceneId = `quantum:w:${packId({
+    u: "https://www.eporner.com/video-abc/one/",
+    t: "Encoded Scene",
+    x: "Eporner",
+  })}`;
+  const config = normalizeConfig({ adult: { enabled: true } });
+  const cfg = Buffer.from(JSON.stringify(config)).toString("base64url");
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const single = encodeURIComponent(sceneId);
+    const double = encodeURIComponent(single);
+    for (const variant of [single, double]) {
+      const res = await app.inject({ url: `/${cfg}/stream/movie/${variant}.json` });
+      assert.equal(res.statusCode, 200);
+      const body = res.json() as { streams: unknown[] };
+      assert.ok(
+        body.streams.length >= 1,
+        `stream request with ${variant === double ? "double" : "single"}-encoded id answers`,
+      );
+    }
+    const meta = await app.inject({ url: `/${cfg}/meta/movie/${double}.json` });
+    const body = meta.json() as { meta?: { name?: string } };
+    assert.equal(body.meta?.name, "Encoded Scene");
+  } finally {
+    await app.close();
+  }
+});
