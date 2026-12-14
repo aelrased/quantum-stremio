@@ -324,6 +324,11 @@ async function handleCatalogInner(
     } catch (error) {
       deps.logger.debug({ err: String(error) }, "adult file catalog failed");
     }
+    // With any account configured, only rows something can actually open: a FileJoker row for a
+    // visitor whose debrids dropped the host and who has no FileJoker login is a dead end.
+    if (hasStreamAccounts(config)) {
+      candidates = candidates.filter((candidate) => !candidate.hoster || hosterPlayable(candidate.hoster, config));
+    }
     const withPreviews = candidates.map((candidate) => {
       const link = candidate.webUrl;
       if (!link) return candidate;

@@ -515,3 +515,71 @@ test("the save route explains a failed cloud download and never leaves the user 
     await app.close();
   }
 });
+
+test("the adult file catalog hides rows nothing can open when an account is configured", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-filter-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        // FileJoker is on no major debrid anymore: a dead end without a FileJoker login.
+        ...Array.from({ length: 30 }, (_, index) => ({
+          url: `https://filejoker.net/fj${String(index).padStart(6, "0")}/Scene_${index}_1080p.mp4`,
+          title: `Scene_${index}_FJ_1080p.mp4`,
+          hoster: "filejoker" as const,
+          source: "Index",
+          addedAt: now - index,
+        })),
+        // Keep2Share is listed by Real-Debrid.
+        ...Array.from({ length: 30 }, (_, index) => ({
+          url: `https://k2s.cc/file/k2s${String(index).padStart(6, "0")}/Scene_${index}_2160p.mp4`,
+          title: `Scene_K2S_${index}_2160p.mp4`,
+          hoster: "keep2share" as const,
+          source: "Index",
+          addedAt: now - 100 - index,
+        })),
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const withDebrid = normalizeConfig({
+      adult: { enabled: true },
+      files: { enabled: true },
+      debrid: { realdebrid: "RD" },
+    });
+    const supported = await handleCatalog(withDebrid, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    assert.equal(supported.metas.length, 30, "only the Real-Debrid-supported hosts remain");
+    assert.ok(
+      supported.metas.every((meta) => !meta.name.includes("_FJ_")),
+      "dead FileJoker rows are gone",
+    );
+
+    // A FileJoker login makes those rows playable again.
+    const withLogin = normalizeConfig({
+      adult: { enabled: true },
+      files: { enabled: true, hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+      debrid: { realdebrid: "RD" },
+    });
+    const withFilejoker = await handleCatalog(withLogin, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    assert.equal(withFilejoker.metas.length, 60, "the login brings the FileJoker rows back");
+    assert.ok(withFilejoker.metas.some((meta) => meta.name.includes("_FJ_")));
+
+    // Without any account, every row stays browsable (host page), as before.
+    const anonymous = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+    const all = await handleCatalog(anonymous, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    assert.equal(all.metas.length, 60);
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});

@@ -9,6 +9,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A file row now offers the providers that can actually play it first.** Opening a premium
+  file-host link (FileJoker, K2S, …) used to return only that link — or a dead "Host page" card —
+  instead of also searching torrents, magnets and NZBs for the same release. The search always
+  runs now and its results rank above the file link, which moves to the end.
+- **The adult file catalog hides dead ends.** With any account configured, rows whose host no
+  configured debrid lists and no login covers (typically FileJoker now) no longer appear; a
+  FileJoker login brings them back. The other adult rows already worked this way.
+- **A FileJoker login is now verifiable:** "Check my keys" probes the login and reports whether the
+  account is accepted, instead of leaving users guessing why nothing changed.
+- Host-page cards explain the fix: add the host login on the addon's Configure page and reinstall
+  the updated link.
 - A tube scene's stream request resolves its page directly through yt-dlp instead of running a
   full title search first: the card keeps the site name (it used to read "Stream"), playback
   starts seconds sooner, and the scene is no longer buried under unrelated torrent matches.

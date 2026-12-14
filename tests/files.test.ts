@@ -2177,3 +2177,61 @@ test("a mainstream index item gets a real detail page from Cinemeta", async () =
   assert.equal(meta?.releaseInfo, "1080p");
   assert.ok(meta?.website?.startsWith("https://k2s.cc/"), "the host page stays one click away");
 });
+
+test("playable providers rank before the premium file link on a file row", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "1",
+            name: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+            info_hash: "f".repeat(40),
+            seeders: "500",
+            size: "2000000000",
+            category: "207",
+          },
+        ],
+      };
+    }
+    return { json: {} };
+  });
+  const config = normalizeConfig({ debrid: { realdebrid: "RD" }, torrent: { apibay: true } });
+  const id = packReleaseMeta({
+    key: "web:https://k2s.cc/file/abc/Matrix.mkv",
+    title: "The.Matrix.1999.1080p.WEB-DL.mkv",
+    parsed: { title: "The.Matrix.1999.1080p.WEB-DL.mkv", cleanTitle: "The Matrix", year: 1999 },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://k2s.cc/file/abc/Matrix.mkv",
+    hoster: "keep2share",
+  });
+  const result = await handleStream(config, "movie", id, { http, logger, baseUrl: "https://qntm.sh" });
+  const cards = result.streams.map((stream) => `${stream.name} ${stream.title}`);
+  const torrentIndex = result.streams.findIndex((stream) => String(stream.title).includes("seeders"));
+  const fileIndex = result.streams.findIndex((stream) => String(stream.title).includes("K2S"));
+  assert.ok(torrentIndex >= 0, `the torrent is offered: ${cards.join(" | ")}`);
+  assert.ok(fileIndex >= 0, `the file link is still offered: ${cards.join(" | ")}`);
+  assert.ok(torrentIndex < fileIndex, "the playable torrent leads the premium file link");
+});
+
+test("the account checker validates a FileJoker login and reports a rejected one", async () => {
+  const { checkOtherAccounts } = await import("../src/debrid/account.js");
+  const config = normalizeConfig({ files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } } });
+  const good = {
+    raw: async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://filejoker.net/", "set-cookie": "xfss=abc123; path=/" },
+      }),
+  } as unknown as HttpClient;
+  const checks = await checkOtherAccounts(config, good);
+  assert.equal(checks.find((check) => check.label === "FileJoker")?.ok, true);
+
+  const bad = { raw: async () => new Response("<html>login</html>", { status: 200 }) } as unknown as HttpClient;
+  const denied = await checkOtherAccounts(config, bad);
+  assert.equal(denied.find((check) => check.label === "FileJoker")?.ok, false);
+});

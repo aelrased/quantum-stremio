@@ -332,22 +332,10 @@ export async function handleStream(
 
   if (!query) return { streams: [] };
 
-  // A playable file-host link packs everything needed. A locked one is only a seed: keep its
-  // exact link and run the normal search too, so FileJoker/K2S cannot hide the torrents, Usenet
-  // copies or other providers that can actually play the title.
-  const fixedPlayable =
-    fixed?.protocol === "web" &&
-    (fixed.direct === true ||
-      // A tube scene has no file host to unlock: its page resolves straight through yt-dlp, so
-      // play it directly instead of burying it under a title search of unrelated matches.
-      (!fixed.hoster && Boolean(fixed.webUrl)) ||
-      Boolean(
-        fixed.hoster &&
-          (!hosterNeedsDebrid(fixed.hoster) ||
-            hosterUnlockers(fixed.hoster, configuredDebrids(config)).length > 0 ||
-            hosterHasLogin(fixed.hoster, config)),
-      ));
-  if (fixed && fixedPlayable) {
+  // A tube scene or a direct file plays instantly on its own: no title search, no hoster. Every
+  // other entry (premium file links included) runs the normal search too — the comment below.
+  const directOnly = fixed?.protocol === "web" && !fixed.hoster && Boolean(fixed.webUrl);
+  if (fixed && directOnly) {
     const playback = resolvePlayback(config);
     const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];
     if (playback.downloads) {
@@ -367,7 +355,9 @@ export async function handleStream(
   });
 
   if (fixed && !candidates.some((candidate) => candidate.key === fixed.key)) {
-    candidates.unshift(fixed);
+    // Provider results (torrents, magnets, NZBs) rank first; the premium file-host link comes
+    // after them so it never crowds out something the visitor's accounts can actually stream.
+    candidates.push(fixed);
   }
 
   const playback = resolvePlayback(config);
@@ -384,8 +374,8 @@ export async function handleStream(
           name: "Quantum · Host page",
           title: hasDebrids ? `${label} · not unlocked by your debrids` : `${label} · needs debrid or login`,
           description: hasDebrids
-            ? `Your debrid accounts do not list ${label}. Open its page to download, or configure a ${label} login.`
-            : "This release is on a premium host. Open its page to download it or sign in.",
+            ? `Your debrid accounts do not list ${label}. Add a ${label} login on the addon's Configure page (then reinstall the updated link), or open its page to download.`
+            : `This release is on a premium host. Open its page to download it, or add a debrid account or a ${label} login on the addon's Configure page.`,
           externalUrl: candidate.webUrl,
           behaviorHints: { bingeGroup: "quantum-host-page" },
         });

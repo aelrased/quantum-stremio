@@ -149,6 +149,7 @@ interface AccountSettings {
   prowlarr?: { url: string; key: string };
   files?: {
     hosters?: {
+      filejoker?: { user?: string; password?: string; apiKey?: string };
       keep2share?: { user?: string; password?: string };
       tezfiles?: { user?: string; password?: string };
       gofile?: { token?: string };
@@ -217,6 +218,42 @@ export async function checkOtherAccounts(
 ): Promise<OtherCheck[]> {
   const jobs: Array<{ label: string; run: () => Promise<KeyCheck> }> = [];
   const hosters = config.files?.hosters ?? {};
+  if (hosters.filejoker?.user && hosters.filejoker.password) {
+    const { user, password } = hosters.filejoker;
+    jobs.push({
+      label: "FileJoker",
+      run: async () => {
+        // XFileSharing login: a good session answers with a redirect and an `xfss` cookie, while a
+        // rejected one comes back as the login page itself.
+        const response = await http.raw("https://filejoker.net/login", {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            accept: "text/html,application/xhtml+xml",
+            referer: "https://filejoker.net/login",
+          },
+          body: new URLSearchParams({
+            op: "login",
+            email: user,
+            login: user,
+            password,
+            redirect: "https://filejoker.net/",
+          }).toString(),
+          timeoutMs: TIMEOUT,
+          redirect: "manual",
+          throwOnError: false,
+          retries: 0,
+          signal,
+        });
+        await response.body?.cancel().catch(() => undefined);
+        const cookies = response.headers.get("set-cookie") ?? "";
+        const location = response.headers.get("location") ?? "";
+        const redirected = response.status >= 300 && response.status < 400 && !/login/i.test(location);
+        if (/xfss=/i.test(cookies) || redirected) return { ok: true };
+        return rejected(response.status >= 400 ? response.status : 401);
+      },
+    });
+  }
   if (hosters.keep2share?.user && hosters.keep2share.password) {
     const { user, password } = hosters.keep2share;
     jobs.push({ label: "K2S", run: () => k2sLogin(http, "https://keep2share.cc/api/v2", user, password, signal) });
