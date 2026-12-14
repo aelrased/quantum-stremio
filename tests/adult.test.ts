@@ -360,6 +360,29 @@ test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp"
   }
 });
 
+test("a tube scene plays directly with its site on the card, no title search", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packId } = await import("../src/core/tokens.js");
+  const sceneId = `quantum:w:${packId({
+    u: "https://www.eporner.com/video-abc123/scene-two/",
+    t: "Scene Two",
+    p: "https://img.example/epo.jpg",
+    d: 10,
+    x: "Eporner",
+  })}`;
+  // Any search or metadata request would be a bug: the fake throws on everything.
+  const http = fakeHttp(() => {
+    throw new Error("no network expected for a direct tube scene");
+  });
+  const config = normalizeConfig({ adult: { enabled: true } });
+  const result = await handleStream(config, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
+  assert.equal(result.streams.length, 2, "the direct stream and its download; no torrent search");
+  const card = result.streams[0];
+  assert.match(String(card?.title), /Eporner/, "the card names the tube site");
+  assert.ok(card?.url?.startsWith("https://qntm.sh/p/"), "the play URL is a sealed proxy token");
+  assert.ok(result.streams[1]?.url?.startsWith("https://qntm.sh/d/"), "the download entry is sealed too");
+});
+
 test("the adult file catalog pages the index and has its own manifest row", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");

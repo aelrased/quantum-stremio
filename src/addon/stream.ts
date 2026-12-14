@@ -299,6 +299,9 @@ export async function handleStream(
   const fixedPlayable =
     fixed?.protocol === "web" &&
     (fixed.direct === true ||
+      // A tube scene has no file host to unlock: its page resolves straight through yt-dlp, so
+      // play it directly instead of burying it under a title search of unrelated matches.
+      (!fixed.hoster && Boolean(fixed.webUrl)) ||
       Boolean(
         fixed.hoster &&
           (!hosterNeedsDebrid(fixed.hoster) ||

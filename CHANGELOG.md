@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- A tube scene's stream request resolves its page directly through yt-dlp instead of running a
+  full title search first: the card keeps the site name (it used to read "Stream"), playback
+  starts seconds sooner, and the scene is no longer buried under unrelated torrent matches.
 - Debrid↔host pairing now tells the truth: the built-in host lists were stale (FileJoker was
   labelled "unlocked by Real-Debrid/TorBox/AllDebrid" long after all three dropped it, so found
   content showed streams no account could open). The server now refreshes Real-Debrid's, TorBox's
