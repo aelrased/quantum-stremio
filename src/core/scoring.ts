@@ -9,6 +9,7 @@ const SOURCE_TRUST: Record<string, number> = {
   eztv: 0.04,
   tpdb: 0.05,
   stashdb: 0.04,
+  library: 0.05,
   newznab: 0.03,
   prowlarr: 0.03,
   apibay: 0.01,

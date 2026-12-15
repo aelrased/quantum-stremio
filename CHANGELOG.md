@@ -108,6 +108,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Your debrid library now feeds stream searches (opt-in):** with Configure → "Your debrid
+  library" enabled, finished downloads in Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud
+  are matched against searches and offered as cached stream entries (💾 badge, played from the
+  account that holds them, deduped across accounts). Listings are read-only and cached per account
+  for five minutes.
+- **Usenet auto-cache:** found NZB releases are now warmed on Usenet-capable attached accounts
+  (TorBox, Offcloud) like torrents, so the next search finds them downloaded and ready to play.
 - **Far more hosts play through Real-Debrid, TorBox, Offcloud, Debrid-Link and Premiumize:**
   the hoster registry grew from ~20 to ~170 hosts (150+ premium hosts unlocked through debrid
   accounts) — including Mega, Dropbox, Google Drive,

@@ -5,6 +5,7 @@ import { parseReleaseName } from "../core/title.js";
 import type { Candidate, Config, Logger, SearchQuery } from "../core/types.js";
 import { sleep, uniqueBy } from "../core/util.js";
 import { checkCachedForCandidates, createDebridProviders } from "../debrid/index.js";
+import { libraryCandidates } from "../debrid/library.js";
 import { scheduleWarmCache } from "../debrid/warm.js";
 import { buildAdultProviders, buildSources } from "../sources/index.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
@@ -76,6 +77,20 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
         }
       })()
     : Promise.resolve([]);
+  // The visitor's own debrid libraries (opt-in via `library: true`) join the search as already
+  // cached releases, so content they already downloaded can play without waiting on a download.
+  const library: Promise<Candidate[]> =
+    config.library === true
+      ? libraryCandidates(config, query, {
+          http: ctx.http,
+          logger: ctx.logger,
+          baseUrl: ctx.baseUrl,
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+        }).catch((error) => {
+          ctx.logger.debug({ err: String(error) }, "library search failed");
+          return [] as Candidate[];
+        })
+      : Promise.resolve([]);
   const settled = await Promise.allSettled(
     sources.map(async (source) => {
       const started = performance.now();
@@ -103,6 +118,7 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
     const candidate = sceneToCandidate(scene, "Stream");
     if (candidate) candidates.push(candidate);
   }
+  for (const candidate of await library) candidates.push(candidate);
 
   return uniqueBy(candidates, (candidate) => candidate.key);
 }

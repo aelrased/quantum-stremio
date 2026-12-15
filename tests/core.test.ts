@@ -1070,6 +1070,83 @@ test("a failed auto-cache hand-off is retried on a later search", async () => {
   assert.ok(asked.length > before, "the retry actually reaches the provider");
 });
 
+test("auto-cache warms NZBs on Usenet-capable attached accounts", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      const path = new URL(url).pathname;
+      asked.push(path);
+      if (path.includes("/api/cloud")) return { requestId: "oc-1" };
+      return {};
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const config = normalizeConfig({
+    debrid: { realdebrid: "RDKEY", offcloud: "OCKEY" },
+    playback: { autoCacheLimit: 1 },
+  });
+  const nzb = candidate({
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    protocol: "nzb",
+    infoHash: undefined,
+    key: "nzb:matrix",
+    nzbUrl: "https://nzb.example/matrix.nzb",
+  });
+  assert.equal(scheduleWarmCache(config, [nzb], { http, logger, baseUrl: "https://qntm.sh" }), 1);
+  assert.equal(nzb.warming, true);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(
+    asked.some((path) => path.includes("/api/cloud")),
+    "Offcloud receives the NZB",
+  );
+  assert.ok(!asked.some((path) => path.includes("real-debrid")), "Torrent-only providers skip NZBs");
+});
+
+test("opt-in debrid library items join stream searches as cached releases", async () => {
+  const { libraryCandidates, resetLibrarySearchCacheForTests } = await import("../src/debrid/library.js");
+  resetLibrarySearchCacheForTests();
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const hash = "a".repeat(40);
+  const other = "b".repeat(40);
+  const http = {
+    json: async (url: string) => {
+      if (url.includes("real-debrid.com") && url.includes("/torrents?limit=100")) {
+        return [
+          { id: "1", status: "downloaded", filename: "The.Matrix.1999.1080p.BluRay.x264-GRP.mkv", hash },
+          { id: "2", status: "downloaded", filename: "Completely.Other.Film.2020.1080p.mkv", hash: other },
+        ];
+      }
+      return [];
+    },
+  } as never;
+  const config = normalizeConfig({ library: true, debrid: { realdebrid: "RD-LIB-TEST" } });
+  const found = await libraryCandidates(
+    config,
+    { type: "movie", title: "The Matrix", year: 1999 },
+    { http, logger: logger as never, baseUrl: "https://qntm.sh" },
+  );
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.infoHash, hash);
+  assert.equal(found[0]?.protocol, "torrent");
+  assert.deepEqual(found[0]?.cachedBy, ["realdebrid"]);
+  assert.match(found[0]?.sourceLabel ?? "", /library/i);
+  const optOut = normalizeConfig({ debrid: { realdebrid: "RD-LIB-TEST" } });
+  assert.equal(
+    (
+      await libraryCandidates(
+        optOut,
+        { type: "movie", title: "The Matrix" },
+        { http, logger: logger as never, baseUrl: "https://qntm.sh" },
+      )
+    ).length,
+    0,
+    "library search stays opt-in",
+  );
+  resetLibrarySearchCacheForTests();
+});
+
 test("the configure page exposes the auto-cache limit setting", async () => {
   const { configurePage } = await import("../src/server/pages.js");
   const html = configurePage(normalizeConfig({}), "https://qntm.sh");

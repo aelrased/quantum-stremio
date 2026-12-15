@@ -220,6 +220,11 @@ export const offcloudProvider: DebridProvider = {
   supportsCacheCheck: true,
   /** Auto-cache: hand the magnet to Offcloud's cloud so it starts downloading it. */
   async warm(candidate, ctx) {
+    if (candidate.protocol === "nzb") {
+      if (!candidate.nzbUrl) return;
+      await addCloud(ctx, candidate.nzbUrl);
+      return;
+    }
     if (candidate.protocol !== "torrent") return;
     const hash = candidate.infoHash ?? hashFromUrl(candidate.magnet);
     const magnet =

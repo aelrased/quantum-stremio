@@ -424,6 +424,12 @@ export const torboxProvider: DebridProvider = {
   supportsUsenet: true,
   supportsCacheCheck: true,
   async warm(candidate, ctx) {
+    if (candidate.protocol === "nzb") {
+      if (!candidate.nzbUrl) return;
+      await createUsenet(ctx, candidate);
+      listCache.clear();
+      return;
+    }
     if (candidate.protocol !== "torrent") return;
     const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
     const magnet =
