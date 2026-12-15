@@ -5,6 +5,7 @@ import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
 import { adultEnabled, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
+import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import {
@@ -198,17 +199,29 @@ async function adultMetadata(config: Config, query: string, deps: CatalogDeps, l
 }
 
 function candidateToMeta(candidate: Candidate, adult = candidate.adult === true): AddonMeta {
-  const tags = candidate.tags?.slice(0, adult ? 4 : 5) ?? [];
+  const detection = adult ? detectAdultRelease(candidate.title) : undefined;
+  const tags = (candidate.tags?.length ? candidate.tags : (detection?.tags ?? [])).slice(0, adult ? 4 : 5);
+  const genres = adult
+    ? [...new Set(["Adult", ...(detection?.studio ? [detection.studio] : []), ...tags])].slice(0, 6)
+    : tags.length
+      ? tags
+      : [candidate.sourceLabel];
+  // Adult rows carry a readable line (studio, tags and resolution) instead of a bare filename.
+  const summary = adult
+    ? [adultTagLine(detection ?? { tags: [] }), candidate.parsed.quality].filter(Boolean).join(" · ")
+    : "";
+  const description = candidate.description ?? (summary || undefined);
   return {
-    id: packReleaseMeta(candidate),
+    // Adult rows always pack the adult flag so their detail page keeps the adult meta path.
+    id: packReleaseMeta(adult && !candidate.adult ? { ...candidate, adult: true } : candidate),
     type: "movie",
     name: candidate.title,
     ...(candidate.poster ? { poster: candidate.poster } : {}),
-    ...(candidate.description ? { description: truncate(candidate.description, 700) } : {}),
+    ...(description ? { description: truncate(description, 700) } : {}),
     ...(candidate.year ? { year: String(candidate.year) } : {}),
     ...(candidate.performers?.length ? { cast: candidate.performers } : {}),
     ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
-    genres: adult ? ["Adult", ...tags] : tags.length ? tags : [candidate.sourceLabel],
+    genres,
     ...(adult ? { behaviorHints: { adult: true } } : {}),
   };
 }
@@ -387,7 +400,8 @@ async function handleCatalogInner(
       if (!link) return candidate;
       const fromIndex = candidate.sourceId === "index" ? candidate.poster : undefined;
       if (!fromIndex && (candidate.poster || !hasHostPreview(link))) return candidate;
-      return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex) };
+      // A dead index image falls back to the neutral 18+ cover instead of a broken tile.
+      return { ...candidate, poster: previewProxyUrl(deps.baseUrl, link, fromIndex, "adult") };
     });
     return { metas: withPreviews.slice(0, 60).map((candidate) => candidateToMeta(candidate, true)) };
   }

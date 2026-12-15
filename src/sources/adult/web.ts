@@ -5,6 +5,7 @@ import type { HttpClient } from "../../core/http.js";
 import { parseReleaseName } from "../../core/title.js";
 import { packId, unpackId } from "../../core/tokens.js";
 import { decodeHtmlEntities, sleep } from "../../core/util.js";
+import { canonicalAdultTag, detectAdultRelease } from "../../core/adult-detect.js";
 import type { Config } from "../../core/types.js";
 import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
 import { adultSites } from "../../core/config.js";
@@ -123,6 +124,10 @@ interface FlatEntry {
   extractor?: string;
   extractor_key?: string;
   _type?: string;
+  /** Site-provided tags/keywords (RedTube tags, Eporner keywords). */
+  tags?: string[];
+  /** 0-10 rating when the site provides one. */
+  rating?: number;
 }
 
 interface FlatPlaylist {
@@ -135,12 +140,29 @@ function sceneFromEntry(entry: FlatEntry, siteKey: string): AdultScene | undefin
   const title = entry.title ? decodeHtmlEntities(entry.title).trim() : undefined;
   if (!pageUrl || !/^https?:/i.test(pageUrl) || !title) return undefined;
   const extractor = entry.extractor_key ?? entry.extractor ?? SITES[siteKey]?.label ?? siteKey;
+  // Site keywords plus detection from the title give every scene its real tags.
+  const detected = detectAdultRelease(title);
+  const tags = [
+    ...new Set(
+      [...(entry.tags ?? []), ...detected.tags]
+        .map((tag) => canonicalAdultTag(tag))
+        .filter((tag): tag is string => Boolean(tag)),
+    ),
+  ].slice(0, 6);
+  const rawRating =
+    entry.rating !== undefined && Number.isFinite(entry.rating) && entry.rating > 0 ? entry.rating : undefined;
+  const rating =
+    rawRating !== undefined
+      ? Math.round(Math.min(10, rawRating > 10 ? rawRating / 10 : rawRating) * 10) / 10
+      : undefined;
   const sceneId = `quantum:w:${packId({
     u: pageUrl,
     t: title,
     ...(entry.thumbnail ? { p: entry.thumbnail } : {}),
     ...(entry.duration ? { d: Math.round(entry.duration / 60) } : {}),
     x: extractor,
+    ...(tags.length ? { g: tags } : {}),
+    ...(rating !== undefined ? { r: rating } : {}),
   })}`;
   const parsed = parseReleaseName(title);
   return {
@@ -151,7 +173,8 @@ function sceneFromEntry(entry: FlatEntry, siteKey: string): AdultScene | undefin
     ...(entry.duration ? { durationMinutes: Math.round(entry.duration / 60) } : {}),
     ...(parsed.year ? { year: parsed.year } : {}),
     performers: [],
-    tags: [],
+    tags,
+    ...(rating !== undefined ? { rating } : {}),
     webUrl: pageUrl,
     extractor,
     url: pageUrl,
@@ -181,7 +204,16 @@ const API_SITES: Record<string, ApiSite> = {
     label: "RedTube",
     async search(http, query, limit) {
       const data = await http.json<{
-        videos?: Array<{ video?: { title?: string; url?: string; thumb?: string; duration?: string } }>;
+        videos?: Array<{
+          video?: {
+            title?: string;
+            url?: string;
+            thumb?: string;
+            duration?: string;
+            rating?: string | number;
+            tags?: Array<{ tag_name?: string }>;
+          };
+        }>;
       }>(
         `https://api.redtube.com/?data=redtube.Videos.searchVideos&search=${encodeURIComponent(
           query,
@@ -191,14 +223,22 @@ const API_SITES: Record<string, ApiSite> = {
       return (data?.videos ?? [])
         .map(({ video }) => video)
         .filter((video): video is NonNullable<typeof video> => Boolean(video))
-        .map((video) => ({
-          title: video.title,
-          url: video.url,
-          webpage_url: video.url,
-          thumbnail: video.thumb,
-          duration: durationToSeconds(video.duration),
-          extractor_key: "RedTube",
-        }));
+        .map((video) => {
+          const rating = Number(video.rating);
+          return {
+            title: video.title,
+            url: video.url,
+            webpage_url: video.url,
+            thumbnail: video.thumb,
+            duration: durationToSeconds(video.duration),
+            extractor_key: "RedTube",
+            tags: (video.tags ?? [])
+              .map((tag) => canonicalAdultTag(tag?.tag_name ?? ""))
+              .filter((tag): tag is string => Boolean(tag))
+              .slice(0, 6),
+            rating: Number.isFinite(rating) && rating > 0 ? rating / 10 : undefined,
+          };
+        });
     },
   },
   eporner: {
@@ -214,6 +254,9 @@ interface EpornerVideo {
   url?: string;
   length_sec?: number;
   default_thumb?: { src?: string };
+  keywords?: string;
+  /** Eporner's own rating, out of 5 (0 when unrated). */
+  rate?: string;
 }
 
 /** Eporner's JSON API: search with `order=relevance`, or browse with `order=top` and `query=`. */
@@ -229,14 +272,23 @@ async function epornerEntries(
     timeoutMs: 10_000,
     headers: { "user-agent": USER_AGENT },
   });
-  return (data?.videos ?? []).map((video) => ({
-    title: video.title,
-    url: video.url,
-    webpage_url: video.url,
-    thumbnail: video.default_thumb?.src,
-    duration: video.length_sec,
-    extractor_key: "Eporner",
-  }));
+  return (data?.videos ?? []).map((video) => {
+    const rate = Number(video.rate);
+    return {
+      title: video.title,
+      url: video.url,
+      webpage_url: video.url,
+      thumbnail: video.default_thumb?.src,
+      duration: video.length_sec,
+      extractor_key: "Eporner",
+      tags: (video.keywords ?? "")
+        .split(",")
+        .map((tag) => canonicalAdultTag(tag))
+        .filter((tag): tag is string => Boolean(tag))
+        .slice(0, 6),
+      rating: Number.isFinite(rate) && rate > 0 ? Math.min(10, rate * 2) : undefined,
+    };
+  });
 }
 
 async function apiSearch(siteKey: string, query: string, limit: number, ctx: SourceContext): Promise<AdultScene[]> {

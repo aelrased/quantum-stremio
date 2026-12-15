@@ -940,3 +940,160 @@ test("cached-only filtering keeps web links but drops uncached torrents", async 
     "web links survive cached-only; uncached torrents are hidden",
   );
 });
+
+test("adult release detection finds studio and tags with separator-insensitive matching", async () => {
+  const { detectAdultRelease, titleHasPhrase } = await import("../src/core/adult-detect.js");
+  const a = detectAdultRelease("Brazzers.Exxtra.25.02.11.Melissa.Stratton.Big.Tits.Anal.1080p.mp4");
+  assert.equal(a.studio, "Brazzers");
+  assert.ok(a.tags.includes("Big Tits") && a.tags.includes("Anal"));
+  const rk = detectAdultRelease("RealityKings.Sizzling.Summer.MILF.1080p.mp4");
+  assert.equal(rk.studio, "Reality Kings", "spaces and joined studio names match the same brand");
+  assert.ok(rk.tags.includes("MILF"));
+  const of = detectAdultRelease("Only.Fans.Megapack.1080p.mp4");
+  assert.equal(of.studio, "OnlyFans");
+  const canal = detectAdultRelease("Canal.Boat.Analysis.1080p.mp4");
+  assert.ok(!canal.tags.includes("Anal"), "no false positive on Canal or Analysis");
+  assert.equal(titleHasPhrase("RealityKings.Summer", "Reality Kings"), true);
+});
+
+test("adult rows get studio/tag genres, a readable description and the cover fallback", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { handleMeta } = await import("../src/addon/meta.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-art-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/art0000001/art.mp4",
+          title: "Brazzers.Exxtra.25.02.11.Melissa.Stratton.Big.Tits.Anal.1080p.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const config = normalizeConfig({ adult: { enabled: true }, files: { enabled: true } });
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const page = await handleCatalog(config, "movie", "quantum-adult-files", { skip: 0 }, deps);
+    const meta = page.metas[0];
+    assert.ok(meta?.genres?.includes("Adult"));
+    assert.ok(meta?.genres?.includes("Brazzers"), `studio in genres: ${meta?.genres}`);
+    assert.ok(meta?.genres?.includes("Big Tits") && meta?.genres?.includes("Anal"));
+    assert.match(String(meta?.description), /Brazzers/);
+    assert.match(String(meta?.description), /Anal/);
+    assert.match(String(meta?.description), /Big Tits/);
+    assert.match(String(meta?.description), /1080p/);
+    assert.equal(meta?.poster, "https://qntm.sh/assets/adult-cover.png");
+
+    // The detail page carries the same readable line plus size and hoster.
+    const detail = await handleMeta(config, "movie", meta!.id, deps);
+    assert.match(String(detail.meta?.description), /Brazzers/);
+    assert.match(String(detail.meta?.description), /Big Tits/);
+    assert.match(String(detail.meta?.description), /FileJoker/);
+    assert.ok(detail.meta?.genres?.includes("Brazzers"));
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
+test("tube scenes carry keywords/rating into the id and detail page, with preview fallback", async () => {
+  const { createWebAdultProvider } = await import("../src/sources/adult/web.js");
+  const { handleMeta } = await import("../src/addon/meta.js");
+  const { unpackWebScene } = await import("../src/sources/adult/tpdb.js");
+  const { previewProxyUrl } = await import("../src/core/images.js");
+  const { buildServer } = await import("../src/server/app.js");
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const http = fakeHttp((url) => {
+      if (url.includes("api.redtube.com")) {
+        return {
+          videos: [
+            {
+              video: {
+                title: "Brazzers Scene",
+                url: "https://www.redtube.com/12345",
+                thumb: "https://img.example/rt.jpg",
+                duration: "10:00",
+                rating: "96.3",
+                tags: [{ tag_name: "brazzers" }, { tag_name: "big tits" }],
+              },
+            },
+          ],
+        };
+      }
+      if (url.includes("eporner.com/api/v2")) {
+        return {
+          videos: [
+            {
+              title: "Threesome 35",
+              url: "https://www.eporner.com/video-abc/threesome-35/",
+              length_sec: 900,
+              default_thumb: { src: "https://img.example/ep.jpg" },
+              keywords: "threesome, bdsm, big tits",
+              rate: "4.5",
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    const config = normalizeConfig({ adult: { enabled: true } });
+    const provider = createWebAdultProvider();
+    const scenes = await provider.search("test", { config, http, logger, baseUrl: "https://qntm.sh" }, 10);
+    const rt = scenes.find((scene) => scene.extractor === "RedTube");
+    const ep = scenes.find((scene) => scene.extractor === "Eporner");
+    assert.ok(rt && ep, "both API scenes found");
+    assert.ok(rt?.tags.includes("Brazzers") && rt?.tags.includes("Big Tits"));
+    assert.equal(rt?.rating, 9.6);
+    assert.ok(ep?.tags.includes("Threesome") && ep?.tags.includes("BDSM"));
+    assert.equal(ep?.rating, 9, "Eporner's 5-point rate maps to a 10-point rating");
+
+    const packed = unpackWebScene(ep!.id);
+    assert.deepEqual(packed?.tags?.slice(0, 2), ["Threesome", "BDSM"]);
+    assert.equal(packed?.rating, 9);
+    const meta = await handleMeta(config, "movie", ep!.id, { http, logger, baseUrl: "https://qntm.sh" });
+    assert.match(String(meta.meta?.description), /Tags: Threesome, BDSM/);
+    assert.ok(meta.meta?.genres?.includes("Threesome"));
+    assert.equal(meta.meta?.imdbRating, "9.0");
+
+    // A dead preview image on an adult row redirects to the neutral cover instead of a 404 tile.
+    const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });
+    try {
+      const token =
+        previewProxyUrl(
+          "https://qntm.sh",
+          "https://filejoker.net/x/y.mp4",
+          "https://img.example/dead.jpg",
+          "adult",
+        ).split("/files/preview/")[1] ?? "";
+      const res = await app.inject({ url: `/files/preview/${token}` });
+      assert.equal(res.statusCode, 302);
+      assert.match(String(res.headers.location), /\/assets\/adult-cover\.png$/);
+      const plainToken =
+        previewProxyUrl("https://qntm.sh", "https://rapidgator.net/file/x/y.mp4", "https://img.example/dead.jpg").split(
+          "/files/preview/",
+        )[1] ?? "";
+      const plain = await app.inject({ url: `/files/preview/${plainToken}` });
+      assert.notEqual(plain.statusCode, 302, "non-adult previews keep the 404 behaviour");
+    } finally {
+      await app.close();
+    }
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});

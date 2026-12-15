@@ -2,6 +2,9 @@ import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/ty
 import type { HttpClient } from "../core/http.js";
 import { createCache, cacheKey } from "../core/cache.js";
 import { normalizeText } from "../core/title.js";
+import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
+import { formatBytes } from "../core/util.js";
+import { hosterLabel } from "../sources/hosters/index.js";
 import { fetchCinemetaMeta, searchCinemeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { posterQueryFor } from "../server/posters.js";
@@ -77,6 +80,11 @@ async function handleMetaInner(
   if (id.startsWith("quantum:w:")) {
     const scene = unpackWebScene(id);
     if (!scene) return {};
+    const tags = scene.tags ?? [];
+    const genres = [...new Set(["Adult", ...(scene.extractor ? [scene.extractor] : []), ...tags])].slice(0, 6);
+    const rating = scene.rating
+      ? Math.min(10, scene.rating > 10 ? scene.rating / 10 : scene.rating).toFixed(1)
+      : undefined;
     return {
       meta: {
         id,
@@ -87,10 +95,13 @@ async function handleMetaInner(
         ...(scene.url
           ? {
               website: scene.url,
-              description: `Full scene on ${scene.extractor ?? "the source site"}.`,
+              description: `Full scene on ${scene.extractor ?? "the source site"}.${
+                tags.length ? ` Tags: ${tags.join(", ")}.` : ""
+              }`,
             }
           : {}),
-        genres: scene.extractor ? ["Adult", scene.extractor] : ["Adult"],
+        ...(rating ? { imdbRating: rating } : {}),
+        genres,
       },
     };
   }
@@ -98,7 +109,30 @@ async function handleMetaInner(
   if (id.startsWith("quantum:r:")) {
     const candidate = unpackReleaseMeta(id);
     if (!candidate) return {};
-    const extra = candidate.adult ? undefined : await cinemetaForRelease(candidate, deps);
+    const isAdult = Boolean(candidate.adult || candidate.parsed.adult);
+    const extra = isAdult ? undefined : await cinemetaForRelease(candidate, deps);
+    const detection = isAdult ? detectAdultRelease(candidate.title) : undefined;
+    const adultGenres = isAdult
+      ? [
+          ...new Set([
+            "Adult",
+            ...(detection?.studio ? [detection.studio] : []),
+            ...(candidate.tags ?? []),
+            ...(detection?.tags ?? []),
+          ]),
+        ].slice(0, 6)
+      : [];
+    const adultDescription = isAdult
+      ? (candidate.description ??
+        [
+          adultTagLine(detection ?? { tags: [] }),
+          candidate.parsed.quality,
+          candidate.size ? formatBytes(candidate.size) : undefined,
+          candidate.hoster ? hosterLabel(candidate.hoster) : undefined,
+        ]
+          .filter(Boolean)
+          .join(" · "))
+      : "";
     return {
       meta: {
         id,
@@ -107,7 +141,13 @@ async function handleMetaInner(
         ...((candidate.poster ?? extra?.poster) ? { poster: candidate.poster ?? extra?.poster } : {}),
         ...(extra?.background ? { background: extra.background } : {}),
         ...(extra?.logo ? { logo: extra.logo } : {}),
-        ...(extra?.description ? { description: extra.description } : {}),
+        ...(isAdult
+          ? adultDescription
+            ? { description: adultDescription }
+            : {}
+          : extra?.description
+            ? { description: extra.description }
+            : {}),
         ...(extra?.released ? { released: extra.released } : {}),
         ...((candidate.parsed.quality ?? extra?.releaseInfo)
           ? { releaseInfo: candidate.parsed.quality ?? extra?.releaseInfo }
@@ -115,10 +155,10 @@ async function handleMetaInner(
         ...(candidate.year ? { year: String(candidate.year) } : extra?.year ? { year: extra.year } : {}),
         ...(extra?.genres?.length
           ? { genres: extra.genres }
-          : candidate.tags?.length
-            ? { genres: candidate.tags.slice(0, 5) }
-            : candidate.adult
-              ? { genres: ["Adult"] }
+          : isAdult
+            ? { genres: adultGenres }
+            : candidate.tags?.length
+              ? { genres: candidate.tags.slice(0, 5) }
               : {}),
         ...(extra?.cast?.length
           ? { cast: extra.cast }

@@ -78,6 +78,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Richer adult rows — art, description and detection:** studio and tag detection from release
+  names (Brazzers, Reality Kings, OnlyFans, Anal, Big Tits, MILF, …) now feeds catalog genres and
+  detail pages: adult rows get a readable line ("Brazzers · Anal · Big Tits · 1080p", plus size and
+  hoster on the detail page) instead of a bare filename. Eporner keywords/rating and RedTube
+  tags/rating travel into the packed scene id, genres and rating. Dead preview images on adult
+  rows fall back to the neutral 18+ cover instead of a broken tile.
 - **Filter tube sites out of Stremio streams:** Configure → Adult → "Tube sites used in Stremio streams"
   has a toggle per site (PornHub, XVideos, Eporner, …). Unticking Eporner filters its scenes out
   of adult searches and the Tube row while FileJoker links, torrents and Usenet results stay. The

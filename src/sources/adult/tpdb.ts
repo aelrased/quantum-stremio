@@ -240,23 +240,38 @@ export function packWebScene(scene: AdultScene): string {
     p: scene.poster,
     d: scene.durationMinutes,
     x: scene.extractor,
+    ...(scene.tags?.length ? { g: scene.tags.slice(0, 6) } : {}),
+    ...(scene.rating ? { r: scene.rating } : {}),
   })}`;
 }
 
-export function unpackWebScene(
-  id: string,
-): { url: string; title: string; poster?: string; duration?: number; extractor?: string } | undefined {
+export function unpackWebScene(id: string):
+  | {
+      url: string;
+      title: string;
+      poster?: string;
+      duration?: number;
+      extractor?: string;
+      tags?: string[];
+      rating?: number;
+    }
+  | undefined {
   if (!id.startsWith("quantum:w:")) return undefined;
-  const payload = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string }>(
+  const payload = unpackId<{ u?: string; t?: string; p?: string; d?: number; x?: string; g?: unknown; r?: unknown }>(
     id.slice("quantum:w:".length),
   );
   if (!payload?.u || !payload.t) return undefined;
+  const tags = Array.isArray(payload.g)
+    ? payload.g.filter((tag): tag is string => typeof tag === "string" && tag.length > 0).slice(0, 6)
+    : [];
   return {
     url: payload.u,
     title: payload.t,
     ...(payload.p ? { poster: payload.p } : {}),
     ...(payload.d ? { duration: payload.d } : {}),
     ...(payload.x ? { extractor: payload.x } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(typeof payload.r === "number" && Number.isFinite(payload.r) && payload.r > 0 ? { rating: payload.r } : {}),
   };
 }
 

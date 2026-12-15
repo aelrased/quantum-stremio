@@ -1235,7 +1235,16 @@ ${items
     const image =
       (smaller ? await fetchProxiedImage(smaller, { ...ctx, store: false, maxBytes: PREVIEW_MAX_BYTES }) : undefined) ??
       (source ? await fetchProxiedImage(source, { ...ctx, store: false, maxBytes: PREVIEW_MAX_BYTES }) : undefined);
-    if (!image) return reply.code(404).header("cache-control", "public, max-age=3600").send("No preview");
+    if (!image) {
+      // Adult rows fall back to the neutral 18+ cover instead of a broken poster tile.
+      if (preview.fallback === "adult") {
+        return reply
+          .code(302)
+          .header("cache-control", "public, max-age=3600")
+          .redirect(`${requestBaseUrl(envConfig, req)}/assets/adult-cover.png`);
+      }
+      return reply.code(404).header("cache-control", "public, max-age=3600").send("No preview");
+    }
     return reply.header("content-type", image.type).header("cache-control", "public, max-age=86400").send(image.data);
   });
 
