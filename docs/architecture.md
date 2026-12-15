@@ -119,10 +119,12 @@ reason.
   are added and polled until a link is ready.
 - **File hosters** ([`src/sources/hosters/index.ts`](../src/sources/hosters/index.ts)): GoFile and
   Pixeldrain via their APIs; premium hosts through the debrid providers that still list them
-  ([debrid-hosts](../src/sources/hosters/debrid-hosts.ts) keeps the pairing in step with the
-  providers' published host lists), then the hoster API or account login (if one is configured),
-  then the file page; Bunkr, Turbo.cr, StreamTape, DoodStream,
-  MixDrop, VOE and generic pages by extracting the media URL. Results are cached for 20 minutes.
+  ([debrid-hosts](../src/sources/hosters/debrid-hosts.ts) refreshes Real-Debrid, TorBox, AllDebrid,
+  Debrid-Link and Premiumize's public host lists every six hours and keeps Offcloud on its
+  documented list), then the hoster API or account login (if one is configured), then the file
+  page; Bunkr, Turbo.cr, StreamTape, DoodStream, MixDrop, VOE and generic pages by extracting the
+  media URL, falling back to a debrid web download when the scrape fails and a configured provider
+  lists the free host. Results are cached for 20 minutes.
 - **Direct web media** (Internet Archive, direct MP4/M3U8): returned as-is with suitable headers.
 - **Adult web scenes:** resolved with `yt-dlp` on demand and proxied with the right `Referer`.
 

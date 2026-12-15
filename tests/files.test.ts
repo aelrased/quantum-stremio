@@ -68,6 +68,25 @@ test("recognises the supported file hosters", () => {
   assert.equal(hosterIdForUrl("https://turbo.cr/abc123"), "turbo");
   assert.equal(hosterIdForUrl("https://porndd.com/video/1/abc/"), "porndd");
   assert.equal(hosterIdForUrl("https://example.com/video"), undefined);
+  // The wider host set Real-Debrid / TorBox / AllDebrid unlock, plus their common aliases.
+  assert.equal(hosterIdForUrl("https://mega.nz/file/AbC#key"), "mega");
+  assert.equal(hosterIdForUrl("https://mega.io/file/AbC"), "mega");
+  assert.equal(hosterIdForUrl("https://clicknupload.me/abcdef123456"), "clicknupload");
+  assert.equal(hosterIdForUrl("https://filer.net/file/abc"), "filer");
+  assert.equal(hosterIdForUrl("https://dropbox.com/s/abc/Scene.mp4"), "dropbox");
+  assert.equal(hosterIdForUrl("https://drive.google.com/file/d/abc/view"), "gdrive");
+  assert.equal(hosterIdForUrl("https://isra.cloud/abc"), "isracloud");
+  assert.equal(hosterIdForUrl("https://rapidgator.asia/file/abc"), "rapidgator");
+  assert.equal(hosterIdForUrl("https://dfichiers.com/abc"), "1fichier");
+  assert.equal(hosterIdForUrl("https://hitf.cc/abc"), "hitfile");
+  assert.equal(hosterIdForUrl("https://turbobit.cloud/abc"), "turbobit");
+  assert.equal(hosterIdForUrl("https://torbobit.net/abc"), "turbobit");
+  assert.equal(hosterIdForUrl("https://worldbytez.xyz/abc"), "worldbytez");
+  assert.equal(hosterIdForUrl("https://pixeldrain.dev/u/AbCd1234"), "pixeldrain");
+  assert.equal(hosterIdForUrl("https://bunkr.pk/v/abc"), "bunkr");
+  assert.equal(hosterIdForUrl("https://strcloud.in/abc"), "streamtape");
+  assert.equal(hosterIdForUrl("https://mixdrop.ag/abc"), "mixdrop");
+  assert.equal(hosterIdForUrl("https://4shared.com/video/abc"), "4shared");
 });
 
 test("extracts and dedupes hoster links from forum text", () => {
@@ -83,6 +102,34 @@ test("extracts and dedupes hoster links from forum text", () => {
     ["filejoker", "keep2share", "gofile", "bunkr"],
   );
   assert.equal(links[0]?.url, "https://filejoker.net/abc123xyz/Scene.1080p.mp4");
+});
+
+test("extracts the wider debrid host set and keeps Mega's key fragment", () => {
+  const text = `
+    <a href="https://mega.nz/file/AbCdEf123#SecretKey456">MEGA</a>
+    <a href="https://clicknupload.me/abc123def456/Scene.1080p.mkv">ClicknUpload</a>
+    <a href="https://filer.net/file/xyz789/Scene.mp4">Filer</a>
+    <a href="https://dropbox.com/s/abc123/Scene.1080p.mkv?dl=0">Dropbox</a>
+  `;
+  const links = extractHosterLinks(text);
+  assert.deepEqual(
+    links.map((link) => link.hoster),
+    ["mega", "clicknupload", "filer", "dropbox"],
+  );
+  assert.equal(links[0]?.url, "https://mega.nz/file/AbCdEf123#SecretKey456");
+  // Mega needs the fragment to decrypt; other hosts drop tracking fragments.
+  assert.equal(
+    normalizeFileUrl("https://mega.nz/file/AbCdEf123#SecretKey456"),
+    "https://mega.nz/file/AbCdEf123#SecretKey456",
+  );
+  assert.equal(normalizeFileUrl("https://filer.net/file/xyz789#top"), "https://filer.net/file/xyz789");
+  assert.equal(isIndexableFileUrl("https://mega.nz/file/AbCdEf123#SecretKey456"), true);
+  assert.equal(isIndexableFileUrl("https://mega.nz/"), false);
+  assert.equal(isIndexableFileUrl("https://drive.google.com/file/d/AbCdEf123/view"), true);
+  assert.equal(isIndexableFileUrl("https://docs.google.com/document/d/abc/edit"), false);
+  assert.equal(isIndexableFileUrl("https://dropbox.com/s/abc123/Scene.mkv"), true);
+  assert.equal(isIndexableFileUrl("https://filer.net/file/xyz789/Scene.mp4"), true);
+  assert.equal(isIndexableFileUrl("https://clicknupload.me/abc123def456/Scene.1080p.mkv"), true);
 });
 
 test("parses RSS items into direct and hoster candidates", () => {
@@ -194,6 +241,43 @@ test("debrid unrestricts premium file-host links", async () => {
   assert.equal(resolved?.filename, "Lena.Paul.1080p.mp4");
   assert.equal(resolved?.size, 1234);
   assert.equal(resolved?.provider, "realdebrid");
+});
+
+test("TorBox web downloads unlock the wider hosts, including GoFile without a token", async () => {
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    seen.push(url);
+    if (url.includes("/webdl/createwebdownload")) return { json: { success: true, data: { webdownload_id: 9 } } };
+    if (url.includes("/webdl/mylist")) {
+      return {
+        json: {
+          success: true,
+          data: {
+            download_state: "completed",
+            download_present: true,
+            files: [{ id: 3, name: "Scene.1080p.mp4", size: 4321 }],
+          },
+        },
+      };
+    }
+    if (url.includes("/webdl/requestdl"))
+      return { json: { success: true, data: "https://cdn.torbox.example/Scene.mp4" } };
+    return { text: "<html></html>" };
+  });
+  const config = normalizeConfig({ v: 1, debrid: { torbox: "tb-key" } });
+
+  const gofile = await resolveHoster("https://gofile.io/d/NoToken1", { http, config, logger });
+  assert.equal(gofile?.url, "https://cdn.torbox.example/Scene.mp4", "TorBox lists GoFile and needs no GoFile token");
+  assert.ok(seen.some((url) => url.includes("/webdl/createwebdownload")));
+
+  // The same path opens a wider host such as Filer.net or Mega through TorBox.
+  const filer = await unrestrictWithDebrid("https://filer.net/file/xyz789/Scene.mp4", config, {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.equal(filer?.provider, "torbox");
+  assert.equal(filer?.url, "https://cdn.torbox.example/Scene.mp4");
 });
 
 test("resolveHoster opens a host through the debrid that lists it", async () => {
@@ -1580,7 +1664,18 @@ test("premium host links are paired with the account that can open them", () => 
   // these debrids still lists FileJoker, but Real-Debrid still unlocks keep2share.
   assert.deepEqual(hosterUnlockers("filejoker", ["realdebrid", "torbox", "alldebrid", "offcloud"]), []);
   assert.deepEqual(hosterUnlockers("keep2share", ["torbox", "realdebrid", "alldebrid"]), ["realdebrid"]);
-  assert.deepEqual(hosterUnlockers("gofile", ["torbox"]), []);
+  assert.deepEqual(hosterUnlockers("gofile", ["torbox"]), ["torbox"], "TorBox web downloads include GoFile");
+  // The wider host set from the live lists (Real-Debrid / TorBox / AllDebrid).
+  assert.deepEqual(hosterUnlockers("mega", ["realdebrid", "torbox", "alldebrid"]), [
+    "realdebrid",
+    "torbox",
+    "alldebrid",
+  ]);
+  assert.deepEqual(hosterUnlockers("filer", ["realdebrid", "torbox", "alldebrid"]), ["realdebrid", "torbox"]);
+  assert.deepEqual(hosterUnlockers("filer", ["offcloud", "torbox"]), ["offcloud", "torbox"]);
+  assert.deepEqual(hosterUnlockers("clicknupload", ["alldebrid", "realdebrid"]), ["realdebrid"]);
+  assert.equal(hosterPlayable("mega", none), false);
+  assert.equal(hosterPlayable("mega", normalizeConfig({ debrid: { torbox: "TB" } })), true);
 });
 
 test("debrid host lists refresh from the providers and keep a bad answer from emptying the map", async () => {
@@ -1615,6 +1710,23 @@ test("debrid host lists refresh from the providers and keep a bad answer from em
   assert.deepEqual(hosterUnlockers("1fichier", ["alldebrid", "torbox"]), ["alldebrid"]);
   assert.ok(calls.some((url) => url.includes("torbox.app")));
 
+  // Aliases in the live lists map to the same host (Mega mirrors, Turbobit's many domains).
+  const aliased = {
+    json: async (url: string) => {
+      if (url.includes("real-debrid")) return { "mega.nz": {}, "turbobit.cloud": {} };
+      if (url.includes("torbox")) return { data: [{ domains: ["filer.net", "pixeldrain.dev"], status: true }] };
+      if (url.includes("alldebrid")) return { data: { hosts: { isra: { domains: ["isra.cloud"], status: true } } } };
+      return {};
+    },
+  } as unknown as HttpClient;
+  await refreshDebridHosts(aliased, logger);
+  assert.deepEqual(hosterUnlockers("mega", ["realdebrid", "torbox"]), ["realdebrid"]);
+  assert.deepEqual(hosterUnlockers("turbobit", ["realdebrid"]), ["realdebrid"]);
+  assert.deepEqual(hosterUnlockers("filer", ["torbox"]), ["torbox"]);
+  assert.deepEqual(hosterUnlockers("pixeldrain", ["torbox"]), ["torbox"]);
+  assert.deepEqual(hosterUnlockers("isracloud", ["alldebrid"]), ["alldebrid"]);
+  resetDebridHosts();
+
   // A failed fetch keeps the previous list instead of wiping it.
   const failing = {
     json: async () => {
@@ -1624,6 +1736,49 @@ test("debrid host lists refresh from the providers and keep a bad answer from em
   await refreshDebridHosts(failing, logger);
   assert.deepEqual(hosterUnlockers("keep2share", ["realdebrid"]), ["realdebrid"]);
   resetDebridHosts();
+});
+
+test("Debrid-Link and Premiumize public host lists refresh their pairings", async () => {
+  resetDebridHosts();
+  const http = {
+    json: async (url: string) => {
+      if (url.includes("debrid-link")) {
+        return {
+          success: true,
+          value: [
+            { domains: ["clicknupload.link", "clickndownload.org"], status: 1 },
+            { domains: ["ddownload.com"], status: 0 },
+            { domains: ["u.pcloud.link"], status: 1 },
+          ],
+        };
+      }
+      if (url.includes("premiumize")) {
+        return {
+          status: "success",
+          cache: ["mega.nz", "file.al"],
+          directdl: ["filer.net"],
+          queue: ["gofile.io"],
+          aliases: { "mega.nz": ["mega.io"] },
+        };
+      }
+      return {};
+    },
+  } as unknown as HttpClient;
+  try {
+    await refreshDebridHosts(http, logger);
+    assert.deepEqual(hosterUnlockers("clicknupload", ["debridlink"]), ["debridlink"]);
+    assert.deepEqual(hosterUnlockers("ddownload", ["debridlink"]), [], "down hosts do not count");
+    assert.deepEqual(hosterUnlockers("pcloud", ["debridlink"]), ["debridlink"]);
+    assert.deepEqual(hosterUnlockers("mega", ["premiumize"]), ["premiumize"]);
+    assert.deepEqual(hosterUnlockers("filer", ["premiumize"]), ["premiumize"]);
+    assert.deepEqual(hosterUnlockers("gofile", ["premiumize"]), ["premiumize"]);
+    // A failed or empty answer keeps the previous list.
+    await refreshDebridHosts({ json: async () => ({ value: [], cache: [] }) } as unknown as HttpClient, logger);
+    assert.deepEqual(hosterUnlockers("pcloud", ["debridlink"]), ["debridlink"]);
+    assert.deepEqual(hosterUnlockers("mega", ["premiumize"]), ["premiumize"]);
+  } finally {
+    resetDebridHosts();
+  }
 });
 
 test("FileJoker follows its own download forms, never the payment form", async () => {

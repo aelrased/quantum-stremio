@@ -80,7 +80,7 @@ const HOSTER_PRIORITY: Record<string, number> = {
  */
 function hosterRank(candidate: Pick<Candidate, "hoster" | "webdav">, config: Config): number {
   if (candidate.webdav) return -5;
-  const base = HOSTER_PRIORITY[candidate.hoster ?? "generic"] ?? 9;
+  const base = HOSTER_PRIORITY[candidate.hoster ?? "generic"] ?? 15;
   return hosterPlayable(candidate.hoster, config) ? base : base + 20;
 }
 

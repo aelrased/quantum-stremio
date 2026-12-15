@@ -64,6 +64,9 @@ const FILE_GENRE_HOSTER: Record<string, string> = {
   Bunkr: "bunkr",
   Turbo: "turbo",
   "Turbo.cr": "turbo",
+  Mega: "mega",
+  MediaFire: "mediafire",
+  FileFactory: "filefactory",
 };
 
 /** Genre pills that filter the release instead of its title text. */

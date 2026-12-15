@@ -61,7 +61,9 @@ export function normalizeFileUrl(raw: string): string | undefined {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
   if (!url.hostname.includes(".")) return undefined;
-  url.hash = "";
+  // Mega keeps the file's decryption key in the fragment: https://mega.nz/file/ID#KEY
+  const kind = hosterIdForUrl(url.toString());
+  if (kind !== "mega") url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_|ref$|aff|affiliate|source$|src$)/i.test(key)) url.searchParams.delete(key);
   }
@@ -106,6 +108,19 @@ export function isIndexableFileUrl(raw: string, hoster?: HosterId): boolean {
   if (kind === "ddownload" || kind === "katfile") return /^[a-z0-9]{12}$/i.test(segments[0] ?? "");
   if (kind === "turbobit")
     return /^[a-z0-9]{6,}(?:\.html)?$/i.test(segments.at(-1) ?? "") && segments[0] !== "download";
+  if (kind === "mega") return /^(?:file|folder|embed)$/.test(segments[0] ?? "") && segments.length >= 2;
+  if (kind === "gdrive")
+    return (
+      /^\/file\/d\//.test(url.pathname) ||
+      (/^\/(?:open|uc|download)\b/.test(url.pathname) && url.searchParams.has("id"))
+    );
+  if (kind === "dropbox") return /^(?:s|scl)\//.test(url.pathname.replace(/^\//, ""));
+  if (kind === "yandexdisk") return /^(?:i|d)\//.test(url.pathname.replace(/^\//, ""));
+  if (kind === "2shared")
+    return segments.length >= 2 && /^(?:file|video|audio|photo|office|archive)$/.test(segments[0] ?? "");
+  if (kind === "sendspace") return segments[0] === "file" && segments.length >= 2;
+  if (kind === "filer") return segments.length >= 2 && /^(?:file|dl)$/.test(segments[0] ?? "");
+  if (kind === "krakenfiles") return segments[0] === "view" && segments.length >= 2;
   return true;
 }
 

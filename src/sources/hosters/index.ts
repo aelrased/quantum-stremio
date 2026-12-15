@@ -11,6 +11,218 @@ import { bestMediaUrl, fetchHtml, pageTitle, type ScrapeContext } from "./scrape
 
 bindHosterLookup(hosterIdForUrl);
 
+/** Domains for the wider debrid-only hosts: recognition, link extraction and labels. */
+const EXTRA_HOSTS = [
+  { id: "mega", label: "Mega", domains: ["mega.nz", "mega.co.nz", "mega.io"] },
+  { id: "uploadgig", label: "UploadGig", domains: ["uploadgig.com"] },
+  { id: "filefactory", label: "FileFactory", domains: ["filefactory.com"] },
+  { id: "filefox", label: "FileFox", domains: ["filefox.cc"] },
+  { id: "fileboom", label: "FileBoom", domains: ["fboom.me"] },
+  { id: "filerio", label: "FileRio", domains: ["filerio.in"] },
+  {
+    id: "hitfile",
+    label: "HitFile",
+    domains: ["hitfile.net", "hitfile.com", "hitf.cc", "hitf.to", "htfl.net", "htfl.cc", "htfl.to"],
+  },
+  { id: "worldbytez", label: "WorldBytez", domains: ["worldbytez.com", "worldbytez.net", "worldbytez.xyz"] },
+  { id: "wupfile", label: "WupFile", domains: ["wupfile.com", "salefiles.com"] },
+  { id: "dropbox", label: "Dropbox", domains: ["dropbox.com"] },
+  {
+    id: "gdrive",
+    label: "Google Drive",
+    domains: ["drive.google.com", "drive.usercontent.google.com", "docs.google.com"],
+  },
+  {
+    id: "yandexdisk",
+    label: "Yandex Disk",
+    domains: ["disk.yandex.com", "disk.yandex.net", "disk.yandex.ru", "yadi.sk"],
+  },
+  { id: "zippyshare", label: "Zippyshare", domains: ["zippyshare.com"] },
+  { id: "uptobox", label: "Uptobox", domains: ["uptobox.com"] },
+  { id: "depositfiles", label: "DepositFiles", domains: ["depositfiles.com"] },
+  { id: "4shared", label: "4shared", domains: ["4shared.com", "4s.io", "4shared-china.com"] },
+  { id: "sendspace", label: "SendSpace", domains: ["sendspace.com"] },
+  { id: "easybytez", label: "EasyBytez", domains: ["easybytez.com"] },
+  { id: "uploadhaven", label: "UploadHaven", domains: ["uploadhaven.com"] },
+  { id: "filespace", label: "FileSpace", domains: ["filespace.com"] },
+  { id: "alfafile", label: "AlfaFile", domains: ["alfafile.net"] },
+  { id: "uploadbox", label: "UploadBox", domains: ["uploadbox.io"] },
+  { id: "fileal", label: "File.al", domains: ["file.al"] },
+  { id: "exload", label: "ExLoad", domains: ["ex-load.com", "exload.com"] },
+  { id: "extmatrix", label: "ExtMatrix", domains: ["extmatrix.com"] },
+  { id: "faststore", label: "FastStore", domains: ["faststore.org"] },
+  { id: "filestore", label: "FileStore", domains: ["filestore.me"] },
+  { id: "hexload", label: "HexLoad", domains: ["hexupload.net", "hexload.com", "hexupload.com"] },
+  { id: "dropapk", label: "DropAPK", domains: ["drop.download", "dropapk.com", "dropapk.to"] },
+  { id: "krakenfiles", label: "KrakenFiles", domains: ["krakenfiles.com"] },
+  { id: "buzzheavier", label: "BuzzHeavier", domains: ["buzzheavier.com", "bzzhr.co", "bzzhr.to"] },
+  { id: "datanodes", label: "DataNodes", domains: ["datanodes.to"] },
+  { id: "sharemods", label: "ShareMods", domains: ["sharemods.com", "sharemods.org"] },
+  { id: "fikper", label: "Fikper", domains: ["fikper.com"] },
+  { id: "uploadrar", label: "UploadRar", domains: ["uploadrar.com"] },
+  { id: "usersdrive", label: "UsersDrive", domains: ["usersdrive.com"] },
+  { id: "filezip", label: "FileZip", domains: ["filezip.cc"] },
+  {
+    id: "dailyuploads",
+    label: "DailyUploads",
+    domains: ["dailyuploads.net", "dailyuploads.in", "dailyuploads.io", "dailyuploads.vip"],
+  },
+  { id: "sendcm", label: "Send", domains: ["send.cm", "send.now"] },
+  { id: "2shared", label: "2shared", domains: ["2shared.com"] },
+  { id: "9xupload", label: "9xupload", domains: ["9xupload.asia", "9xupload.info"] },
+  { id: "akirabox", label: "AkiraBox", domains: ["akirabox.com", "akirabox.to"] },
+  { id: "anzfile", label: "AnzFile", domains: ["anzfile.net"] },
+  { id: "backin", label: "Backin", domains: ["backin.net"] },
+  { id: "bayfiles", label: "BayFiles", domains: ["bayfiles.com"] },
+  { id: "bdupload", label: "BdUpload", domains: ["bdupload.in"] },
+  { id: "brupload", label: "BrUpload", domains: ["brupload.net"] },
+  { id: "btafile", label: "BtaFile", domains: ["btafile.com"] },
+  { id: "catshare", label: "CatShare", domains: ["catshare.net"] },
+  {
+    id: "clicknupload",
+    label: "ClicknUpload",
+    domains: [
+      "clicknupload.me",
+      "clicknupload.org",
+      "clicknupload.co",
+      "clicknupload.com",
+      "clicknupload.to",
+      "clicknupload.link",
+      "clicknupload.cc",
+      "clicknupload.download",
+      "clicknupload.club",
+      "clicknupload.vip",
+      "clicknupload.space",
+      "clicknupload.name",
+      "clickndownload.org",
+      "clickndownload.space",
+      "clickndownload.click",
+      "clickndownload.link",
+      "clickndownload.name",
+      "clickndownload.one",
+    ],
+  },
+  { id: "cosmobox", label: "CosmoBox", domains: ["cosmobox.org"] },
+  { id: "daofile", label: "DaoFile", domains: ["daofile.com"] },
+  { id: "dlfree", label: "dl.free.fr", domains: ["dl.free.fr"] },
+  { id: "douploads", label: "DoUploads", domains: ["douploads.net"] },
+  { id: "earn4files", label: "Earn4Files", domains: ["earn4files.com"] },
+  { id: "fastclick", label: "FastClick", domains: ["fastclick.to"] },
+  { id: "fastdown", label: "FastDown", domains: ["fast-down.com"] },
+  { id: "fileup", label: "File-Up", domains: ["file-up.org"] },
+  { id: "file4safe", label: "File4Safe", domains: ["file4safe.com"] },
+  { id: "filenext", label: "FileNext", domains: ["filenext.com"] },
+  { id: "filer", label: "Filer.net", domains: ["filer.net"] },
+  { id: "filesabc", label: "FilesABC", domains: ["filesabc.com"] },
+  { id: "fileupload", label: "FileUpload", domains: ["fileupload.pw"] },
+  { id: "filextras", label: "FileXtras", domains: ["filextras.com"] },
+  { id: "fireget", label: "FireGet", domains: ["fireget.com"] },
+  { id: "flashbit", label: "FlashBit", domains: ["flashbit.cc"] },
+  { id: "florenfile", label: "FlorenFile", domains: ["florenfile.com"] },
+  { id: "fshare", label: "Fshare", domains: ["fshare.vn"] },
+  { id: "gigapeta", label: "GigaPeta", domains: ["gigapeta.com"] },
+  { id: "goloady", label: "GoLoady", domains: ["goloady.com", "jumploads.com"] },
+  { id: "heroupload", label: "HeroUpload", domains: ["heroupload.com"] },
+  { id: "hotlink", label: "HotLink", domains: ["hotlink.cc"] },
+  { id: "hulkshare", label: "HulkShare", domains: ["hulkshare.com"] },
+  { id: "icerbox", label: "IcerBox", domains: ["icerbox.com"] },
+  { id: "icloud", label: "iCloud Drive", domains: ["icloud.com"] },
+  { id: "inclouddrive", label: "InCloudDrive", domains: ["inclouddrive.com"] },
+  { id: "isracloud", label: "IsraCloud", domains: ["isra.cloud", "isracloud.com"] },
+  { id: "letsupload", label: "LetsUpload", domains: ["letsupload.cc"] },
+  { id: "loadto", label: "Load.to", domains: ["load.to"] },
+  { id: "mdiaload", label: "MdiaLoad", domains: ["mdiaload.com", "down.mdiaload.com"] },
+  { id: "megaup", label: "MegaUp", domains: ["megaup.net"] },
+  { id: "mixloads", label: "MixLoads", domains: ["mixloads.com"] },
+  { id: "mp4upload", label: "Mp4Upload", domains: ["mp4upload.com"] },
+  { id: "nelion", label: "Nelion", domains: ["nelion.me"] },
+  { id: "oboom", label: "Oboom", domains: ["oboom.com"] },
+  { id: "prefiles", label: "PreFiles", domains: ["prefiles.com"] },
+  { id: "rapidrar", label: "RapidRAR", domains: ["rapidrar.com"] },
+  { id: "rapidu", label: "Rapidu", domains: ["rapidu.net"] },
+  { id: "rarefile", label: "RareFile", domains: ["rarefile.net"] },
+  { id: "redbunker", label: "RedBunker", domains: ["redbunker.net"] },
+  { id: "rockfile", label: "RockFile", domains: ["rockfile.eu"] },
+  { id: "sendit", label: "Sendit", domains: ["sendit.cloud"] },
+  { id: "simfileshare", label: "SimFileShare", domains: ["simfileshare.net"] },
+  { id: "solidfiles", label: "SolidFiles", domains: ["solidfiles.com"] },
+  { id: "speeddown", label: "Speed-Down", domains: ["speed-down.org"] },
+  { id: "takefile", label: "TakeFile", domains: ["takefile.link"] },
+  { id: "terabytez", label: "Terabytez", domains: ["terabytez.org"] },
+  { id: "tusfiles", label: "TusFiles", domains: ["tusfiles.com", "tusfiles.net"] },
+  { id: "ubiqfile", label: "UbiqFile", domains: ["ubiqfile.com"] },
+  { id: "ulozto", label: "Uloz.to", domains: ["uloz.to", "ulozto.net"] },
+  { id: "unibytes", label: "UniBytes", domains: ["unibytes.com"] },
+  { id: "up4ever", label: "Up4Ever", domains: ["up-4ever.net"] },
+  { id: "uploadbank", label: "UploadBank", domains: ["uploadbank.com"] },
+  { id: "uploadboy", label: "UploadBoy", domains: ["uploadboy.com"] },
+  { id: "uploadc", label: "UploadC", domains: ["uploadc.com"] },
+  { id: "uploader", label: "Uploader", domains: ["uploader.link"] },
+  { id: "uploadev", label: "UploadEv", domains: ["uploadev.org"] },
+  { id: "uploady", label: "Uploady", domains: ["uploady.io", "uploady.to"] },
+  { id: "uppit", label: "Uppit", domains: ["uppit.com"] },
+  { id: "upstore", label: "UpStore", domains: ["upstore.net"] },
+  { id: "userscloud", label: "UsersCloud", domains: ["userscloud.com"] },
+  { id: "usersfiles", label: "UsersFiles", domains: ["usersfiles.com"] },
+  { id: "vikingfile", label: "VikingFile", domains: ["vikingfile.com", "vik1ngfile.site", "vikingf1le.us.to"] },
+  { id: "wdupload", label: "WdUpload", domains: ["wdupload.com"] },
+  { id: "webshare", label: "Webshare", domains: ["webshare.cz", "beta.webshare.cz", "en.webshare.cz"] },
+  { id: "wushare", label: "WuShare", domains: ["wushare.com"] },
+  { id: "xubster", label: "Xubster", domains: ["xubster.com"] },
+  { id: "zerofs", label: "ZeroFS", domains: ["zerofs.link"] },
+  { id: "catbox", label: "Catbox", domains: ["catbox.moe"] },
+  { id: "filesvc", label: "Files.vc", domains: ["files.vc"] },
+  { id: "fuckingfast", label: "FuckingFast", domains: ["fuckingfast.co"] },
+  { id: "qiwi", label: "Qiwi.gg", domains: ["qiwi.gg"] },
+  { id: "pillowcase", label: "Pillowcase", domains: ["pillowcase.su", "pillows.su"] },
+  { id: "koofr", label: "Koofr", domains: ["koofr.eu"] },
+  { id: "datavaults", label: "DataVaults", domains: ["datavaults.co"] },
+  { id: "swisstransfer", label: "SwissTransfer", domains: ["swisstransfer.com"] },
+  { id: "transferit", label: "Transfer.it", domains: ["transfer.it"] },
+  { id: "transfernow", label: "TransferNow", domains: ["transfernow.net"] },
+  // Hosts from the Debrid-Link / Premiumize public service lists.
+  { id: "elitefile", label: "EliteFile", domains: ["elitefile.net", "elfile.net", "elfile.ga"] },
+  { id: "fileaxa", label: "FileAxa", domains: ["fileaxa.com"] },
+  { id: "filecat", label: "FileCat", domains: ["filecat.net"] },
+  {
+    id: "filedot",
+    label: "FileDot",
+    domains: ["filedot.xyz", "filedot.to", "filedot.top", "filedot.st", "filedot.sc"],
+  },
+  { id: "filezz", label: "FileZZ", domains: ["filezz.cloud"] },
+  { id: "kshared", label: "KShared", domains: ["kshared.com"] },
+  { id: "silkfiles", label: "SilkFiles", domains: ["silkfiles.com", "silkfile.com"] },
+  { id: "workupload", label: "WorkUpload", domains: ["workupload.com"] },
+  { id: "pcloud", label: "pCloud", domains: ["u.pcloud.link", "e.pcloud.link", "pcloud.link"] },
+  { id: "filesmonster", label: "FilesMonster", domains: ["filesmonster.com"] },
+  { id: "filestoreto", label: "Filestore.to", domains: ["filestore.to"] },
+  { id: "fastfile", label: "FastFile", domains: ["fastfile.cc"] },
+  { id: "downup", label: "DownUp", domains: ["downup.me"] },
+  { id: "shareplace", label: "SharePlace", domains: ["shareplace.org"] },
+  { id: "emload", label: "EmLoad", domains: ["emload.com", "emload.al"] },
+  { id: "worldfiles", label: "World-Files", domains: ["world-files.com", "upl.wf", "dlwf.link"] },
+  { id: "wipfiles", label: "WipFiles", domains: ["wipfiles.net"] },
+  { id: "fastbit", label: "FastBit", domains: ["fastbit.cc"] },
+  { id: "hot4share", label: "Hot4Share", domains: ["hot4share.com"] },
+  { id: "fileq", label: "FileQ", domains: ["fileq.net"] },
+  { id: "hubcloud", label: "HubCloud", domains: ["hubcloud.cx", "hubcloud.foo", "hubcloud.ist"] },
+  { id: "hubdrive", label: "HubDrive", domains: ["hubdrive.pics", "hubdrive.space", "hubdrive.tips"] },
+  { id: "darkibox", label: "DarkiBox", domains: ["darkibox.com"] },
+] as const satisfies ReadonlyArray<{ id: string; label: string; domains: readonly string[] }>;
+
+/** Premium hosts that only resolve through a debrid account (no scraping, no free downloads). */
+const BASE_DEBRID_ONLY_IDS = [
+  "rapidgator",
+  "nitroflare",
+  "ddownload",
+  "1fichier",
+  "katfile",
+  "turbobit",
+  "mediafire",
+] as const;
+
+export type DebridOnlyHoster = (typeof BASE_DEBRID_ONLY_IDS)[number] | (typeof EXTRA_HOSTS)[number]["id"];
+
 export type HosterId =
   | "filejoker"
   | "keep2share"
@@ -24,24 +236,13 @@ export type HosterId =
   | "doodstream"
   | "mixdrop"
   | "voe"
-  | "rapidgator"
-  | "nitroflare"
-  | "ddownload"
-  | "1fichier"
-  | "katfile"
-  | "turbobit"
-  | "mediafire"
-  | "generic";
+  | "generic"
+  | DebridOnlyHoster;
 
 /** Premium hosts that only resolve through a debrid account (no scraping, no free downloads). */
-export const DEBRID_ONLY_HOSTERS: ReadonlySet<HosterId> = new Set([
-  "rapidgator",
-  "nitroflare",
-  "ddownload",
-  "1fichier",
-  "katfile",
-  "turbobit",
-  "mediafire",
+export const DEBRID_ONLY_HOSTERS: ReadonlySet<HosterId> = new Set<HosterId>([
+  ...BASE_DEBRID_ONLY_IDS,
+  ...EXTRA_HOSTS.map((host) => host.id),
 ]);
 
 /**
@@ -95,7 +296,7 @@ export interface HosterResolved {
   headers?: Record<string, string>;
 }
 
-export const HOSTER_LABELS: Record<HosterId, string> = {
+export const HOSTER_LABELS = {
   filejoker: "FileJoker",
   keep2share: "K2S",
   tezfiles: "TezFiles",
@@ -116,32 +317,112 @@ export const HOSTER_LABELS: Record<HosterId, string> = {
   turbobit: "Turbobit",
   mediafire: "MediaFire",
   generic: "Hoster",
-};
+  ...Object.fromEntries(EXTRA_HOSTS.map((host) => [host.id, host.label])),
+} as Record<HosterId, string>;
+
+const TURBOBIT_DOMAINS = [
+  "depositfiles.com.ua",
+  "forum.flacmania.ru",
+  "fayloobmennik.com",
+  "файлообменник.рф",
+  "turbobit.online",
+  "turbobit.cloud",
+  "filedeluxe.com",
+  "ifolder.com.ua",
+  "turbobit.live",
+  "turbobit5.net",
+  "turbobita.net",
+  "turbobite.net",
+  "turbobith.net",
+  "turbobitt.net",
+  "turbobiyt.net",
+  "turbobyte.net",
+  "tourbobit.net",
+  "turbobbit.com",
+  "turbobeet.net",
+  "wayupload.com",
+  "filemaster.ru",
+  "turbobit.net",
+  "turbobit.com",
+  "turbobyt.com",
+  "turboget.net",
+  "turo-bit.net",
+  "torbobit.net",
+  "turbo-bit.pw",
+  "turbabit.net",
+  "turbobif.com",
+  "turbobif.net",
+  "rapidfile.tk",
+  "kilofile.com",
+  "hotshare.biz",
+  "turbobit.cc",
+  "turbobit.ru",
+  "turbobit.pw",
+  "tourbit.com",
+  "turbobif.cc",
+  "turboot.ru",
+  "turbobi.pw",
+  "turbabit.com",
+  "trubobit.com",
+  "turboblt.co",
+  "turbo.cc",
+  "tbit.to",
+  "xrfiles.ru",
+  "filhost.ru",
+  "twobit.ru",
+  "trbbt.net",
+  "sibit.net",
+  "dlbit.net",
+  "turbo.to",
+  "trbt.cc",
+  "turb.cc",
+  "turb.to",
+  "turb.pw",
+  "cccy.su",
+];
 
 const HOSTER_DOMAINS: Array<{ id: HosterId; match: RegExp }> = [
   { id: "filejoker", match: /(^|\.)filejoker\.(?:net|com)$/i },
   { id: "keep2share", match: /(^|\.)(?:k2s\.cc|keep2share\.cc|k2share\.cc)$/i },
   { id: "tezfiles", match: /(^|\.)tezfiles\.com$/i },
   { id: "gofile", match: /(^|\.)gofile\.io$/i },
-  { id: "bunkr", match: /(^|\.)bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)$/i },
-  { id: "pixeldrain", match: /(^|\.)(?:pixeldrain\.(?:com|net)|pixeldra\.in)$/i },
+  {
+    id: "bunkr",
+    match: /(^|\.)(?:bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph|pk)|bunkrrr\.org)$/i,
+  },
+  { id: "pixeldrain", match: /(^|\.)(?:pixeldrain\.(?:com|net|dev)|pixeldra\.in)$/i },
   { id: "turbo", match: /(^|\.)turbo\.(?:cr|sh)$/i },
   { id: "porndd", match: /(^|\.)porndd\.com$/i },
-  { id: "streamtape", match: /(^|\.)(?:streamtape|strtape)\.(?:com|net|to|xyz|cloud)$/i },
+  {
+    id: "streamtape",
+    match:
+      /(^|\.)(?:(?:streamtape|strtape)\.(?:com|net|to|xyz|cloud|cc|tech|site|pe)|streamta\.(?:pe|site)|strcloud\.(?:club|in|link)|strtpe\.link|tapecontent\.net|shavetape\.cash|tapeadvertisement\.com|watchadsontape\.com|streamadblocker\.xyz)$/i,
+  },
   { id: "doodstream", match: /(^|\.)(?:dood|doodstream|ds2play|dood\.)\.?[a-z]+$/i },
-  { id: "mixdrop", match: /(^|\.)(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)$/i },
+  {
+    id: "mixdrop",
+    match:
+      /(^|\.)(?:(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce|ag|club|is|ms|my|ps|si|sn|vc|nu|cfd|sb|cv|net)|mxdrop\.to|mixdroop\.bz|mixdrop23\.net|m1xdrop\.(?:com|net|bz|click))$/i,
+  },
   { id: "voe", match: /(^|\.)voe\.(?:sx|re|bz|st)$/i },
-  { id: "rapidgator", match: /(^|\.)(?:rapidgator\.net|rg\.to)$/i },
+  { id: "rapidgator", match: /(^|\.)(?:rapidgator\.(?:net|asia)|rg\.to)$/i },
   { id: "nitroflare", match: /(^|\.)(?:nitroflare\.com|nitro\.download)$/i },
   { id: "ddownload", match: /(^|\.)(?:ddownload\.com|ddl\.to)$/i },
   {
     id: "1fichier",
     match:
-      /(^|\.)(?:1fichier\.com|alterupload\.com|cjoint\.net|desfichiers\.com|dl4free\.com|megadl\.fr|mesfichiers\.org|piecejointe\.net|pjointe\.com|tenvoi\.com)$/i,
+      /(^|\.)(?:1fichier\.com|alterupload\.com|cjoint\.net|desfichiers\.com|dfichiers\.com|dl4free\.com|megadl\.fr|mesfichiers\.org|piecejointe\.net|pjointe\.com|tenvoi\.com)$/i,
   },
-  { id: "katfile", match: /(^|\.)katfile\.(?:com|cloud)$/i },
-  { id: "turbobit", match: /(^|\.)turbobit\.(?:net|cc)$/i },
+  { id: "katfile", match: /(^|\.)katfile\.(?:com|cloud|net|online|vip|ws|space|biz|co|cc|to)$/i },
+  {
+    id: "turbobit",
+    match: new RegExp(`(^|\\.)(?:${TURBOBIT_DOMAINS.map((domain) => domain.replace(/\./g, "\\.")).join("|")})$`, "i"),
+  },
   { id: "mediafire", match: /(^|\.)mediafire\.com$/i },
+  ...EXTRA_HOSTS.map((host) => ({
+    id: host.id,
+    match: new RegExp(`(^|\\.)(?:${host.domains.map((domain) => domain.replace(/\./g, "\\.")).join("|")})$`, "i"),
+  })),
 ];
 
 export function hosterIdForUrl(url: string): HosterId | undefined {
@@ -462,11 +743,11 @@ async function viaDebrid(pageUrl: string, ctx: HosterResolveContext): Promise<Ho
   const configured = configuredDebrids(ctx.config);
   if (!configured.length) return undefined;
   // Ask only about this host: a debrid that lists the host goes first, and when none of the
-  // visitor's debrids lists it at all (FileJoker today) the attempt is skipped entirely —
-  // TorBox/Offcloud web downloads can otherwise poll for a minute on a host they cannot open.
+  // visitor's debrids lists it at all the attempt is skipped entirely — TorBox/Offcloud web
+  // downloads can otherwise poll for a minute on a host they cannot open.
   const hoster = hosterIdForUrl(pageUrl);
   const preferred = hoster && hoster !== "generic" ? hosterUnlockers(hoster, configured) : [];
-  if (hoster && hoster !== "generic" && hosterNeedsDebrid(hoster) && preferred.length === 0) return undefined;
+  if (hoster && hoster !== "generic" && preferred.length === 0) return undefined;
   const resolved = await unrestrictWithDebrid(
     pageUrl,
     ctx.config,
@@ -509,15 +790,19 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
     try {
       switch (hoster) {
         case "gofile":
-          return await gofileResolve(url, ctx);
+          // Free/API paths first; TorBox's web-download hosters include GoFile, Bunkr and
+          // Pixeldrain, so a failed scrape can still play through the visitor's debrid.
+          return (await gofileResolve(url, ctx).catch(() => undefined)) ?? (await viaDebrid(pageUrl, ctx));
         case "pixeldrain":
-          return await pixeldrainResolve(url, ctx);
+          return (await pixeldrainResolve(url, ctx).catch(() => undefined)) ?? (await viaDebrid(pageUrl, ctx));
         case "bunkr":
-          return await scrapeResolve(pageUrl, ctx, (html) => {
-            const match = html.match(/https?:\/\/[^"'\\\s]+\/v\/[^"'\\\s]+\.mp4[^"'\\\s]*/i);
-            if (match?.[0]) return { url: match[0], hls: false };
-            return bestMediaUrl(html);
-          });
+          return (
+            (await scrapeResolve(pageUrl, ctx, (html) => {
+              const match = html.match(/https?:\/\/[^"'\\\s]+\/v\/[^"'\\\s]+\.mp4[^"'\\\s]*/i);
+              if (match?.[0]) return { url: match[0], hls: false };
+              return bestMediaUrl(html);
+            }).catch(() => undefined)) ?? (await viaDebrid(pageUrl, ctx))
+          );
         case "turbo":
         case "porndd":
         case "streamtape":
@@ -525,7 +810,7 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
         case "mixdrop":
         case "voe":
         case "generic":
-          return await scrapeResolve(pageUrl, ctx);
+          return (await scrapeResolve(pageUrl, ctx).catch(() => undefined)) ?? (await viaDebrid(pageUrl, ctx));
         case "filejoker":
           // The account login (or reseller API key) is the only way FileJoker opens for most
           // visitors — no major debrid lists the host. Try it before any debrid so slow
@@ -559,16 +844,11 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
             (await viaDebrid(pageUrl, ctx)) ??
             (await scrapeResolve(pageUrl, ctx).catch(() => undefined))
           );
-        case "rapidgator":
-        case "nitroflare":
-        case "ddownload":
-        case "1fichier":
-        case "katfile":
-        case "turbobit":
-        case "mediafire":
-          return await viaDebrid(pageUrl, ctx);
         default:
-          return undefined;
+          // Every other debrid-only host (rapidgator, nitroflare, mega, uploadgig, dropbox, …)
+          // opens only through a debrid service that lists it; the shared fallback chain handles
+          // the unlock across the visitor's configured providers.
+          return DEBRID_ONLY_HOSTERS.has(hoster) ? await viaDebrid(pageUrl, ctx) : undefined;
       }
     } catch (error) {
       ctx.logger?.debug({ err: String(error), hoster }, "hoster resolve failed");
@@ -584,6 +864,13 @@ export async function resolveHoster(pageUrl: string, ctx: HosterResolveContext):
 const LINK_RE =
   /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:filejoker\.(?:net|com)|k2s\.cc|keep2share\.cc|tezfiles\.com|gofile\.io|pixeldrain\.(?:com|net)|pixeldra\.in|bunkr\.(?:si|cr|sk|fi|ws|ru|media|site|red|black|ac|is|to|ph)|turbo\.(?:cr|sh)|porndd\.com|streamtape\.(?:com|net|to|xyz|cloud)|(?:dood|doodstream|ds2play)\.[a-z]+|(?:mixdrop|mdb)\.(?:co|to|ch|sx|bz|ce)|voe\.(?:sx|re|bz|st)|rapidgator\.net|rg\.to|nitroflare\.com|nitro\.download|ddownload\.com|ddl\.to|1fichier\.com|katfile\.(?:com|cloud)|turbobit\.(?:net|cc)|mediafire\.com)(?:\/[^"'\s<>\\]*)?/gi;
 
+const EXTRA_LINK_RE = new RegExp(
+  `(?:https?:)?\\/\\/(?:[a-z0-9-]+\\.)*(?:${EXTRA_HOSTS.flatMap((host) => host.domains)
+    .map((domain) => domain.replace(/\./g, "\\."))
+    .join("|")})(?:\\/[^"'\\s<>\\\\]*)?`,
+  "gi",
+);
+
 export interface HosterLink {
   url: string;
   hoster: HosterId;
@@ -593,20 +880,22 @@ export interface HosterLink {
 export function extractHosterLinks(text: string): HosterLink[] {
   const out: HosterLink[] = [];
   const seen = new Set<string>();
-  for (const match of text.matchAll(LINK_RE)) {
+  const collect = (match: RegExpMatchArray): void => {
     let value = match[0]
       .replace(/&amp;/g, "&")
       .replace(/\\\//g, "/")
       .replace(/[),.;]+$/, "");
     if (value.startsWith("//")) value = `https:${value}`;
-    if (!/^https?:\/\//i.test(value)) continue;
+    if (!/^https?:\/\//i.test(value)) return;
     const clean = value.split(/["'<>\s]/)[0];
-    if (!clean || seen.has(clean)) continue;
+    if (!clean || seen.has(clean)) return;
     const hoster = hosterIdForUrl(clean);
-    if (!hoster) continue;
+    if (!hoster) return;
     seen.add(clean);
     out.push({ url: clean, hoster });
-  }
+  };
+  for (const match of text.matchAll(LINK_RE)) collect(match);
+  for (const match of text.matchAll(EXTRA_LINK_RE)) collect(match);
   return out;
 }
 

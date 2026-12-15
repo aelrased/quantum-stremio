@@ -100,6 +100,11 @@ export const ADULT_DORKS = [
   '"ddownload.com/" 1080p',
   '"bunkr.cr/a/"',
   '"bunkr" album 1080p',
+  // The wider host set Real-Debrid/TorBox/Offcloud unlock.
+  '"mega.nz/file/" 1080p',
+  '"mega.nz/file/" 2160p',
+  '"clicknupload" 1080p',
+  '"filer.net" 1080p',
   // Creator platforms (Fansly, FanCentro, OnlyFans, ...): posts and megapacks on the hosts the
   // indexer already follows.
   '"fansly" 1080p',
@@ -155,6 +160,11 @@ export const MAINSTREAM_DORKS = [
   '"pixeldrain.com/l/"',
   '"gofile.io/d/" 1080p',
   '"gofile.io/d/" 2160p',
+  '"mega.nz/file/" 2160p',
+  '"mega.nz/file/" 1080p',
+  '"clicknupload" 1080p',
+  '"filer.net" 1080p',
+  '"dropbox.com/s/" 1080p',
 ];
 
 /** Everything "auto" rotates through. */

@@ -227,10 +227,11 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.index` | object | — | Local hoster index settings, see below. |
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
 
-Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and other premium hosts are unlocked by
-the debrid providers that still list them (the server refreshes Real-Debrid's, TorBox's and
-AllDebrid's published host lists and falls back to a verified snapshot), so a hoster login is
-optional. FileJoker is no longer listed by the major debrid services and needs its own login. Links
+Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and the wider set of ~130 premium hosts
+(Mega, Dropbox, Google Drive, ClicknUpload, Filer.net, UploadGig, Fikper, …) are unlocked by the
+debrid providers that still list them (the server refreshes Real-Debrid's, TorBox's, AllDebrid's,
+Debrid-Link's and Premiumize's published host lists every six hours; Offcloud follows its
+documented list; a verified snapshot covers cold starts), so a hoster login is optional. FileJoker is no longer listed by the major debrid services and needs its own login. Links
 whose host nothing in the document can open are kept but labelled
 "Needs debrid", and rank below links the visitor can actually play.
 

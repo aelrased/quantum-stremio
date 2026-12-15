@@ -91,9 +91,14 @@ typeahead, and `/api/files` accepts `q`, `page`, `limit`, `h`, `quality`, `type`
 uses to pair a result with the provider that can stream it.
 
 Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
-StreamTape, DoodStream, MixDrop, and the debrid-only premium hosts Rapidgator, Nitroflare,
-DDownload, 1fichier, Katfile, Turbobit and MediaFire. Debrid-only hosts are never scraped; they open
-through the visitor's own debrid account (or on the host's page without one). Links whose only
+StreamTape, DoodStream, MixDrop, and ~130 debrid-only premium hosts — Rapidgator, Nitroflare,
+DDownload, 1fichier, Katfile, Turbobit, MediaFire, Mega, Dropbox, Google Drive, ClicknUpload,
+Filer.net, 4shared, UploadGig, FileFactory, Uploady, UsersDrive, Fshare, Uloz.to, pCloud,
+WorkUpload and more, including the common mirror domains of Turbobit, HitFile, StreamTape,
+MixDrop, Bunkr and Rapidgator. Debrid-only hosts are never scraped; they open through a debrid
+account that currently lists the host (the server refreshes Real-Debrid, TorBox, AllDebrid,
+Debrid-Link and Premiumize's public lists, and Offcloud uses its documented list), or on the
+host's page without one. Links whose only
 title would be an opaque file id are skipped. Titles prefer the release filename in the URL; when a
 listing labels a link with just the host name ("RAPiDGATOR"), the nearest post heading supplies
 context, and filenames a blog abbreviated to initials ("T.E.S.T.2026.720p…") are expanded from that
@@ -163,10 +168,12 @@ are only sent to `socialmediagirls.com` hosts.
 
 Each link goes through these checks before it is stored:
 
-1. **Normalised URL:** `http(s)` only, a dotted host name, no fragment, tracking parameters removed
-   (`utm_*`, `ref`, `aff*`, `affiliate`, `source`, `src`), no trailing slash.
+1. **Normalised URL:** `http(s)` only, a dotted host name, no fragment (except Mega's `#key`, which
+   is needed to decrypt), tracking parameters removed (`utm_*`, `ref`, `aff*`, `affiliate`, `source`,
+   `src`), no trailing slash.
 2. **Known host:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, PornDD,
-   StreamTape, DoodStream, MixDrop or VOE.
+   StreamTape, DoodStream, MixDrop, VOE, or any of the debrid-unlockable premium hosts (Mega,
+   Dropbox, Google Drive, ClicknUpload, Filer.net, …).
 3. **A file page, not a site page:** hoster pages such as `/pages`, `/login`, `/premium`, `/faq`,
    `/terms`, `/api` and the home page are dropped. FileJoker needs a 6–24 character file id, K2S and
    TezFiles need `/file/<id>`, GoFile needs `/d/<id>`, Pixeldrain `/u/<id>` or `/l/<id>`, Bunkr

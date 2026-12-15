@@ -78,6 +78,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Far more hosts play through Real-Debrid, TorBox, Offcloud, Debrid-Link and Premiumize:**
+  the hoster registry grew from ~20 to ~130 services — including Mega, Dropbox, Google Drive,
+  Yandex Disk, ClicknUpload, Filer.net, 1fichier mirrors, 4shared, MediaFire, Uploaded-style hosts,
+  Fikper, UploadGig, FileFactory, Uploady, UsersDrive, Fshare, Uloz.to, pCloud, WorkUpload and the
+  many aliases of Turbobit, HitFile, StreamTape, MixDrop, Bunkr and Rapidgator — so forum and feed
+  links to them are now recognised, indexed, extracted and paired only with the account that
+  actually lists the host. Debrid-Link's and Premiumize's public host lists joined the six-hourly
+  refresh alongside Real-Debrid, TorBox and AllDebrid; Offcloud's fallback follows its documented
+  host list. When a free-host scrape fails (GoFile without a token, Pixeldrain, Bunkr, StreamTape,
+  MixDrop, VOE), the visitor's debrid web download is tried instead. Mega links keep their
+  `#key` fragment during indexing (it is required to decrypt), and Mega/MediaFire/FileFactory
+  joined the file and adult hoster pills plus the rotating discovery dorks.
 - **Auto-cache works across all your debrid accounts:** the best uncached releases are now handed
   to **every** configured debrid service (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize,
   Offcloud — all implement warm-up), not just the first. The default is 4 releases per search and
