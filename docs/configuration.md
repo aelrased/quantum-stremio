@@ -275,9 +275,8 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `playback.resolveTimeoutMs` | integer 5,000–300,000 | `75000` | Budget for materialising an uncached torrent. |
 | `playback.p2pFallback` | boolean | `false` | Accepted and stored; reserved. P2P streams are currently returned only when no debrid key is configured. |
 | `playback.prefetchNext` | boolean | `true` | When an episode starts playing, find the release Quantum would list first for the next episode and, if it is not cached, add it to your debrid account so it is ready in time. At most once per episode per account every 6 hours; needs a torrent-capable debrid service. |
-| `playback.autoCache` | boolean | `true` | After a search, hand the best uncached releases to your own debrid account in the background, so a later search or episode finds them cached. Skips releases that are already cached and never runs with `filters.requireCached`. |
-| `playback.autoCacheLimit` | integer 0–20 | Releases handed to auto-cache per search (default 4); each goes to every configured debrid account that supports torrents. |
-| `playback.autoCacheLimit` | integer 0–10 | `2` | How many releases auto-cache may queue per search. New searches do not queue the same release twice. |
+| `playback.autoCache` | boolean | `true` | After a search, hand the best uncached releases to every configured debrid account in the background, so a later search or episode finds them cached. Skips releases that are already cached and never runs with `filters.requireCached`. |
+| `playback.autoCacheLimit` | integer 0–20 | `4` | How many releases auto-cache may queue per search; each goes to every configured debrid account that supports torrents. A failed hand-off is retried on a later search. |
 
 ## Example
 
