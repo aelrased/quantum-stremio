@@ -64,7 +64,7 @@ environment, say so and record it as unverified.
 ## Architectural invariants
 
 - User configuration is a JSON document (`v: 1`) carried in the URL, as base64url or sealed with
-  the server's AES-256-GCM secret (ADR 0003); the server keeps no per-user state. Operator credentials from env are never applied to user requests unless
+  the server's AES-256-GCM secret (ADR 0003); the server keeps no per-user state, except opt-in saved profiles whose sealed configuration is stored server-side (ADR 0004). Operator credentials from env are never applied to user requests unless
   `SHARE_SERVER_KEYS=true` (ADR 0002); with sharing on, env fills gaps unless `useServerKeys` is
   false. Users' own settings may be remembered only in their browser (opt-in localStorage).
 - Play tokens are sealed with AES-256-GCM (`src/core/tokens.ts`); debrid keys and source credentials

@@ -59,6 +59,7 @@ import {
 } from "../sources/files/safety.js";
 import { ASSETS } from "./assets.js";
 import { isSealedSegment, maskSecrets, openSealedConfig, restoreSecrets, sealConfig } from "../core/sealed-config.js";
+import { deleteProfile, isProfileSegment, newProfileSegment, profileSealed, saveProfile } from "../core/profiles.js";
 import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
 import { providerBadge, providerLabel } from "../debrid/types.js";
 import { unrestrictWithDebrid } from "../debrid/index.js";
@@ -544,6 +545,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         updatedAt: state.updatedAt,
         ...(user ? { user } : {}),
         ...(user && cfg && isSealedSegment(cfg) ? { sealed: cfg } : {}),
+        ...(cfg && isProfileSegment(cfg) ? { profile: cfg } : {}),
         ...(error ? { error } : {}),
       }),
     );
@@ -574,6 +576,74 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     }
     reply.header("referrer-policy", "no-referrer");
     return sendJson(reply, { segment });
+  });
+  /**
+   * Optional update-in-place profiles (ADR 0004): the addon link carries only a random `p_<id>`
+   * segment and the sealed configuration is stored on the server. Saving settings here updates
+   * the same link, so Stremio picks the change up without reinstalling the addon.
+   */
+  const profileConfig = (body: { config?: unknown; base?: unknown }): Config => {
+    if (!body.config || typeof body.config !== "object" || Array.isArray(body.config)) {
+      throw new ConfigError("Send { config }");
+    }
+    let original: unknown;
+    if (typeof body.base === "string" && isSealedSegment(body.base)) {
+      try {
+        original = openSealedConfig(body.base);
+      } catch {
+        throw new ConfigError("The link being edited could not be opened");
+      }
+    }
+    return normalizeConfig(restoreSecrets(body.config, original));
+  };
+  app.post("/api/profile", { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    let config: Config;
+    try {
+      config = profileConfig((req.body ?? {}) as { config?: unknown; base?: unknown });
+    } catch (error) {
+      reply.code(400);
+      return sendJson(reply, {
+        error: error instanceof ConfigError ? error.message : "These settings could not be read",
+      });
+    }
+    const segment = newProfileSegment();
+    saveProfile(segment, sealConfig(config));
+    const base = requestBaseUrl(config, req);
+    return sendJson(reply, {
+      segment,
+      url: `${base}/${segment}/manifest.json`,
+      configureUrl: `${base}/${segment}/configure`,
+    });
+  });
+  app.post("/api/profile/:segment", { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    const segment = (req.params as { segment?: string }).segment ?? "";
+    if (!isProfileSegment(segment) || !profileSealed(segment)) {
+      reply.code(404);
+      return sendJson(reply, { error: "No such saved profile" });
+    }
+    let config: Config;
+    try {
+      config = profileConfig((req.body ?? {}) as { config?: unknown; base?: unknown });
+    } catch (error) {
+      reply.code(400);
+      return sendJson(reply, {
+        error: error instanceof ConfigError ? error.message : "These settings could not be read",
+      });
+    }
+    saveProfile(segment, sealConfig(config));
+    const base = requestBaseUrl(config, req);
+    return sendJson(reply, { ok: true, segment, url: `${base}/${segment}/manifest.json` });
+  });
+  app.delete("/api/profile/:segment", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const segment = (req.params as { segment?: string }).segment ?? "";
+    if (!deleteProfile(segment)) {
+      reply.code(404);
+      return sendJson(reply, { error: "No such saved profile" });
+    }
+    return sendJson(reply, { ok: true });
   });
   // "Check my keys": each debrid key is tried against its service's account endpoint. Masked keys
   // from an encrypted link are filled in from that link. Nothing is logged or stored.

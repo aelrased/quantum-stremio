@@ -1,6 +1,6 @@
 # Configuration reference
 
-Quantum keeps no per-user state. Everything a user configures — debrid keys, indexers, filters,
+Quantum keeps no per-user state by default. Everything a user configures — debrid keys, indexers, filters,
 playback options — lives in a JSON document that is encoded into the addon URL. This page is the
 reference for that document (schema `v: 1`). The source of truth is
 [`src/core/types.ts`](../src/core/types.ts) (`Config`) and the `normalize*` functions in
@@ -51,6 +51,17 @@ every route. A sealed link only works on the server that made it, and stops work
 server's secret changes. Opening `/<sealed>/configure` shows the settings with keys masked; saving
 restores each masked key from the original link, only into the same place and only while its URL
 or user name is unchanged. See [ADR 0003](adr/0003-encrypted-addon-links.md).
+
+### Saved profiles (update in place)
+
+Changing a setting normally creates a new addon link, and Stremio keeps using the old one until it
+is reinstalled. "Keep this link updated automatically" in Configure (or opening a
+`/p_<id>/configure` link) instead stores the configuration on the server as a **saved profile**:
+the link carries only the random `p_<id>` segment and the config is stored sealed with the server
+secret in `quantum-profiles.json` next to the file index (`PROFILE_FILE` overrides). Saving in
+Configure updates the stored document, so the addon installed in Stremio picks up the change on
+its next request — no reinstall, no new URL. Profiles are opt-in, bearer-secret like links, and
+can be deleted with `DELETE /api/profile/<segment>`; see ADR 0004.
 
 ## Server keys (`useServerKeys`)
 

@@ -32,9 +32,13 @@
   // Editing an encrypted link: its keys arrive masked and are restored by the server on save.
   const SEALED_BASE = typeof DATA.sealed === "string" ? DATA.sealed : null;
   let restored = false;
-  if (!USER && saved && saved.includes(".")) {
-    // An encrypted link remembered on this device can only be opened by the server. If the server
-    // could not open it either (its secret changed), forget it instead of redirecting again.
+  const PROFILE_PATTERN = /^p_[A-Za-z0-9_-]{16,64}$/;
+  // Saved profile this page edits (updates apply in place; no reinstall in Stremio).
+  let PROFILE = typeof DATA.profile === "string" && PROFILE_PATTERN.test(DATA.profile) ? DATA.profile : null;
+  if (!USER && saved && (saved.includes(".") || PROFILE_PATTERN.test(saved))) {
+    // An encrypted link or saved profile remembered on this device can only be opened by the
+    // server. If the server could not open it either (its secret changed, profile deleted),
+    // forget it instead of redirecting again.
     if (!window.location.pathname.includes(saved)) {
       window.location.replace(
         `${String(DATA.baseUrl || window.location.origin).replace(/\/+$/, "")}/${saved}/configure`,
@@ -754,6 +758,93 @@
   const SEAL_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/config/seal`;
   const CHECK_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/keys/check`;
 
+  // ------------------------------------------------------------- profiles
+  // Optional update-in-place link: the URL carries only a random p_<id> and the settings live
+  // (sealed) on the server. Saving here updates the same link, so Stremio needs no reinstall.
+  const PROFILE_PATH = `${new URL(BASE).pathname.replace(/\/+$/, "")}/api/profile`;
+  let profileTimer = null;
+  let profileLastSaved = null;
+  let profileError = "";
+
+  function profileUrl(segment) {
+    return `${BASE}/${segment}/manifest.json`;
+  }
+
+  function showProfileStatus(text) {
+    const el = $("profile-status");
+    if (el) el.textContent = text;
+    const button = $("profile-save");
+    if (button) button.textContent = PROFILE ? "Save changes now" : "Keep this link updated automatically";
+  }
+
+  function applyProfileLink(segment) {
+    PROFILE = segment;
+    lastUrl = profileUrl(segment);
+    setLinks(lastUrl);
+    lastSetupUrl = `${BASE}/${segment}/configure`;
+    if (!$("qr-box").hidden) drawQr();
+    persist(segment, true);
+    const meter = $("len-meter");
+    if (meter) {
+      meter.firstElementChild.style.width = "8%";
+      meter.classList.remove("warn");
+    }
+    const lenText = $("len-text");
+    if (lenText) lenText.textContent = "Short saved-profile link — settings stay on the server, sealed.";
+    showProfileStatus("Saved profile — edits apply automatically; no reinstall in Stremio needed.");
+  }
+
+  async function saveProfileNow() {
+    const { cfg, errors } = build();
+    if (errors.length) {
+      showProfileStatus("Fix the highlighted fields to save.");
+      return;
+    }
+    const payload = JSON.stringify(cfg);
+    if (PROFILE && payload === profileLastSaved && !profileError) {
+      showProfileStatus("All changes saved — Stremio uses them right away.");
+      return;
+    }
+    const target = PROFILE ? `${PROFILE_PATH}/${PROFILE}` : PROFILE_PATH;
+    try {
+      const res = await fetch(target, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ config: cfg, ...(SEALED_BASE ? { base: SEALED_BASE } : {}) }),
+        credentials: "same-origin",
+        referrerPolicy: "no-referrer",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || (PROFILE ? !data.ok : typeof data.segment !== "string")) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      profileError = "";
+      profileLastSaved = payload;
+      if (!PROFILE) {
+        const basePath = new URL(BASE).pathname.replace(/\/+$/, "");
+        try {
+          history.replaceState(null, "", `${basePath}/${data.segment}/configure`);
+        } catch {}
+        applyProfileLink(data.segment);
+        showProfileStatus("Profile link ready — install it in Stremio once; future changes apply automatically.");
+      } else {
+        showProfileStatus("Saved — Stremio uses the updated settings on its next request.");
+      }
+      if (JSON.stringify(build().cfg) !== profileLastSaved) {
+        clearTimeout(profileTimer);
+        profileTimer = setTimeout(() => void saveProfileNow(), 500);
+      }
+    } catch (error) {
+      profileError = String(error.message || error);
+      showProfileStatus(`Couldn't save the profile (${profileError}). Try again.`);
+    }
+  }
+
+  $("profile-save")?.addEventListener("click", () => {
+    clearTimeout(profileTimer);
+    void saveProfileNow();
+  });
+
   // "Check my keys": ask each service whether its key or login works (read-only, nothing
   // stored). Debrid results go next to each provider; the rest are listed under the button.
   const describe = (result) => {
@@ -899,19 +990,36 @@
 
     showErrors(errors);
     setBlocked(Boolean(errors.length));
-    $("out-status").textContent = errors.length
-      ? "Fix the highlighted fields to update your link."
-      : "Up to date — install or copy your link.";
 
-    if (!sealed) {
+    if (PROFILE) {
       clearTimeout(sealTimer);
       sealController?.abort();
-      applyLink(plain, errors.length === 0);
-    } else if (!errors.length) {
-      if (sealedFor === plain && sealedSegment) {
-        applyLink(sealedSegment, true);
-        $("out-status").textContent = "Up to date — your keys are encrypted in this link.";
-      } else requestSeal(cfg, plain);
+      applyProfileLink(PROFILE);
+      if (errors.length) {
+        $("out-status").textContent = "Fix the highlighted fields to save the profile.";
+        showProfileStatus("Fix the highlighted fields to save.");
+      } else {
+        $("out-status").textContent = "Saved profile — changes apply automatically in Stremio.";
+        if (plain !== profileLastSaved) {
+          clearTimeout(profileTimer);
+          profileTimer = setTimeout(() => void saveProfileNow(), 700);
+          showProfileStatus("Saving…");
+        }
+      }
+    } else {
+      $("out-status").textContent = errors.length
+        ? "Fix the highlighted fields to update your link."
+        : "Up to date — install or copy your link.";
+      if (!sealed) {
+        clearTimeout(sealTimer);
+        sealController?.abort();
+        applyLink(plain, errors.length === 0);
+      } else if (!errors.length) {
+        if (sealedFor === plain && sealedSegment) {
+          applyLink(sealedSegment, true);
+          $("out-status").textContent = "Up to date — your keys are encrypted in this link.";
+        } else requestSeal(cfg, plain);
+      }
     }
 
     // Provider state labels.
@@ -1230,6 +1338,21 @@
       if (section) observer.observe(section);
     }
   }
+
+  window.addEventListener("pagehide", () => {
+    if (!PROFILE) return;
+    const { cfg, errors } = build();
+    if (errors.length) return;
+    const payload = JSON.stringify(cfg);
+    if (payload === profileLastSaved) return;
+    try {
+      const target = `${PROFILE_PATH}/${PROFILE}`;
+      const blob = new Blob([JSON.stringify({ config: cfg })], { type: "application/json" });
+      if (navigator.sendBeacon?.(target, blob)) profileLastSaved = payload;
+    } catch {
+      // The regular save on the next visit covers it.
+    }
+  });
 
   hydrate(USER);
   const rememberBox = $("remember");

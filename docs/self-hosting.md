@@ -23,6 +23,7 @@ docker run --rm -p 7010:7010 --env-file .env -v quantum-data:/data quantum
 The image (`node:22-alpine`, multi-stage) runs as the non-root `node` user, exposes port `7010`,
 sets `SECRET_FILE=/data/quantum-secret` and has a `HEALTHCHECK` on `/health`. Mount a volume at
 `/data` and set `FILE_INDEX_FILE=/data/file-index.json` so the secret and index survive restarts.
+Opt-in saved profiles live in `quantum-profiles.json` next to the index (`PROFILE_FILE` overrides) and belong in the same backup.
 
 Release tags also publish an image to `ghcr.io/wckdboy/quantum-stremio` (tags `X.Y.Z`, `X.Y` and
 `latest`) via [`.github/workflows/release.yml`](../.github/workflows/release.yml).

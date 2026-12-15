@@ -78,6 +78,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Update settings in place (saved profiles, ADR 0004):** Configure → "Keep this link updated
+  automatically" stores the configuration sealed on the server behind a short random `p_<id>` link.
+  Editing settings on that profile applies automatically — no reinstall or new URL in Stremio.
+  The default stays URL-carried config; profiles are opt-in, encrypted at rest, documented on the
+  privacy page and can be deleted (`DELETE /api/profile/<id>`).
 - **More creator platforms and studios:** Fansly, FanCentro, LoyalFans, JustForFans, Clips4Sale,
   AVN Stars, Chaturbate, Stripchat, CamSoda, MyFreeCams, LiveJasmin, SexLikeReal, Hegre, Sex Art,
   Wow Girls, LetsDoeIt, Bellesa, Slayed, MILFY, Family Strokes, Passion HD and Private joined

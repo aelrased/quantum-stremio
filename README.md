@@ -53,6 +53,8 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **Your own cloud:** point a Nextcloud (or any WebDAV) folder at Quantum and its videos join your
   movie and series searches, streamed through the proxy with your login. Nothing is copied to the
   server's shared index.
+- **Update in place:** Configure normally produces a new link; "Keep this link updated automatically" saves an
+  encrypted profile on the server so the installed Stremio link keeps working across setting changes.
 - **Subtitles:** OpenSubtitles v3 as a native Stremio subtitles resource (can be disabled).
 - **Playback:** AES-256-GCM play tokens that survive restarts, plus a built-in proxy for HLS/web
   sources and downloads. Stream cards label HDR, Dolby Vision, Atmos and REMUX, and an official

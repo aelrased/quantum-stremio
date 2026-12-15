@@ -295,6 +295,8 @@ export interface ConfigurePageOptions {
   user?: Config;
   /** The encrypted link the page was opened from; its keys are masked in `user`. */
   sealed?: string;
+  /** The saved profile segment the page was opened from (updates apply in place). */
+  profile?: string;
   /** Shown when the configuration in the URL could not be decoded. */
   error?: string;
   /** Live health of the public sources (from /health), to flag slow or failing ones. */
@@ -318,6 +320,7 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
     baseUrl,
     user: opts.user ?? null,
     sealed: opts.sealed ?? null,
+    profile: opts.profile ?? null,
     server: caps,
     defaults: {
       filters: DEFAULT_FILTERS,
@@ -355,7 +358,11 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
   <div>
     <span class="eyebrow">Configure</span>
     <h1>${opts.user ? "Edit your addon" : "Build your addon"}</h1>
-    <p>Every setting is encoded into your personal install link — nothing is saved on the server. The link updates live as you change things.</p>
+    <p>${
+      opts.profile
+        ? "Changes are saved to this profile link automatically — no reinstall needed: Stremio uses the updated settings on its next request."
+        : "Every setting is encoded into your personal install link — nothing is saved on the server unless you choose a saved profile. The link updates live as you change things."
+    }</p>
   </div>
   <div class="pills"><span class="pill">${esc(indexStatus)}</span>${
     serverBits.length
@@ -364,7 +371,11 @@ export function configurePage(config: Config, baseUrl: string, opts: ConfigurePa
   }</div>
 </div>
 ${opts.error ? `<div class="notice bad mb" role="alert">${icon("alert")}<p>${esc(opts.error)} Starting from defaults instead.</p></div>` : ""}
-${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current settings. After changing anything, install the new link — Stremio keeps using the old one until you do.</p></div>` : ""}
+${
+  opts.user && !opts.profile
+    ? `<div class="notice mb">${icon("info")}<p>Loaded your current settings. After changing anything, install the new link — Stremio keeps using the old one until you do. Or save a profile below to keep this link and update it in place.</p></div>`
+    : ""
+}
 <noscript><div class="notice warn mb">${icon("alert")}<p>The configurator needs JavaScript to build your link. You can still install the <a href="${esc(baseUrl)}/manifest.json">default manifest</a>.</p></div></noscript>
 
 <div class="config-layout">
@@ -607,6 +618,14 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
       </div>
       <button class="btn ghost" type="button" id="qr-toggle" aria-expanded="false" aria-controls="qr-box">${icon("phone")}Set up on your phone</button>
       <a class="btn ghost" id="files-link" href="${esc(baseUrl)}/files">${icon("folder")}Search the file index</a>
+    </div>
+    <div class="profile-box mt-sm" id="profile-box">
+      <button class="btn secondary" type="button" id="profile-save">${
+        opts.profile ? "Save changes now" : "Keep this link updated automatically"
+      }</button>
+      <p class="hint" id="profile-status" role="status" aria-live="polite">${
+        opts.profile ? "Saved profile — edits apply automatically; no reinstall in Stremio needed." : ""
+      }</p>
     </div>
     <figure class="qr-box" id="qr-box" hidden>
       <div class="qr-code" id="qr-code"></div>
@@ -1106,7 +1125,7 @@ export function privacyPage(baseUrl: string): string {
     body: `<div class="page-head"><div><span class="eyebrow">Privacy &amp; age policy</span><h1>We keep (almost) nothing</h1>
 <p>No accounts, no analytics, no tracking pixels, no third-party scripts or fonts. This page lists everything that is stored, and where.</p></div></div>
 <div class="grid-3">
-  ${row("Your settings", "Live in your personal install link. By default the link is encrypted with this server's key, so your keys can't be read from it; building it sends your settings to the server once to encrypt them. The server decodes the link for each request and keeps no copy. Treat the link like a password: anyone holding it can use your keys.")}
+  ${row("Your settings", "Live in your personal install link. By default the link is encrypted with this server's key, so your keys can't be read from it; building it sends your settings to the server once to encrypt them. The server decodes the link for each request and keeps no copy. If you choose “Keep this link updated automatically”, the configuration is stored on this server as a saved profile, sealed with the server key; saving changes updates that same link, and deleting the profile removes it. Treat the link like a password: anyone holding it can use your keys.")}
   ${row("This browser, if you choose", "“Remember my settings on this device” saves the same link in your browser's local storage so you can edit it later. “Forget saved settings” or “Reset to defaults” removes it. It is never sent anywhere else.")}
   ${row("One cookie, if you choose", "<code>qntm_mode=adult</code> is set only after you confirm you are 18 or older on the file-search 18+ page, so the choice survives a reload. “Back to safe search” deletes it. There are no other cookies.")}
   ${row("Your own keys only", "Every user brings their own debrid and indexer keys. This instance never lends the operator's accounts to visitors.")}

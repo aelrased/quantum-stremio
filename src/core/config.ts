@@ -24,6 +24,7 @@ import {
 import { isLanguageCode } from "./languages.js";
 import { parseListRef } from "../meta/lists.js";
 import { isSealedSegment, openSealedConfig } from "./sealed-config.js";
+import { isProfileSegment, profileSealed } from "./profiles.js";
 
 export const CONFIG_VERSION = 1;
 
@@ -646,6 +647,15 @@ export function encodeConfig(config: Config): string {
 export function decodeConfig(encoded: string): Config {
   if (!encoded || encoded === "default") return normalizeConfig({});
   if (encoded.length > 16_384) throw new ConfigError("Configuration is too large");
+  if (isProfileSegment(encoded)) {
+    const sealed = profileSealed(encoded);
+    if (!sealed) throw new ConfigError("This saved profile does not exist on this server");
+    try {
+      return normalizeConfig(openSealedConfig(sealed));
+    } catch {
+      throw new ConfigError("This saved profile is damaged");
+    }
+  }
   if (isSealedSegment(encoded)) {
     try {
       return normalizeConfig(openSealedConfig(encoded));

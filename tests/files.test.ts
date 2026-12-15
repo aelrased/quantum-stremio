@@ -2641,3 +2641,91 @@ test("anime detail pages come from AniList, not Cinemeta", async () => {
   const ep = await handleMeta(config, "series", "anilist:212888:1:2", { http, logger, baseUrl: "https://qntm.sh" });
   assert.equal(ep.meta?.name, "Overgeared");
 });
+
+test("saved profiles update in place: the Stremio link stays valid across config edits", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { readFile, rm } = await import("node:fs/promises");
+  const { resetProfilesCache } = await import("../src/core/profiles.js");
+  const file = join(tmpdir(), `quantum-profiles-${process.pid}.json`);
+  process.env.PROFILE_FILE = file;
+  resetProfilesCache();
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/profile",
+      payload: { config: { v: 1, adult: { enabled: true }, debrid: { realdebrid: "SECRETKEY123" } } },
+    });
+    assert.equal(created.statusCode, 200);
+    const { segment, url } = created.json() as { segment: string; url: string };
+    assert.match(segment, /^p_[A-Za-z0-9_-]{16,}$/);
+    assert.ok(url.endsWith(`/${segment}/manifest.json`));
+
+    const m1 = (await app.inject({ url: `/${segment}/manifest.json` })).json() as {
+      name?: string;
+      catalogs: Array<{ id: string }>;
+    };
+    assert.ok(
+      m1.catalogs.some((catalog) => catalog.id === "quantum-adult-tube"),
+      "profile config is applied",
+    );
+
+    // The stored document is sealed: the debrid key never appears in plaintext on disk.
+    const raw = await readFile(file, "utf8");
+    assert.ok(!raw.includes("SECRETKEY123"), "keys are sealed at rest");
+
+    // Saving again through the same profile changes the settings for the SAME link.
+    const updated = await app.inject({
+      method: "POST",
+      url: `/api/profile/${segment}`,
+      payload: { config: { v: 1, name: "Changed" } },
+    });
+    assert.equal(updated.statusCode, 200);
+    const m2 = (await app.inject({ url: `/${segment}/manifest.json` })).json() as {
+      name?: string;
+      catalogs: Array<{ id: string }>;
+    };
+    assert.equal(m2.name, "Changed");
+    assert.ok(!m2.catalogs.some((catalog) => catalog.id === "quantum-adult-tube"), "updated settings apply in place");
+
+    // The configurator opened from the profile is prefilled and knows it edits a profile.
+    const page = await app.inject({ url: `/${segment}/configure` });
+    assert.equal(page.statusCode, 200);
+    assert.ok(page.body.includes(`"profile":"${segment}"`));
+    assert.ok((await app.inject({ url: "/configure" })).body.includes('id="profile-save"'));
+
+    // A stream for a tt id resolves against the updated config without any reinstall step.
+    const stream = await app.inject({ url: `/${segment}/stream/movie/tt0133093.json` });
+    assert.equal(stream.statusCode, 200);
+
+    // Deleting the profile removes it for good; bad ids and bad bodies are rejected.
+    assert.equal((await app.inject({ method: "DELETE", url: `/api/profile/${segment}` })).statusCode, 200);
+    assert.equal((await app.inject({ url: `/${segment}/manifest.json` })).statusCode, 400);
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/profile",
+          payload: { config: { v: 1, filters: { maxResults: -5 } } },
+        })
+      ).statusCode,
+      200,
+      "normalizes what it can",
+    );
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/api/profile", payload: { config: "nope" } })).statusCode,
+      400,
+    );
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/api/profile/p_doesnotexist000000", payload: { config: { v: 1 } } }))
+        .statusCode,
+      404,
+    );
+  } finally {
+    delete process.env.PROFILE_FILE;
+    resetProfilesCache();
+    await rm(file, { force: true });
+  }
+});
