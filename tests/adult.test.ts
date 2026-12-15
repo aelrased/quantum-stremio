@@ -1097,3 +1097,44 @@ test("tube scenes carry keywords/rating into the id and detail page, with previe
     else process.env.YTDLP_PATH = realYtdlp;
   }
 });
+
+test("creator platforms and more studios are detected and offered in the pickers", async () => {
+  const { detectAdultRelease } = await import("../src/core/adult-detect.js");
+  const { looksAdult } = await import("../src/core/title.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const studioOf = (title: string) => detectAdultRelease(title).studio;
+  assert.equal(studioOf("Fansly.Megapack.1080p.mp4"), "Fansly");
+  assert.equal(studioOf("FanCentro.Leak.1080p.mp4"), "FanCentro");
+  assert.equal(studioOf("Fan.Centro.Leak.1080p.mp4"), "FanCentro");
+  assert.equal(studioOf("LoyalFans.Model.1080p.mp4"), "LoyalFans");
+  assert.equal(studioOf("JustForFans.Scene.1080p.mp4"), "JustForFans");
+  assert.equal(studioOf("Clips4Sale.Fetish.1080p.mp4"), "Clips4Sale");
+  assert.equal(studioOf("Chaturbate.Show.1080p.mp4"), "Chaturbate");
+  assert.equal(studioOf("Stripchat.Recording.1080p.mp4"), "Stripchat");
+  assert.equal(studioOf("WowGirls.Solo.1080p.mp4"), "Wow Girls");
+  assert.equal(studioOf("PassionHD.Scene.1080p.mp4"), "Passion HD");
+  assert.equal(studioOf("FamilyStrokes.Taboo.1080p.mp4"), "Family Strokes");
+  assert.ok(looksAdult("FanCentro leak"), "platform names count as adult detection");
+  assert.ok(looksAdult("LoyalFans pack"));
+
+  const manifest = buildManifest(
+    "https://qntm.sh",
+    normalizeConfig({ adult: { enabled: true }, files: { enabled: true } }),
+  );
+  const studios =
+    manifest.catalogs.find((catalog) => catalog.id === "quantum-adult-studios")?.extra?.find((e) => e.name === "genre")
+      ?.options ?? [];
+  for (const name of [
+    "Fansly",
+    "FanCentro",
+    "LoyalFans",
+    "ManyVids",
+    "Chaturbate",
+    "Stripchat",
+    "Clips4Sale",
+    "Passion HD",
+    "Private",
+  ]) {
+    assert.ok(studios.includes(name), `studio picker offers ${name}`);
+  }
+});

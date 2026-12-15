@@ -78,6 +78,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **More creator platforms and studios:** Fansly, FanCentro, LoyalFans, JustForFans, Clips4Sale,
+  AVN Stars, Chaturbate, Stripchat, CamSoda, MyFreeCams, LiveJasmin, SexLikeReal, Hegre, Sex Art,
+  Wow Girls, LetsDoeIt, Bellesa, Slayed, MILFY, Family Strokes, Passion HD and Private joined
+  detection, the adult-word list and the Studios picker (with spacing variants like "Fan.Centro").
 - **Richer adult rows — art, description and detection:** studio and tag detection from release
   names (Brazzers, Reality Kings, OnlyFans, Anal, Big Tits, MILF, …) now feeds catalog genres and
   detail pages: adult rows get a readable line ("Brazzers · Anal · Big Tits · 1080p", plus size and
