@@ -18,10 +18,11 @@ const SOURCE_TRUST: Record<string, number> = {
   index: 0.02,
 };
 
-function tokenHit(queryToken: string, candidateTokens: Set<string>, joined: string): number {
+function tokenHit(queryToken: string, candidateTokens: Set<string>): number {
   if (candidateTokens.has(queryToken)) return 1;
   if (queryToken.length >= 4) {
-    if (joined.includes(queryToken)) return 1;
+    // Whole-word prefixes and typos only: no substring hits ("bang" must not match "bangbros",
+    // "lena" must not match "helena").
     for (const token of candidateTokens) {
       if (token.startsWith(queryToken) && token.length - queryToken.length <= 2) return 0.92;
       if (
@@ -77,22 +78,21 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
   const candidateTokens = new Set(significantTokens(candidateText));
-  const joined = candidateNormalized;
 
   if (!titleTokens.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
 
   let matched = 0;
-  for (const token of titleTokens) matched += tokenHit(token, candidateTokens, joined);
+  for (const token of titleTokens) matched += tokenHit(token, candidateTokens);
   let coverage = matched / titleTokens.length;
 
   // Extra terms (performers/site) help, but must never dominate the title.
   let extraMatched = 0;
-  for (const token of extraTokens) extraMatched += tokenHit(token, candidateTokens, joined);
+  for (const token of extraTokens) extraMatched += tokenHit(token, candidateTokens);
   const extraCoverage = extraTokens.length ? extraMatched / extraTokens.length : 0;
   coverage = clamp(coverage * 0.88 + extraCoverage * 0.12, 0, 1);
 
   const wantedPhrase = normalizeText(query.title);
-  const exactPhrase = wantedPhrase.length >= 3 && joined.includes(wantedPhrase);
+  const exactPhrase = wantedPhrase.length >= 3 && candidateNormalized.includes(wantedPhrase);
   if (exactPhrase) coverage = Math.min(1, coverage + 0.12);
   if (query.adult && candidate.adult) coverage = Math.min(1, coverage + 0.03);
 
@@ -146,7 +146,9 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   if (candidate.parsed.threeD) score -= 0.06;
   if (candidate.parsed.cam) score -= 0.04;
 
-  const threshold = titleTokens.length <= 2 ? 0.62 : 0.5;
+  // Adult titles usually start with performer names, so a low threshold lets another scene with
+  // the same performer pass as a match; require most of the scene title for adult queries.
+  const threshold = query.adult ? (titleTokens.length <= 2 ? 0.62 : 0.66) : titleTokens.length <= 2 ? 0.62 : 0.5;
   if (coverage < threshold) {
     return { score, coverage, rejected: true, reason: "low title match" };
   }

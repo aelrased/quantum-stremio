@@ -282,7 +282,7 @@ test("adult catalog search includes playable tube scenes beside file rows", asyn
       config,
       "movie",
       "quantum-adult",
-      { search: "tubes" },
+      { search: "tube scene" },
       {
         http: fakeHttp(() => ({})),
         logger,
@@ -338,7 +338,7 @@ test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp"
       config,
       "movie",
       "quantum-adult",
-      { search: "api tubes" },
+      { search: "scene" },
       {
         http,
         logger,
@@ -354,6 +354,86 @@ test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp"
     const epoPacked = epo ? JSON.parse(Buffer.from(epo.id.slice("quantum:w:".length), "base64url").toString()) : {};
     assert.equal(epoPacked.x, "Eporner", "the scene id carries its site for playback");
     assert.equal(epo?.runtime, "10 min");
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});
+
+test("adult scene matching rejects another scene by the same performer", async () => {
+  const { scoreCandidate } = await import("../src/core/scoring.js");
+  const query = {
+    type: "movie" as const,
+    title: "Lena Paul - Bang the Babysitter!",
+    adult: true,
+  };
+  const candidate = (title: string) => ({
+    key: title,
+    title,
+    parsed: { adult: true },
+    protocol: "web" as const,
+    sourceId: "web",
+    sourceLabel: "Stream",
+    webUrl: `https://example.com/${encodeURIComponent(title)}`,
+    adult: true,
+  });
+  const same = scoreCandidate(candidate("Lena Paul - Bang the Babysitter 1080p"), query);
+  assert.equal(same.rejected, false, "the same scene matches");
+  const other = scoreCandidate(candidate("Lena Paul - Huge Tits MILF"), query);
+  assert.equal(other.rejected, true, "another scene with only the performer name is rejected");
+});
+
+test("a PornDD scene row plays itself directly, not a pool of other scenes", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const id = packReleaseMeta({
+    key: "web:https://porndd.com/video/5035/lena-paul-bang-the-babysitter/",
+    title: "Lena Paul - Bang the Babysitter!",
+    parsed: { cleanTitle: "Lena Paul - Bang the Babysitter!", adult: true },
+    protocol: "web",
+    sourceId: "porndd",
+    sourceLabel: "PornDD",
+    webUrl: "https://porndd.com/video/5035/lena-paul-bang-the-babysitter/",
+    webExtractor: "porndd",
+    hoster: "porndd",
+    adult: true,
+  });
+  const http = fakeHttp(() => {
+    throw new Error("no search expected for a PornDD scene row");
+  });
+  const config = normalizeConfig({ adult: { enabled: true } });
+  const result = await handleStream(config, "movie", id, { http, logger, baseUrl: "https://qntm.sh" });
+  assert.equal(result.streams.length, 2, "only the direct scene and its download");
+  assert.match(String(result.streams[0]?.title), /PornDD/);
+});
+
+test("tube search keeps scenes that name the query and drops unrelated keyword hits", async () => {
+  const { createWebAdultProvider } = await import("../src/sources/adult/web.js");
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const http = fakeHttp((url) => {
+      if (url.includes("api.redtube.com")) {
+        return {
+          videos: [
+            { video: { title: "Lena Paul - Real Scene", url: "https://www.redtube.com/1", duration: "10:00" } },
+            { video: { title: "Compilation - ASMR", url: "https://www.redtube.com/2", duration: "10:00" } },
+            { video: { title: "Lena Love - Other", url: "https://www.redtube.com/3", duration: "10:00" } },
+          ],
+        };
+      }
+      return { videos: [] };
+    });
+    const config = normalizeConfig({ adult: { enabled: true } });
+    const scenes = await createWebAdultProvider().search(
+      "Lena Paul",
+      { config, http, logger, baseUrl: "https://qntm.sh" },
+      10,
+    );
+    assert.deepEqual(
+      scenes.map((scene) => scene.title),
+      ["Lena Paul - Real Scene"],
+    );
   } finally {
     if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
     else process.env.YTDLP_PATH = realYtdlp;
@@ -1053,7 +1133,7 @@ test("tube scenes carry keywords/rating into the id and detail page, with previe
     });
     const config = normalizeConfig({ adult: { enabled: true } });
     const provider = createWebAdultProvider();
-    const scenes = await provider.search("test", { config, http, logger, baseUrl: "https://qntm.sh" }, 10);
+    const scenes = await provider.search("big tits", { config, http, logger, baseUrl: "https://qntm.sh" }, 10);
     const rt = scenes.find((scene) => scene.extractor === "RedTube");
     const ep = scenes.find((scene) => scene.extractor === "Eporner");
     assert.ok(rt && ep, "both API scenes found");

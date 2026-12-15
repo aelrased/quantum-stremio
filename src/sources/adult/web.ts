@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createCache, cacheKey } from "../../core/cache.js";
 import type { HttpClient } from "../../core/http.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import { packId, unpackId } from "../../core/tokens.js";
 import { decodeHtmlEntities, sleep } from "../../core/util.js";
 import { canonicalAdultTag, detectAdultRelease } from "../../core/adult-detect.js";
@@ -446,6 +446,9 @@ export function createWebAdultProvider(): AdultProvider {
         return results
           .filter((scene) => {
             if (!scene.webUrl || seen.has(scene.webUrl)) return false;
+            // Tube searches are keyword matches, not exact ones: keep scenes whose title, tags or
+            // performers actually mention the query (e.g. the requested actress).
+            if (!queryMatches(query, [scene.title, ...scene.performers, ...scene.tags])) return false;
             seen.add(scene.webUrl);
             return true;
           })

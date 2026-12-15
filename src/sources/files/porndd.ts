@@ -1,6 +1,6 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { createCache, cacheKey } from "../../core/cache.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import { decodeHtmlEntities } from "../../core/util.js";
 import { fetchHtml, imageFromHtml, metaContent, pageTitle } from "../hosters/scrape.js";
 import { firstNumber } from "../torrent/common.js";
@@ -48,15 +48,13 @@ export function parseSearchPage(html: string): PornddItem[] {
     );
     const poster = imageMatch?.[1] ?? imageMatch?.[2] ?? imageMatch?.[3];
     const duration = chunk.match(/class="duration"[^>]*>([^<]+)</i)?.[1]?.trim();
-    const minutes = duration
-      ? Number(
-          duration
-            .split(":")
-            .map(Number)
-            .slice(0, 2)
-            .reduce((a, b) => a * 60 + b, 0) / 60,
-        )
+    const seconds = duration
+      ? duration
+          .split(":")
+          .map(Number)
+          .reduce((total, part) => total * 60 + part, 0)
       : undefined;
+    const minutes = seconds !== undefined && Number.isFinite(seconds) ? seconds / 60 : undefined;
     items.push({
       title,
       url,
@@ -111,7 +109,11 @@ export const pornddSource: Source = {
         ctx.logger.debug({ err: String(error) }, "porndd search failed");
         return [];
       }
-      const items = parseSearchPage(html).slice(0, Math.min(30, Math.max(6, limit)));
+      // PornDD's own search is loose (an actress query can return unrelated compilations);
+      // keep only titles that actually name the query's words.
+      const items = parseSearchPage(html)
+        .filter((item) => queryMatches(query.title, [item.title]))
+        .slice(0, Math.min(30, Math.max(6, limit)));
       return items.map((item) => toCandidate(item, query));
     });
   },

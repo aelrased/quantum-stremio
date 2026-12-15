@@ -260,8 +260,8 @@ function withinEdits(a: string, b: string, max: number): boolean {
 function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
   if (doc.tokenSet.has(token)) return 1;
   // Prefixes: "s02" finds "s02e07", "2160" finds "2160p", "inters" finds "interstellar".
+  // No raw substring matches: "lena" must not match "helena" or "paul" match "paula".
   if (token.length >= 2 && doc.tokens.some((t) => t.startsWith(token))) return 0.9;
-  if (token.length >= 4 && doc.text.includes(token)) return 0.8;
   if (fuzzy && token.length >= 5) {
     const max = token.length >= 8 ? 2 : 1;
     if (doc.tokens.some((t) => t.length >= 4 && withinEdits(token, t, max))) return 0.7;

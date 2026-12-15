@@ -1,6 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import type { Candidate, RssFeedConfig, SearchQuery } from "../../core/types.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import { decodeHtmlEntities, isVideoFile, truncate } from "../../core/util.js";
 import { hosterIdForUrl, hosterLabel, extractHosterLinks } from "../hosters/index.js";
 import { htmlToText } from "../hosters/scrape.js";
@@ -100,15 +100,7 @@ export function itemText(item: FeedItem): string {
 }
 
 export function titleMatches(item: FeedItem, query: SearchQuery): boolean {
-  const haystack = item.title.toLowerCase();
-  const terms = [query.title, ...(query.performers ?? []), ...(query.extraTerms ?? [])]
-    .join(" ")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((term) => term.length >= 3 && !["the", "and", "for", "with", "xxx"].includes(term));
-  if (!terms.length) return true;
-  const hits = terms.filter((term) => haystack.includes(term)).length;
-  return hits >= Math.min(2, terms.length);
+  return queryMatches(query.title, [item.title]);
 }
 
 /**

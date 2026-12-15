@@ -6,6 +6,7 @@ import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
 import { adultEnabled, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
 import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
+import { queryMatches } from "../core/title.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import {
@@ -196,6 +197,7 @@ async function adultMetadata(config: Config, query: string, deps: CatalogDeps, l
   return scenes.filter((scene) => {
     const key = scene.url ?? scene.id;
     if (seen.has(key)) return false;
+    if (!queryMatches(query, [scene.title, ...scene.performers, ...scene.tags])) return false;
     seen.add(key);
     return true;
   });

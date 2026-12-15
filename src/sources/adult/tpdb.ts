@@ -1,5 +1,5 @@
 import { createCache, cacheKey } from "../../core/cache.js";
-import { parseReleaseName, looksAdult } from "../../core/title.js";
+import { parseReleaseName, looksAdult, queryMatches } from "../../core/title.js";
 import type { Logger } from "../../core/types.js";
 import { packId, unpackId } from "../../core/tokens.js";
 import type { AdultProvider, AdultScene } from "../types.js";
@@ -159,7 +159,9 @@ export function createTpdbProvider(key: string | undefined): AdultProvider {
             scenes.push(scene);
           }
         }
-        return scenes.slice(0, limit);
+        return scenes
+          .filter((scene) => queryMatches(query, [scene.title, ...scene.performers, ...scene.tags]))
+          .slice(0, limit);
       });
     },
     async find(metaId, ctx): Promise<AdultScene | undefined> {

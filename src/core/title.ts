@@ -94,6 +94,42 @@ export function significantTokens(value: string): string[] {
   return tokenize(value).filter((t) => t.length > 1 && !STOPWORDS.has(t));
 }
 
+/**
+ * How much of the query (0..1) appears as whole words in the given fields. Prefix/plural matches
+ * count slightly less. Used to keep actor/actress and scene searches from returning unrelated
+ * content that only shares a word.
+ */
+export function queryCoverage(query: string, fields: ReadonlyArray<string | undefined | null>): number {
+  const tokens = significantTokens(query);
+  if (!tokens.length) return 1;
+  const hay = significantTokens(fields.filter((value): value is string => Boolean(value)).join(" "));
+  const haySet = new Set(hay);
+  let hits = 0;
+  for (const token of tokens) {
+    if (haySet.has(token)) {
+      hits += 1;
+      continue;
+    }
+    if (token.length >= 4 && hay.some((word) => word.startsWith(token) && word.length - token.length <= 2)) {
+      hits += 0.9;
+      continue;
+    }
+    if (token.length >= 4 && haySet.has(`${token}s`)) hits += 0.9;
+  }
+  return hits / tokens.length;
+}
+
+/**
+ * True when the fields name the query's words: every word for one- and two-word queries, two of
+ * three for three-word queries, and at least 75% for longer queries.
+ */
+export function queryMatches(query: string, fields: ReadonlyArray<string | undefined | null>): boolean {
+  const tokens = significantTokens(query);
+  if (!tokens.length) return true;
+  const required = tokens.length <= 2 ? 1 : tokens.length === 3 ? 2 / 3 : 0.75;
+  return queryCoverage(query, fields) >= required - 1e-6;
+}
+
 function stripKnownTags(input: string): string {
   let text = input;
   for (const [re] of QUALITY_PATTERNS) text = text.replace(re, " ");

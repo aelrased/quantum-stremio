@@ -1,5 +1,5 @@
 import { createCache, cacheKey } from "../../core/cache.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import type { AdultProvider, AdultScene, SourceContext } from "../types.js";
 
 const DEFAULT_URL = "https://stashdb.org/graphql";
@@ -169,7 +169,8 @@ export function createStashboxProvider(options: StashboxOptions): AdultProvider 
           { term: query, limit: Math.min(40, Math.max(10, limit)) },
           label,
         );
-        return (response?.data?.searchScenes?.scenes ?? []).map((scene) => mapScene(scene, id, prefix));
+        const scenes = (response?.data?.searchScenes?.scenes ?? []).map((scene) => mapScene(scene, id, prefix));
+        return scenes.filter((scene) => queryMatches(query, [scene.title, ...scene.performers, ...scene.tags]));
       });
     },
     async find(metaId, ctx): Promise<AdultScene | undefined> {

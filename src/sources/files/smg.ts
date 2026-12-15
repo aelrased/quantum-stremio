@@ -1,6 +1,6 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { createCache, cacheKey } from "../../core/cache.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import { decodeHtmlEntities, truncate } from "../../core/util.js";
 import { extractHosterLinks, hosterLabel } from "../hosters/index.js";
 import { htmlToText } from "../hosters/scrape.js";
@@ -141,7 +141,8 @@ export const smgSource: Source = {
       }
 
       const out: Candidate[] = [];
-      for (const hit of hits.slice(0, 5)) {
+      const relevant = hits.filter((hit) => queryMatches(query.title, [hit.title]));
+      for (const hit of relevant.slice(0, 5)) {
         const html = await fetchWithCookie(hit.url, ctx);
         if (html) {
           for (const candidate of threadCandidates(html, hit, query)) {

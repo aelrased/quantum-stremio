@@ -11,7 +11,9 @@ export interface ScrapeContext {
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
-const MEDIA_RE = /(?:https?:)?\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|webm|mkv|mov)(?:\?[^"'\\\s<>]*)?/gi;
+// The extension must end a word (".mp4.jpg" thumbnails are not videos), and a path segment or
+// query after it belongs to the URL too ("...mp4/?v-acctoken=..." on KVS sites such as PornDD).
+const MEDIA_RE = /(?:https?:)?\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8|webm|mkv|mov)(?![a-z0-9.])(?:[/?#][^"'\\\s<>]*)?/gi;
 
 const JSON_MEDIA_KEYS = [
   "video_url",
@@ -23,6 +25,19 @@ const JSON_MEDIA_KEYS = [
   "source",
   "file",
   "url",
+  "hls",
+  "mp4",
+];
+
+/** Keys in unquoted JS objects (KVS flashvars and similar players). */
+const JS_MEDIA_KEYS = [
+  "video_url",
+  "video_alt_url\\d*",
+  "videoUrl",
+  "download_url",
+  "downloadUrl",
+  "contentUrl",
+  "content_url",
   "hls",
   "mp4",
 ];
@@ -44,7 +59,14 @@ export function mediaUrlsFromHtml(html: string): string[] {
   const out: string[] = [];
   const push = (value: string | undefined) => {
     const clean = value ? cleanUrlCandidate(value) : undefined;
-    if (clean && !/\.(?:jpg|jpeg|png|webp|gif|vtt|srt)$/i.test(clean)) out.push(clean);
+    if (!clean) return;
+    try {
+      // Reject pictures, subtitles and page assets — including thumbnails named "...mp4.jpg".
+      if (/\.(?:jpe?g|png|webp|gif|vtt|srt|css|js|html?)$/i.test(new URL(clean).pathname)) return;
+    } catch {
+      return;
+    }
+    out.push(clean);
   };
 
   for (const match of html.matchAll(MEDIA_RE)) push(match[0]);
@@ -59,6 +81,12 @@ export function mediaUrlsFromHtml(html: string): string[] {
   // Inline JSON: "video_url": "https://...mp4"
   const keyRe = new RegExp(`["'](?:${JSON_MEDIA_KEYS.join("|")})["']\\s*:\\s*["']([^"']{8,600})["']`, "gi");
   for (const match of html.matchAll(keyRe)) push(match[1]);
+  // Unquoted JS player config: video_url: 'https://...mp4'
+  const jsKeyRe = new RegExp(
+    `(?:^|[\\s,{;])["']?(?:${JS_MEDIA_KEYS.join("|")})["']?\\s*[:=]\\s*(?:"([^"]{8,1200})"|'([^']{8,1200})')`,
+    "gi",
+  );
+  for (const match of html.matchAll(jsKeyRe)) push(match[1] ?? match[2]);
   // og:video / twitter:player:stream
   for (const match of html.matchAll(
     /<meta[^>]+(?:og:video|og:video:secure_url|twitter:player:stream)[^>]+content=["']([^"']+)["']/gi,
@@ -70,6 +98,39 @@ export function mediaUrlsFromHtml(html: string): string[] {
   return [...new Set(out)];
 }
 
+interface KvsMediaEntry {
+  url: string;
+  quality: number;
+  order: number;
+}
+
+/**
+ * KVS-powered pages (PornDD and many tube/file hosts) put every quality in JS flashvars:
+ * `video_url: '…480p…'`, `video_url_text: '480p'`, `video_alt_url: '…720p…'`, `video_alt_url2: '…1080p…'`.
+ * These are the page's own video files; parsing them avoids picking a stats/ad URL in the markup.
+ */
+export function kvsMediaEntries(html: string): KvsMediaEntry[] {
+  const entries: KvsMediaEntry[] = [];
+  const fieldRe =
+    /(?:^|[\s,{;])["']?(video_url\d?|video_alt_url\d*)["']?\s*[:=]\s*(?:"([^"]{8,1200})"|'([^']{8,1200})')/gi;
+  let order = 0;
+  for (const match of html.matchAll(fieldRe)) {
+    const field = match[1] ?? "";
+    const url = cleanUrlCandidate(match[2] ?? match[3] ?? "");
+    if (!url) continue;
+    const labelMatch = html.match(new RegExp(`["']?${field}_text["']?\\s*[:=]\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+    const label = labelMatch?.[1] ?? labelMatch?.[2] ?? "";
+    const resolution = Number(label.match(/(\d{3,4})p/i)?.[1] ?? 0);
+    const index = Number(field.match(/(\d+)$/)?.[1] ?? 0);
+    entries.push({
+      url,
+      quality: resolution || (field.startsWith("video_alt_url") ? 480 + index * 240 : 480),
+      order: order++,
+    });
+  }
+  return entries;
+}
+
 function scoreMedia(url: string): number {
   const lower = url.toLowerCase();
   let score = 0;
@@ -77,13 +138,17 @@ function scoreMedia(url: string): number {
   if (/\.mp4(\?|$)/.test(lower)) score += 30;
   if (/\.webm(\?|$)/.test(lower)) score += 10;
   if (/\b(1080|2160|4k|720)p?\b/.test(lower)) score += 8;
-  if (/preview|trailer|sample|thumb|poster|sprite/.test(lower)) score -= 25;
+  if (/preview|trailer|sample|thumb|poster|sprite|event_reporting|stats\.php|advert|banner|promo|popunder/.test(lower))
+    score -= 30;
   if (/get_file|\/media\/|cdn|stream|video/.test(lower)) score += 6;
   if (lower.startsWith("https:")) score += 1;
   return score;
 }
 
 export function bestMediaUrl(html: string): { url: string; hls: boolean } | undefined {
+  // The player's own flashvars win over anything else in the page.
+  const kvs = kvsMediaEntries(html).sort((a, b) => b.quality - a.quality || b.order - a.order)[0];
+  if (kvs) return { url: kvs.url, hls: /\.m3u8(\?|$)/i.test(kvs.url) };
   const files = mediaUrlsFromHtml(html);
   if (!files.length) return undefined;
   const sorted = [...files].sort((a, b) => scoreMedia(b) - scoreMedia(a));

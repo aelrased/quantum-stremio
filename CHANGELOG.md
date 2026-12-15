@@ -9,6 +9,22 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **PornDD plays again.** Video pages put an access token after `.mp4/` (`…mp4/?v-acctoken=…`); the
+  scraper stopped at `.mp4`, requested a 404 and never reached the file. KVS flashvars are now read
+  directly, keeping the token and selecting the highest quality (1080p) video instead of the first
+  URL in the markup (and ignoring `preview.mp4.jpg` thumbnails).
+- **Clicking a scene no longer plays a different video.** PornDD rows now play their own scene
+  directly instead of running a title search whose other results filled the stream list; adult
+  scene/file searches require most of the scene title to match (whole words only — "bang" no longer
+  matches "bangbros", "lena" no longer matches "helena") so another scene with the same performer
+  is rejected. KVS pages and generic scrapes also ignore stats/ad/trailer media URLs.
+- **Searching for a performer returns content featuring them.** PornDD's loose search results,
+  tube-site keyword hits (RedTube/Eporner/PornHub) and metadata providers are filtered against the
+  query's words and fields (title, performers, tags): searching "Lena Paul" drops unrelated
+  compilations, other performers and "Lena Love" results. The local index no longer matches query
+  tokens inside unrelated words, and RSS/SMG searches use the same relevance check.
+- **Porndd duration parsing** now handles hour-long videos (`1:03:21` → 63 min), and search results
+  keep only titles naming the query.
 - **Anime detail pages work again:** the meta route had no `anilist:` branch, so clicking an anime
   from the anime catalogs fell through to Cinemeta and returned an empty meta. AniList metas
   (including `anilist:<id>:<season>:<episode>` episode ids) are now served from AniList.

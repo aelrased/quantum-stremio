@@ -331,7 +331,7 @@ export async function handleStream(
 
   // A tube scene or a direct file plays instantly on its own: no title search, no hoster. Every
   // other entry (premium file links included) runs the normal search too — the comment below.
-  const directOnly = fixed?.protocol === "web" && !fixed.hoster && Boolean(fixed.webUrl);
+  const directOnly = fixed?.protocol === "web" && Boolean(fixed.webUrl) && (!fixed.hoster || fixed.hoster === "porndd");
   if (fixed && directOnly) {
     const playback = resolvePlayback(config);
     const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];

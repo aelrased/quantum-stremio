@@ -17,6 +17,8 @@ import { refreshDebridHosts, resetDebridHosts } from "../src/sources/hosters/deb
 import { unrestrictWithDebrid } from "../src/debrid/index.js";
 import { itemCandidates, parseFeed } from "../src/sources/files/rss.js";
 import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
+import { bestMediaUrl, mediaUrlsFromHtml } from "../src/sources/hosters/scrape.js";
+import { queryMatches } from "../src/core/title.js";
 import { extractPageEntries } from "../src/sources/files/indexer.js";
 import { DEFAULT_DORKS, extractHosterUrls, runDork } from "../src/sources/files/discovery.js";
 import {
@@ -192,6 +194,56 @@ test("porndd search parses KVS result cards", async () => {
   const candidates = await pornddSource.search({ type: "movie", title: "Little Clover", adult: true }, ctx(http), 10);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0]?.hoster, "porndd");
+});
+
+test("porndd search drops loose results that do not mention the requested actress", async () => {
+  const html = `<div class="list-videos">
+    <div class="item"><a href="https://porndd.com/video/1/lena-paul-scene/" title="Lena Paul - Scene"><div class="duration">10:00</div></a></div>
+    <div class="item"><a href="https://porndd.com/video/2/compilation-asmr/" title="Compilation - ASMR &amp; ASS"><div class="duration">1:03:21</div></a></div>
+    <div class="item"><a href="https://porndd.com/video/3/lena-love-other/" title="Lena Love - Something Else"><div class="duration">5:00</div></a></div>
+  </div>`;
+  const http = fakeHttp(() => ({ text: html }));
+  const candidates = await pornddSource.search({ type: "movie", title: "Lena Paul", adult: true }, ctx(http), 10);
+  assert.deepEqual(
+    candidates.map((candidate) => candidate.title),
+    ["Lena Paul - Scene"],
+  );
+  assert.equal(candidates[0]?.durationMinutes, 10);
+  assert.equal(
+    parseSearchPage('<a href="https://porndd.com/video/9/x/" title="Long"></a><div class="duration">1:03:21</div>')[0]
+      ?.durationMinutes,
+    63,
+  );
+});
+
+test("queryMatches requires the whole short query, not one shared word", () => {
+  assert.equal(queryMatches("Lena Paul", ["Lena Paul - Scene"]), true);
+  assert.equal(queryMatches("Lena Paul", ["Lena Love - Scene"]), false);
+  assert.equal(queryMatches("Lena Paul", ["Compilation - ASMR"]), false);
+  assert.equal(queryMatches("Lena Paul", ["Some Title", "Lena Paul"]), true, "performers/tags count");
+  assert.equal(queryMatches("Big Tits", ["Anal Scene", "Big Tits"]), true);
+  assert.equal(queryMatches("Lena Paul anal", ["Lena Paul - Anal Fun"]), true);
+});
+
+test("KVS flashvars pick the highest quality video and keep its access token", () => {
+  const html = `<script>
+    var flashvars = {
+      event_reporting2: 'https://porndd.com/get_file/0/stats.mp4/?v-acctoken=BAD',
+      video_url: 'https://porndd.com/get_file/0/v480.mp4/?v-acctoken=TOKEN480',
+      video_url_text: '480p',
+      video_alt_url: 'https://porndd.com/get_file/0/v720.mp4/?v-acctoken=TOKEN720',
+      video_alt_url_text: '720p',
+      video_alt_url2: 'https://porndd.com/get_file/0/v1080.mp4/?v-acctoken=TOKEN1080',
+      video_alt_url2_text: '1080p',
+      preview_url1: 'https://porndd.com/contents/preview.mp4.jpg'
+    };
+  </script>`;
+  const best = bestMediaUrl(html);
+  assert.equal(best?.url, "https://porndd.com/get_file/0/v1080.mp4/?v-acctoken=TOKEN1080");
+  assert.equal(best?.hls, false);
+  const urls = mediaUrlsFromHtml(html);
+  assert.ok(!urls.some((url) => url.includes("preview.mp4.jpg")), "mp4-named thumbnails are not videos");
+  assert.ok(best?.url.includes("TOKEN1080"), "the KVS video wins over other media in the markup");
 });
 
 test("config normalizes file search and hoster credentials", () => {
