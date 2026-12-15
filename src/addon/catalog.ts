@@ -627,6 +627,11 @@ async function handleCatalogInner(
       deps.logger.debug({ err: String(error) }, "file catalog failed");
       candidates = [];
     }
+    // With any stream account attached, keep only file links something can actually open (the
+    // visitor's debrids or host logins); dead hosts are hidden like they are in the adult rows.
+    if (hasStreamAccounts(config)) {
+      candidates = candidates.filter((candidate) => !candidate.hoster || hosterPlayable(candidate.hoster, config));
+    }
     // Index previews (the publishing post's picture) and host thumbnails go through the
     // pass-through preview route, so the server never keeps the pictures.
     const withPreviews = candidates.map((candidate) => {

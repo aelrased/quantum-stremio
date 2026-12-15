@@ -851,6 +851,143 @@ test("auto-cache queues a few uncached releases once and marks them as warming",
   );
 });
 
+test("every attached provider's cache check covers all candidates, not just the first batch", async () => {
+  const { providerFor } = await import("../src/debrid/index.js");
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const hashes = Array.from({ length: 105 }, (_, i) => i.toString(16).padStart(40, "0"));
+  const calls: string[] = [];
+  const http = {
+    json: async (url: string, opts?: { body?: string }) => {
+      calls.push(url);
+      if (url.includes("real-debrid")) {
+        const batch = decodeURIComponent(url.split("/torrents/instantAvailability/")[1] ?? "").split("/");
+        return Object.fromEntries(
+          batch.map((hash) => [hash, { rd: [{ 1: { filename: "Scene.mp4", filesize: 100 } }] }]),
+        );
+      }
+      if (url.includes("alldebrid")) {
+        const magnets = [...new URLSearchParams(opts?.body ?? "").getAll("magnets[]")];
+        return { status: "success", data: { magnets: magnets.map((hash) => ({ hash, instant: true })) } };
+      }
+      if (url.includes("offcloud.com/api/cache/info")) {
+        const body = JSON.parse(opts?.body ?? "{}") as { urls?: string[] };
+        return (body.urls ?? []).map(() => true);
+      }
+      if (url.includes("premiumize.me/api/cache/check")) {
+        const count = [...new URL(url).searchParams.getAll("items[]")].length;
+        return { status: "success", response: Array.from({ length: count }, () => true) };
+      }
+      if (url.includes("debrid-link.com/api/v2/seedbox/cached/")) {
+        const batch = decodeURIComponent(url.split("/seedbox/cached/")[1] ?? "").split(",");
+        return { success: true, value: Object.fromEntries(batch.map((hash) => [hash.toUpperCase(), true])) };
+      }
+      return {};
+    },
+  } as never;
+  const ctx = { http, logger, key: "KEY", baseUrl: "https://qntm.sh" } as never;
+  for (const id of ["realdebrid", "alldebrid", "offcloud", "premiumize", "debridlink"] as const) {
+    calls.length = 0;
+    const result = await providerFor(id).checkCached(hashes, ctx);
+    assert.equal(result.size, hashes.length, `${id} checks every candidate`);
+    assert.equal(result.get(hashes[104]!)?.cached, true, `${id} kept the last batch`);
+    const cacheCalls = calls.filter((url) => !url.includes("/torrents?") && !url.includes("/seedbox/list"));
+    assert.ok(cacheCalls.length >= (id === "debridlink" ? 6 : 2), `${id} batched the hash list`);
+  }
+});
+
+test("resolving a torrent asks the attached providers' cache first and tries a cached one first", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const hash = "e".repeat(40);
+  const seen: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      seen.push(url);
+      if (url.includes("torbox.app")) {
+        if (url.includes("/torrents/checkcached")) return { success: true, data: [] };
+        throw new Error("TorBox resolve should not be reached: Real-Debrid has it cached");
+      }
+      if (url.includes("/torrents/instantAvailability/")) {
+        return { [hash]: { rd: [{ 1: { filename: "Scene.mp4", filesize: 123 } }] } };
+      }
+      if (url.includes("/torrents?limit=100")) return [];
+      if (url.includes("/torrents/addMagnet")) return { id: "RD1" };
+      if (url.includes("/torrents/selectFiles/")) return {};
+      if (url.includes("/torrents/info/")) {
+        return {
+          id: "RD1",
+          hash,
+          status: "downloaded",
+          files: [{ id: 1, path: "/Scene.mp4", bytes: 123, selected: 1 }],
+          links: ["https://rd.example/link"],
+        };
+      }
+      if (url.includes("/unrestrict/link")) {
+        return { download: "https://cdn.rd.example/Scene.mp4", filename: "Scene.mp4", filesize: 123 };
+      }
+      return {};
+    },
+  } as never;
+  const config = normalizeConfig({
+    debrid: { torbox: "TB-TEST-KEY", realdebrid: "RD-TEST-KEY" },
+    debridOrder: ["torbox", "realdebrid"],
+  });
+  const candidate = {
+    key: `t:${hash}`,
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    parsed: parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP"),
+    protocol: "torrent" as const,
+    sourceId: "test",
+    sourceLabel: "Test",
+    infoHash: hash,
+  };
+  const resolved = await resolveCandidate(
+    config,
+    candidate,
+    { type: "movie", title: "The Matrix", year: 1999 },
+    { http, logger: logger as never, baseUrl: "https://qntm.sh" },
+  );
+  assert.equal(resolved.provider, "realdebrid");
+  assert.equal(resolved.url, "https://cdn.rd.example/Scene.mp4");
+  assert.ok(candidate.cachedBy?.includes("realdebrid"), "cache status learned at play time");
+  assert.ok(!seen.some((url) => url.includes("/torrents/mylist")), "TorBox was not asked to download it");
+});
+
+test("auto-cache hands a release to the attached providers that do not have it cached yet", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      const path = new URL(url).pathname;
+      asked.push(path);
+      if (path.includes("addMagnet")) return { id: "RD1" };
+      if (path.includes("selectFiles")) return {};
+      if (path.includes("asynccreatetorrent")) return { success: true, data: { torrent_id: 7 } };
+      return [];
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const config = normalizeConfig({
+    debrid: { torbox: "TBKEY", realdebrid: "RDKEY" },
+    playback: { autoCacheLimit: 1 },
+  });
+  const batch = [
+    candidate({
+      title: "The.Matrix.1999.1080p.BluRay.x264-G1",
+      infoHash: "4".repeat(40),
+      cachedBy: ["torbox"],
+    }),
+  ];
+  assert.equal(scheduleWarmCache(config, batch, { http, logger, baseUrl: "https://qntm.sh" }), 1);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.ok(
+    asked.some((path) => path.includes("addMagnet")),
+    "Real-Debrid receives the release",
+  );
+  assert.ok(!asked.some((path) => path.includes("asynccreatetorrent")), "TorBox already has it cached");
+});
+
 test("auto-cache stays off when the user asked for cached results only", async () => {
   const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
   resetWarmCacheForTests();

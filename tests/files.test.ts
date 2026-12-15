@@ -2732,6 +2732,72 @@ test("file search collapses host mirrors into one row per release", async () => 
   }
 });
 
+test("the main file catalog hides hosts the attached accounts cannot open", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-index-playable-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/abc123456/Quiet.Harbor.2024.1080p.mkv",
+          title: "Quiet.Harbor.2024.1080p.mkv",
+          hoster: "filejoker",
+          source: "Index",
+          addedAt: now,
+        },
+        {
+          url: "https://rapidgator.net/file/cccccccc/Loud.River.2024.1080p.mkv",
+          title: "Loud.River.2024.1080p.mkv",
+          hoster: "rapidgator",
+          source: "Index",
+          addedAt: now - 10,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  try {
+    const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+    const locked = await handleCatalog(
+      normalizeConfig({ files: { enabled: true } }),
+      "movie",
+      "quantum-files",
+      { search: "quiet harbor 2024" },
+      deps,
+    );
+    assert.equal(locked.metas.length, 1, "anonymous search keeps the FileJoker row");
+    const withDebrid = await handleCatalog(
+      normalizeConfig({ files: { enabled: true }, debrid: { realdebrid: "RD-TEST" } }),
+      "movie",
+      "quantum-files",
+      { search: "quiet harbor 2024" },
+      deps,
+    );
+    assert.equal(withDebrid.metas.length, 0, "FileJoker rows disappear for a Real-Debrid-only account");
+    const playable = await handleCatalog(
+      normalizeConfig({ files: { enabled: true }, debrid: { realdebrid: "RD-TEST" } }),
+      "movie",
+      "quantum-files",
+      { search: "loud river 2024" },
+      deps,
+    );
+    assert.equal(playable.metas.length, 1, "the Rapidgator row stays");
+    assert.equal(playable.metas[0]?.name, "Loud.River.2024.1080p.mkv");
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
 test("index streams filter to playable hosts before the result window and match series episodes", async () => {
   const { indexSource, indexStreamsEnabled, resetIndexSourceCache } = await import(
     "../src/sources/files/index-source.js"

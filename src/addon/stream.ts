@@ -1,4 +1,4 @@
-import { adultEnabled, configuredDebrids, resolvePlayback } from "../core/config.js";
+import { adultEnabled, configuredDebrids, resolveFilters, resolvePlayback } from "../core/config.js";
 import type {
   AddonMeta,
   AddonStream,
@@ -19,7 +19,8 @@ import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { providerBadge } from "../debrid/types.js";
-import { createDebridProviders } from "../debrid/index.js";
+import { checkCachedForCandidates, createDebridProviders } from "../debrid/index.js";
+import { scheduleWarmCache } from "../debrid/warm.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
@@ -360,6 +361,26 @@ export async function handleStream(
   const playback = resolvePlayback(config);
   const providers = createDebridProviders(config);
   const usenet = providers.some((provider) => provider.supportsUsenet);
+  // A fixed catalog row is not part of runSearch's cache check or warm queue. Check it against the
+  // attached providers and queue it so a torrent found this way resolves through an account that
+  // can actually serve it.
+  if (fixed && candidates.includes(fixed) && fixed.protocol === "torrent" && fixed.infoHash && providers.length) {
+    const resolveCtx = {
+      http: deps.http,
+      logger: deps.logger,
+      baseUrl: deps.baseUrl,
+      ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    };
+    await checkCachedForCandidates(
+      [fixed],
+      providers,
+      config,
+      { ...resolveCtx, key: "" },
+      resolveFilters(config).cacheCheckTimeoutMs,
+    );
+    scheduleWarmCache(config, [fixed], resolveCtx);
+  }
   const streams: AddonStream[] = [];
   for (const candidate of candidates) {
     if (candidate.protocol === "nzb" && !usenet) continue;

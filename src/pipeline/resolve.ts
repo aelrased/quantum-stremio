@@ -1,7 +1,12 @@
-import { resolvePlayback } from "../core/config.js";
+import { resolveFilters, resolvePlayback } from "../core/config.js";
 import type { HttpClient } from "../core/http.js";
 import type { Candidate, Config, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
-import { createDebridProviders, providerChain, resolveWithFallback } from "../debrid/index.js";
+import {
+  checkCachedForCandidates,
+  createDebridProviders,
+  providerChain,
+  resolveWithFallback,
+} from "../debrid/index.js";
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, resolveHoster } from "../sources/hosters/index.js";
 import { webdavAuthHeaders } from "../sources/files/webdav.js";
@@ -82,6 +87,25 @@ export async function resolveCandidate(
 
   const providers = createDebridProviders(config);
   if (!providers.length) throw new Error("No debrid provider is configured for this account");
+  // Cache status can be missing or stale here (fixed catalog rows, a check that timed out during
+  // search, a torrent added since). Ask the attached providers once before choosing the order so a
+  // provider that already has the release cached is tried first instead of waiting on another.
+  if (candidate.protocol === "torrent" && candidate.infoHash && !candidate.cachedBy?.length) {
+    await checkCachedForCandidates(
+      [candidate],
+      providers,
+      config,
+      {
+        http: ctx.http,
+        logger: ctx.logger,
+        key: "",
+        baseUrl: ctx.baseUrl,
+        ...(ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      },
+      Math.min(resolveFilters(config).cacheCheckTimeoutMs, 3_500),
+    );
+  }
   const chain = providerChain(candidate, providers);
   if (!chain.length) {
     throw new Error(

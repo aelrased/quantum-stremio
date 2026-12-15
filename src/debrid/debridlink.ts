@@ -175,8 +175,12 @@ export const debridLinkProvider: DebridProvider = {
           `/seedbox/cached/${encodeURIComponent(batch.join(","))}`,
           { timeoutMs: 9_000 },
         );
+        const entries =
+          value && typeof value === "object"
+            ? new Map(Object.entries(value).map(([key, entry]) => [key.toLowerCase(), entry]))
+            : new Map<string, unknown>();
         for (const hash of batch) {
-          const entry = value?.[hash];
+          const entry = entries.get(hash.toLowerCase());
           const cached =
             typeof entry === "boolean"
               ? entry

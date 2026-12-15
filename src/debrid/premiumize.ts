@@ -151,22 +151,26 @@ export const premiumizeProvider: DebridProvider = {
   },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
-    const batch = hashes.slice(0, 100);
-    if (!batch.length) return out;
-    try {
-      const data = await get<PmEnvelope & { response?: boolean[]; filename?: Array<string | null> }>(
-        ctx,
-        "/cache/check",
-        { "items[]": batch },
-        8_000,
-      );
-      batch.forEach((hash, index) => {
-        const cached = data.response?.[index] === true;
-        const name = data.filename?.[index];
-        out.set(hash.toLowerCase(), { cached, ...(cached && name ? { files: [{ name }] } : {}) });
-      });
-    } catch (error) {
-      ctx.logger.debug({ err: String(error) }, "Premiumize cache check failed");
+    if (!hashes.length) return out;
+    for (let i = 0; i < hashes.length; i += 100) {
+      if (ctx.signal?.aborted) break;
+      const batch = hashes.slice(i, i + 100);
+      try {
+        const data = await get<PmEnvelope & { response?: boolean[]; filename?: Array<string | null> }>(
+          ctx,
+          "/cache/check",
+          { "items[]": batch },
+          8_000,
+        );
+        batch.forEach((hash, index) => {
+          const cached = data.response?.[index] === true;
+          const name = data.filename?.[index];
+          out.set(hash.toLowerCase(), { cached, ...(cached && name ? { files: [{ name }] } : {}) });
+        });
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "Premiumize cache check failed");
+        break;
+      }
     }
     return out;
   },

@@ -202,45 +202,50 @@ export const realDebridProvider: DebridProvider = {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
     if (Date.now() < availabilityDisabledUntil) return out;
-    const batch = hashes.slice(0, 40);
-    try {
-      await pace(`rd:${ctx.key}`, 120);
-      const data = await ctx.http.json<Record<string, { rd?: Array<Record<string, RdAvailabilityFile>> }>>(
-        `${BASE}/torrents/instantAvailability/${batch.join("/")}`,
-        {
-          headers: headers(ctx.key),
-          timeoutMs: 7_000,
-          signal: ctx.signal,
-        },
-      );
-      for (const hash of batch) {
-        const entry = data?.[hash];
-        const rd = entry?.rd;
-        if (!Array.isArray(rd) || !rd.length) {
-          out.set(hash, { cached: false });
-          continue;
+    // Check every hash in batches: the first 40 are not the only releases a search can offer.
+    for (let i = 0; i < hashes.length; i += 40) {
+      if (ctx.signal?.aborted) break;
+      const batch = hashes.slice(i, i + 40);
+      try {
+        await pace(`rd:${ctx.key}`, 120);
+        const data = await ctx.http.json<Record<string, { rd?: Array<Record<string, RdAvailabilityFile>> }>>(
+          `${BASE}/torrents/instantAvailability/${batch.join("/")}`,
+          {
+            headers: headers(ctx.key),
+            timeoutMs: 7_000,
+            signal: ctx.signal,
+          },
+        );
+        const entries = new Map(Object.entries(data ?? {}).map(([key, value]) => [key.toLowerCase(), value]));
+        for (const hash of batch) {
+          const entry = entries.get(hash.toLowerCase());
+          const rd = entry?.rd;
+          if (!Array.isArray(rd) || !rd.length) {
+            out.set(hash, { cached: false });
+            continue;
+          }
+          const files: CachedFile[] = [];
+          for (const [fileId, file] of Object.entries(rd[0] ?? {})) {
+            const id = Number(fileId);
+            files.push({
+              ...(Number.isFinite(id) ? { id } : {}),
+              name: file.filename ?? "",
+              ...(file.filesize ? { size: file.filesize } : {}),
+            });
+          }
+          out.set(hash, { cached: true, ...(files.length ? { files } : {}) });
         }
-        const files: CachedFile[] = [];
-        for (const [fileId, file] of Object.entries(rd[0] ?? {})) {
-          const id = Number(fileId);
-          files.push({
-            ...(Number.isFinite(id) ? { id } : {}),
-            name: file.filename ?? "",
-            ...(file.filesize ? { size: file.filesize } : {}),
-          });
+      } catch (error) {
+        if (error instanceof HttpError && (error.status === 403 || error.status === 501 || error.status === 404)) {
+          availabilityDisabledUntil = Date.now() + 60 * 60_000;
+          ctx.logger.debug({ source: "realdebrid" }, "instant availability unavailable; using on-demand resolution");
+          break;
         }
-        out.set(hash, { cached: true, ...(files.length ? { files } : {}) });
+        ctx.logger.debug({ err: String(error) }, "Real-Debrid cache check failed");
+        break;
       }
-      return out;
-    } catch (error) {
-      if (error instanceof HttpError && (error.status === 403 || error.status === 501 || error.status === 404)) {
-        availabilityDisabledUntil = Date.now() + 60 * 60_000;
-        ctx.logger.debug({ source: "realdebrid" }, "instant availability unavailable; using on-demand resolution");
-        return out;
-      }
-      ctx.logger.debug({ err: String(error) }, "Real-Debrid cache check failed");
-      return out;
     }
+    return out;
   },
   async resolve(
     candidate: Candidate,

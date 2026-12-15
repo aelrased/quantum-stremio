@@ -238,57 +238,69 @@ export const offcloudProvider: DebridProvider = {
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
-    const batch = hashes.slice(0, 40);
-    try {
-      const data = await request<unknown>(ctx, "/cache/info", {
-        method: "POST",
-        json: { urls: batch.map((hash) => `magnet:?xt=urn:btih:${hash}`) },
-        timeoutMs: 9_000,
-      });
-      if (Array.isArray(data)) {
-        batch.forEach((hash, index) => {
-          const entry = data[index];
-          const cached =
-            typeof entry === "boolean"
-              ? entry
-              : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
-          const files = entry && typeof entry === "object" ? filesFromExplore(entry) : [];
-          out.set(hash, {
-            cached,
-            ...(cached && files.length
-              ? {
-                  files: files.map((file) => ({
-                    ...(file.name ? { name: file.name } : { name: "" }),
-                    ...(file.size ? { size: file.size } : {}),
-                  })),
-                }
-              : {}),
-          });
-        });
-      } else if (data && typeof data === "object") {
-        for (const hash of batch) {
-          const entry = (data as Record<string, unknown>)[hash];
-          const cached =
-            typeof entry === "boolean"
-              ? entry
-              : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
-          out.set(hash, { cached });
-        }
-      }
-    } catch (error) {
-      ctx.logger.debug({ err: String(error) }, "Offcloud cache check failed");
+    for (let i = 0; i < hashes.length; i += 40) {
+      if (ctx.signal?.aborted) break;
+      const batch = hashes.slice(i, i + 40);
       try {
-        const data = await request<Record<string, boolean> | boolean[]>(ctx, "/cache", {
+        const data = await request<unknown>(ctx, "/cache/info", {
           method: "POST",
-          json: { hashes: batch },
+          json: { urls: batch.map((hash) => `magnet:?xt=urn:btih:${hash}`) },
           timeoutMs: 9_000,
         });
-        batch.forEach((hash, index) => {
-          const value = Array.isArray(data) ? data[index] : data?.[hash];
-          out.set(hash, { cached: Boolean(value) });
-        });
-      } catch {
-        // leave unresolved
+        if (Array.isArray(data)) {
+          batch.forEach((hash, index) => {
+            const entry = data[index];
+            const cached =
+              typeof entry === "boolean"
+                ? entry
+                : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+            const files = entry && typeof entry === "object" ? filesFromExplore(entry) : [];
+            out.set(hash, {
+              cached,
+              ...(cached && files.length
+                ? {
+                    files: files.map((file) => ({
+                      ...(file.name ? { name: file.name } : { name: "" }),
+                      ...(file.size ? { size: file.size } : {}),
+                    })),
+                  }
+                : {}),
+            });
+          });
+        } else if (data && typeof data === "object") {
+          const entries = new Map(
+            Object.entries(data as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value]),
+          );
+          for (const hash of batch) {
+            const entry = entries.get(hash.toLowerCase());
+            if (entry === undefined) continue;
+            const cached =
+              typeof entry === "boolean"
+                ? entry
+                : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
+            out.set(hash, { cached });
+          }
+        }
+        if (!batch.some((hash) => out.has(hash))) throw new Error("Offcloud returned an empty cache answer");
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "Offcloud cache check failed");
+        try {
+          const data = await request<Record<string, boolean> | boolean[]>(ctx, "/cache", {
+            method: "POST",
+            json: { hashes: batch },
+            timeoutMs: 9_000,
+          });
+          const entries =
+            data && !Array.isArray(data)
+              ? new Map(Object.entries(data).map(([key, value]) => [key.toLowerCase(), value]))
+              : undefined;
+          batch.forEach((hash, index) => {
+            const value = Array.isArray(data) ? data[index] : entries?.get(hash.toLowerCase());
+            out.set(hash, { cached: Boolean(value) });
+          });
+        } catch {
+          // leave unresolved
+        }
       }
     }
     return out;

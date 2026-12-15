@@ -163,27 +163,31 @@ export const allDebridProvider: DebridProvider = {
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
-    const batch = hashes.slice(0, 20);
-    try {
-      const data = await poster<{ magnets?: Array<{ hash?: string; instant?: boolean; files?: AdFile[] }> }>(
-        ctx,
-        "/magnet/instant",
-        { "magnets[]": batch },
-        8_000,
-      );
-      for (const magnet of data?.magnets ?? []) {
-        if (!magnet.hash) continue;
-        const files: CachedFile[] = (magnet.files ?? []).map((file) => ({
-          ...(file.n ? { name: file.n } : { name: "" }),
-          ...(file.s ? { size: file.s } : {}),
-        }));
-        out.set(magnet.hash.toLowerCase(), {
-          cached: Boolean(magnet.instant),
-          ...(magnet.instant && files.length ? { files } : {}),
-        });
+    for (let i = 0; i < hashes.length; i += 20) {
+      if (ctx.signal?.aborted) break;
+      const batch = hashes.slice(i, i + 20);
+      try {
+        const data = await poster<{ magnets?: Array<{ hash?: string; instant?: boolean; files?: AdFile[] }> }>(
+          ctx,
+          "/magnet/instant",
+          { "magnets[]": batch },
+          8_000,
+        );
+        for (const magnet of data?.magnets ?? []) {
+          if (!magnet.hash) continue;
+          const files: CachedFile[] = (magnet.files ?? []).map((file) => ({
+            ...(file.n ? { name: file.n } : { name: "" }),
+            ...(file.s ? { size: file.s } : {}),
+          }));
+          out.set(magnet.hash.toLowerCase(), {
+            cached: Boolean(magnet.instant),
+            ...(magnet.instant && files.length ? { files } : {}),
+          });
+        }
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "AllDebrid cache check failed");
+        break;
       }
-    } catch (error) {
-      ctx.logger.debug({ err: String(error) }, "AllDebrid cache check failed");
     }
     return out;
   },

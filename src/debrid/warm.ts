@@ -76,12 +76,14 @@ export function scheduleWarmCache(
   const seen = new Set<string>();
   for (const candidate of candidates) {
     if (releases >= limit) break;
-    if (candidate.protocol !== "torrent" || candidate.cachedBy?.length || !candidate.infoHash) continue;
+    if (candidate.protocol !== "torrent" || !candidate.infoHash) continue;
     // Cache the release on every configured account that can fetch it: whichever service is ready
-    // first serves the stream, and the rest keep it in their cloud for later.
+    // first serves the stream, and the rest keep it in their cloud for later. Providers that
+    // already report the release cached are skipped, the others still get it.
     let queuedForCandidate = 0;
     for (const provider of providers) {
       if (!provider.warm || !supportsCandidate(provider, candidate)) continue;
+      if (candidate.cachedBy?.includes(provider.id)) continue;
       const key = warmKey(provider, config, candidate);
       if (seen.has(key) || recent.get(key)) continue;
       seen.add(key);

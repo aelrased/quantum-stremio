@@ -9,6 +9,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Found streams and torrents now use every attached provider to get a playable link.** Cache
+  checks cover all candidates per provider (Real-Debrid 40/AllDebrid 20/Offcloud 40/Premiumize 100
+  used to be the only batch checked, so later torrents looked uncached), and playback asks the
+  attached providers' cache once more when a candidate has no status yet, putting a provider that
+  already has the release cached first. Fixed catalog torrent rows are cache-checked and queued for
+  caching too, auto-cache now hands a release to every attached provider that does not have it
+  cached yet (already-cached providers are skipped individually), and the main File search catalog
+  hides hosts no attached account can open (the adult file rows already did this).
 - **PornDD plays again.** Video pages put an access token after `.mp4/` (`…mp4/?v-acctoken=…`); the
   scraper stopped at `.mp4`, requested a 404 and never reached the file. KVS flashvars are now read
   directly, keeping the token and selecting the highest quality (1080p) video instead of the first
