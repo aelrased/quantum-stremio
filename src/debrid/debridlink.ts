@@ -150,6 +150,15 @@ export const debridLinkProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  /** Auto-cache: add the magnet to the seedbox so Debrid-Link starts caching it. */
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    await addTorrent(ctx, magnet);
+  },
   async library(ctx) {
     return (await listTorrents(ctx))
       .filter((t) => isReady(t) && t.name)

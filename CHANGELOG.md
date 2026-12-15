@@ -78,6 +78,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Auto-cache works across all your debrid accounts:** the best uncached releases are now handed
+  to **every** configured debrid service (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize,
+  Offcloud — all implement warm-up), not just the first. The default is 4 releases per search and
+  it is configurable (0–20) under Filters → Advanced → "Releases cached ahead". Failed hand-offs
+  are retried on a later search instead of waiting out the six-hour window.
+- **More creator-platform seeding:** rotating dorks now target Fansly, FanCentro, LoyalFans,
+  OnlyFans, ManyVids, Clips4Sale, Chaturbate and VR releases, on both FileJoker and K2S.
 - **Update settings in place (saved profiles, ADR 0004):** Configure → "Keep this link updated
   automatically" stores the configuration sealed on the server behind a short random `p_<id>` link.
   Editing settings on that profile applies automatically — no reinstall or new URL in Stremio.

@@ -496,7 +496,7 @@ ${
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
       ${toggle("exclude3d", "Exclude 3D rips", "SBS/HSBS releases need a 3D display; most players show them as a split image", true)}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
-      ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to your own debrid account after a search, so the next one finds them cached", true)}
+      ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to every configured debrid account after a search, so the next one finds them cached", true)}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}
       ${toggle("prefetchNext", "Get the next episode ready", "When an episode starts, your debrid service starts fetching the next one so it plays instantly", true)}
       <details class="more"><summary>Advanced</summary>
@@ -508,6 +508,7 @@ ${
             "Proxying",
             `<select id="proxy"><option value="auto">Auto — proxy web, redirect debrid</option><option value="always">Always proxy</option><option value="never">Never proxy</option></select>`,
           )}
+          ${field("autoCacheLimit", "Releases cached ahead", input("autoCacheLimit", 'type="number" inputmode="numeric" min="0" max="20" placeholder="4"'), "Per search, added to every debrid account that supports torrents. 0 turns it off")}
         </div>
       </details>
     </section>

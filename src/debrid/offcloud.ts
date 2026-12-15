@@ -218,6 +218,15 @@ export const offcloudProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: true,
   supportsCacheCheck: true,
+  /** Auto-cache: hand the magnet to Offcloud's cloud so it starts downloading it. */
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? hashFromUrl(candidate.magnet);
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    await addCloud(ctx, magnet);
+  },
   async library(ctx) {
     return (await history(ctx))
       .filter((item) => /downloaded|completed/i.test(item.status ?? "") && item.fileName)

@@ -77,7 +77,7 @@ export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   p2pFallback: false,
   prefetchNext: true,
   autoCache: true,
-  autoCacheLimit: 2,
+  autoCacheLimit: 4,
 };
 
 export const ADULT_SITES = [
@@ -559,7 +559,7 @@ function normalizePlayback(raw: unknown): PlaybackConfig {
   const p2pFallback = cleanBool(raw.p2pFallback);
   const prefetchNext = cleanBool(raw.prefetchNext);
   const autoCache = cleanBool(raw.autoCache);
-  const autoCacheLimit = cleanNumber(raw.autoCacheLimit, 0, 10);
+  const autoCacheLimit = cleanNumber(raw.autoCacheLimit, 0, 20);
   return {
     ...(downloads !== undefined ? { downloads } : {}),
     ...(proxy ? { proxy } : {}),

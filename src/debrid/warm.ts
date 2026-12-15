@@ -7,12 +7,14 @@ import { createDebridProviders } from "./index.js";
 import { supportsCandidate, type DebridProvider } from "./types.js";
 
 /**
- * Auto-cache: when a search turns up releases the user's debrid account does not have yet, hand the
- * best few to the account in the background. The next search (and the next episode) then finds them
+ * Auto-cache: when a search turns up releases the user's debrid accounts do not have yet, hand the
+ * best few to every configured account that can fetch them (Real-Debrid, TorBox, AllDebrid,
+ * Debrid-Link, Premiumize, Offcloud). The next search (and the next episode) then finds them
  * cached, which is what makes "cached first" actually pay off.
  *
- * Deliberately conservative: a handful per search, once per release, never when the user asked for
- * cached results only, and never for a protocol the provider cannot fetch.
+ * Bounded: a few releases per search, once per release per account (a failed attempt is retried on
+ * a later search), never when the user asked for cached results only, and never for a protocol the
+ * provider cannot fetch.
  */
 
 export interface WarmContext {
@@ -40,10 +42,6 @@ function pump(): void {
   }
 }
 
-function providerFor(candidate: Candidate, providers: DebridProvider[]): DebridProvider | undefined {
-  return providers.find((provider) => provider.warm && supportsCandidate(provider, candidate));
-}
-
 function releaseKey(candidate: Candidate): string {
   return (candidate.infoHash ?? candidate.nzbUrl ?? candidate.key).toLowerCase();
 }
@@ -67,28 +65,37 @@ export function scheduleWarmCache(
   const playback = resolvePlayback(config);
   if (playback.autoCache === false) return 0;
   if (resolveFilters(config).requireCached) return 0;
-  const limit = Math.max(0, Math.min(10, limitOverride ?? playback.autoCacheLimit));
+  const limit = Math.max(0, Math.min(20, limitOverride ?? playback.autoCacheLimit));
   if (!limit) return 0;
-  const providers = createDebridProviders(config).filter((provider) => Boolean(config.debrid[provider.id]));
+  const providers = createDebridProviders(config).filter(
+    (provider) => Boolean(config.debrid[provider.id]) && Boolean(provider.warm),
+  );
   if (!providers.length) return 0;
 
-  let queued = 0;
+  let releases = 0;
   const seen = new Set<string>();
   for (const candidate of candidates) {
-    if (queued >= limit) break;
+    if (releases >= limit) break;
     if (candidate.protocol !== "torrent" || candidate.cachedBy?.length || !candidate.infoHash) continue;
-    const provider = providerFor(candidate, providers);
-    if (!provider?.warm) continue;
-    const key = warmKey(provider, config, candidate);
-    if (seen.has(key) || recent.get(key)) continue;
-    seen.add(key);
-    recent.set(key, true);
-    candidate.warming = true;
-    queued += 1;
-    queue.push(() => runWarm(provider, candidate, config, ctx));
-    pump();
+    // Cache the release on every configured account that can fetch it: whichever service is ready
+    // first serves the stream, and the rest keep it in their cloud for later.
+    let queuedForCandidate = 0;
+    for (const provider of providers) {
+      if (!provider.warm || !supportsCandidate(provider, candidate)) continue;
+      const key = warmKey(provider, config, candidate);
+      if (seen.has(key) || recent.get(key)) continue;
+      seen.add(key);
+      recent.set(key, true);
+      queuedForCandidate += 1;
+      queue.push(() => runWarm(provider, candidate, config, ctx, key));
+      pump();
+    }
+    if (queuedForCandidate > 0) {
+      candidate.warming = true;
+      releases += 1;
+    }
   }
-  return queued;
+  return releases;
 }
 
 async function runWarm(
@@ -96,6 +103,7 @@ async function runWarm(
   candidate: Candidate,
   config: Config,
   ctx: WarmContext,
+  key: string,
 ): Promise<void> {
   try {
     await provider.warm?.(candidate, {
@@ -107,6 +115,8 @@ async function runWarm(
       ...(ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
     });
   } catch (error) {
+    // Let a later search retry a failed hand-off instead of waiting out the six-hour window.
+    recent.delete(key);
     ctx.logger.debug(
       { provider: provider.id, title: candidate.title.slice(0, 80), err: String(error) },
       "auto-cache failed",

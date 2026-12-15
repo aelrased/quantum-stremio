@@ -264,6 +264,7 @@
     setChecked("downloads", playback.downloads !== false);
     setChecked("prefetchNext", playback.prefetchNext !== false);
     setChecked("autoCache", playback.autoCache !== false);
+    setVal("autoCacheLimit", playback.autoCacheLimit ?? "");
     setVal("proxy", playback.proxy || "auto");
 
     const adult = cfg.adult || {};
@@ -487,6 +488,11 @@
     if (checked("downloads") !== DEF.playback.downloads) playback.downloads = checked("downloads");
     if (checked("prefetchNext") !== DEF.playback.prefetchNext) playback.prefetchNext = checked("prefetchNext");
     if (checked("autoCache") !== DEF.playback.autoCache) playback.autoCache = checked("autoCache");
+    delete playback.autoCacheLimit;
+    const cacheLimit = num("autoCacheLimit");
+    if (cacheLimit !== undefined && cacheLimit !== DEF.playback.autoCacheLimit) {
+      playback.autoCacheLimit = Math.max(0, Math.min(20, Math.round(cacheLimit)));
+    }
     if (val("proxy") && val("proxy") !== DEF.playback.proxy) playback.proxy = val("proxy");
     cfg.playback = playback;
 

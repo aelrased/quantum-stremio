@@ -867,3 +867,74 @@ test("auto-cache stays off when the user asked for cached results only", async (
   assert.equal(queued, 0);
   assert.equal(batch[0]?.warming, undefined);
 });
+
+test("auto-cache warms every configured debrid account, not just the first", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      const path = new URL(url).pathname;
+      asked.push(path);
+      if (path.includes("addMagnet")) return { id: "RD1" };
+      if (path.includes("selectFiles")) return {};
+      if (path.includes("asynccreatetorrent")) return { success: true, data: { torrent_id: 7 } };
+      return [];
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const config = normalizeConfig({
+    debrid: { torbox: "TBKEY", realdebrid: "RDKEY" },
+    playback: { autoCacheLimit: 1 },
+  });
+  const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "1".repeat(40) })];
+  assert.equal(scheduleWarmCache(config, batch, { http, logger, baseUrl: "https://qntm.sh" }), 1);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.ok(
+    asked.some((path) => path.includes("asynccreatetorrent")),
+    "TorBox warm call sent",
+  );
+  assert.ok(
+    asked.some((path) => path.includes("addMagnet")),
+    "Real-Debrid warm call sent",
+  );
+});
+
+test("a failed auto-cache hand-off is retried on a later search", async () => {
+  const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
+  resetWarmCacheForTests();
+  let fail = true;
+  const asked: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      asked.push(new URL(url).pathname);
+      if (fail) throw new Error("rate limited");
+      return [];
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const config = normalizeConfig({ debrid: { realdebrid: "RDKEY" }, playback: { autoCacheLimit: 1 } });
+  const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "2".repeat(40) })];
+  const context = { http, logger, baseUrl: "https://qntm.sh" };
+  assert.equal(scheduleWarmCache(config, batch, context), 1);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  const before = asked.length;
+  fail = false;
+  assert.equal(
+    scheduleWarmCache(
+      config,
+      batch.map((item) => ({ ...item, warming: undefined })),
+      context,
+    ),
+    1,
+    "the failed release can be queued again",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.ok(asked.length > before, "the retry actually reaches the provider");
+});
+
+test("the configure page exposes the auto-cache limit setting", async () => {
+  const { configurePage } = await import("../src/server/pages.js");
+  const html = configurePage(normalizeConfig({}), "https://qntm.sh");
+  assert.ok(html.includes('id="autoCacheLimit"'));
+});

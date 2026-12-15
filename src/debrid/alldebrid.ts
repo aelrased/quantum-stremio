@@ -146,6 +146,15 @@ export const allDebridProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  /** Auto-cache: add the magnet so AllDebrid starts caching it for this account. */
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    await upload(ctx, magnet);
+  },
   async library(ctx) {
     return (await listMagnets(ctx))
       .filter((m) => m.statusCode === 4 && m.name)

@@ -140,6 +140,15 @@ export const premiumizeProvider: DebridProvider = {
   supportsTorrent: true,
   supportsUsenet: false,
   supportsCacheCheck: true,
+  /** Auto-cache: start a transfer so Premiumize caches the release for this account. */
+  async warm(candidate, ctx) {
+    if (candidate.protocol !== "torrent") return;
+    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const magnet =
+      candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
+    if (!hash || !magnet) return;
+    await post<PmEnvelope & { id?: string }>(ctx, "/transfer/create", { src: magnet });
+  },
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     const batch = hashes.slice(0, 100);
