@@ -218,7 +218,9 @@ export function rankCandidates(
     if (filters.excludeCam && demoteQuality(candidate)) continue;
     if (filters.exclude3d && candidate.parsed.threeD) continue;
     if (preferred.length && filters.languagesOnly && languageMatch(candidate.parsed, preferred) === 0) continue;
-    if (filters.requireCached && !candidate.cachedBy?.length) continue;
+    // Web links (tube scenes, file-host pages) cannot be cache-checked; "cached only" filters
+    // torrents and NZBs to releases a debrid account confirmed.
+    if (filters.requireCached && candidate.protocol !== "web" && !candidate.cachedBy?.length) continue;
 
     const result = scoreCandidate(candidate, query);
     if (result.rejected) continue;

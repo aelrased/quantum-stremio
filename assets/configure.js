@@ -284,7 +284,11 @@
     setVal("fansdb", adult.fansdb || "");
     setVal("stashKey", adult.stashdb?.key || "");
     setVal("stashUrl", adult.stashdb?.url || "");
-    setChecked("webAdult", adult.web?.enabled === true);
+    setChecked("webAdult", adult.web ? adult.web.enabled !== false : true);
+    const selectedSites = Array.isArray(adult.web?.sites) ? adult.web.sites : null;
+    for (const el of document.querySelectorAll('input[id^="tubeSite_"]')) {
+      el.checked = !selectedSites || selectedSites.includes(el.id.slice("tubeSite_".length));
+    }
     setChecked("showInMain", adult.showInMain === true);
     setChecked("discreet", adult.discreet === true);
 
@@ -498,6 +502,19 @@
     else delete adult.stashdb;
     if (checked("webAdult")) adult.web = { ...(adult.web || {}), enabled: true };
     else if (adult.web) adult.web.enabled = false;
+    const siteBoxes = [...document.querySelectorAll('input[id^="tubeSite_"]')];
+    if (siteBoxes.length) {
+      const chosen = siteBoxes.filter((el) => el.checked).map((el) => el.id.slice("tubeSite_".length));
+      adult.web = adult.web || {};
+      if (chosen.length === siteBoxes.length) delete adult.web.sites;
+      else if (chosen.length === 0) {
+        // No tube sites chosen: switch direct site search off instead of storing an empty list.
+        delete adult.web.sites;
+        adult.web.enabled = false;
+        const box = $("webAdult");
+        if (box) box.checked = false;
+      } else adult.web.sites = chosen;
+    }
     if (checked("showInMain")) adult.showInMain = true;
     else delete adult.showInMain;
     if (checked("discreet")) adult.discreet = true;
@@ -511,7 +528,7 @@
     if (ageRow) ageRow.hidden = !checked("adultCatalogs");
     if (checked("adultCatalogs")) adult.enabled = true;
     else if (Object.keys(prune(clone(adult))).length) adult.enabled = false;
-    if (adult.web && adult.web.enabled === false && !adult.web.sites && !adult.web.maxPerSite) delete adult.web;
+    if (adult.web && adult.web.enabled === undefined && !adult.web.sites && !adult.web.maxPerSite) delete adult.web;
     cfg.adult = adult;
 
     // File hosts (opt-in).

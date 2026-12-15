@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- "Only show cached results" no longer hides tube scenes and file-host links (they cannot be
+  cache-checked); it drops only uncached torrents and NZBs.
 - **Streams reach the current Stremio apps again (iOS, Android, Apple TV):** stream entries sent
   both `title` and `description`, which the Rust stremio-core parser treats as aliases of one
   field and rejects as a duplicate — the whole stream list failed to parse, so those clients showed
@@ -73,6 +75,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Filter tube sites out of Stremio streams:** Configure → Adult → "Tube sites used in Stremio streams"
+  has a toggle per site (PornHub, XVideos, Eporner, …). Unticking Eporner filters its scenes out
+  of adult searches and the Tube row while FileJoker links, torrents and Usenet results stay. The
+  site list now accepts all 11 sites (was capped at 10) and "Direct site search" off really
+  persists now.
 - **Adult discovery rows on par with the dedicated adult addons:** a browsable `Quantum · Tube`
   row lists top Eporner scenes (JSON API, paged) mixed with PornHub trending on the first page —
   click and play instantly through the proxy. `Quantum · Studios` and `Quantum · Tags` rows join

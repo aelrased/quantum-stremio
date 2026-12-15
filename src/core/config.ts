@@ -295,14 +295,21 @@ function normalizeProwlarr(raw: unknown): ProwlarrConfig | undefined {
 function normalizeWeb(raw: unknown): WebAdultConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const enabled = cleanBool(raw.enabled);
-  const sites = cleanStringArray(raw.sites, 10, 32)
-    ?.map((s) => s.toLowerCase())
-    .filter((s) => ADULT_SITES.includes(s));
+  // An explicit array is the visitor's site selection; [] means no tube sites at all.
+  const sites = Array.isArray(raw.sites)
+    ? [
+        ...new Set(
+          (cleanStringArray(raw.sites, 20, 32) ?? [])
+            .map((s) => s.toLowerCase())
+            .filter((s) => ADULT_SITES.includes(s)),
+        ),
+      ]
+    : undefined;
   const maxPerSite = cleanNumber(raw.maxPerSite, 1, 30);
-  if (enabled === undefined && !sites && maxPerSite === undefined) return undefined;
+  if (enabled === undefined && sites === undefined && maxPerSite === undefined) return undefined;
   return {
     ...(enabled !== undefined ? { enabled } : {}),
-    ...(sites?.length ? { sites } : {}),
+    ...(sites !== undefined ? { sites } : {}),
     ...(maxPerSite !== undefined ? { maxPerSite } : {}),
   };
 }
@@ -1027,7 +1034,8 @@ export function configuredDebrids(config: Config): DebridId[] {
 
 export function adultSites(config: Config): string[] {
   const sites = config.adult?.web?.sites;
-  return sites?.length ? sites : ADULT_SITES;
+  // An explicit list (even empty) is the visitor's filter; no list means every built-in site.
+  return Array.isArray(sites) ? sites : ADULT_SITES;
 }
 
 export function animeEnabled(config: Config): boolean {

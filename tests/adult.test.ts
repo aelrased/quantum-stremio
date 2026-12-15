@@ -824,3 +824,119 @@ test("stream entries carry title only, never title plus description (serde alias
   assert.ok(locked.streams.length >= 1, "locked host page card");
   for (const stream of locked.streams) assert.equal("description" in stream, false);
 });
+
+test("tube site selection filters Eporner and friends out of adult streams", async () => {
+  const { adultSites } = await import("../src/core/config.js");
+  const { buildServer } = await import("../src/server/app.js");
+  // Subset keeps only the chosen sites; an all-sites config keeps the full default list.
+  const subset = normalizeConfig({ adult: { enabled: true, web: { sites: ["pornhub", "redtube"] } } });
+  assert.deepEqual(adultSites(subset), ["pornhub", "redtube"]);
+  assert.deepEqual(adultSites(normalizeConfig({ adult: { enabled: true } })).length, 11);
+  // All 11 sites survive normalization (the old cap was 10).
+  const all = normalizeConfig({
+    adult: {
+      web: {
+        sites: [
+          "pornhub",
+          "xvideos",
+          "xhamster",
+          "eporner",
+          "spankbang",
+          "xnxx",
+          "hqporner",
+          "motherless",
+          "redtube",
+          "youporn",
+          "txxx",
+        ],
+      },
+    },
+  });
+  assert.equal(adultSites(all).length, 11);
+  // Unknown names are ignored; explicit empty list means no tube sites.
+  assert.deepEqual(adultSites(normalizeConfig({ adult: { web: { sites: ["eporner", "nope"] } } })), ["eporner"]);
+  assert.deepEqual(adultSites(normalizeConfig({ adult: { web: { sites: [] } } })), []);
+
+  // Configure page offers the per-site toggles and the JS wires them.
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const page = await app.inject({ url: "/configure" });
+    assert.ok(page.body.includes('id="tubeSite_eporner"'));
+    assert.ok(page.body.includes('id="tubeSite_pornhub"'));
+    const script = await app.inject({ url: "/assets/configure.js" });
+    assert.ok(script.body.includes("tubeSite_"));
+    assert.ok(script.body.includes("adult.web.sites = chosen"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("the Tube row skips a site that was filtered out", async () => {
+  const { browseTubeScenes } = await import("../src/sources/adult/web.js");
+  const realYtdlp = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const asked: string[] = [];
+    const http = fakeHttp((url) => {
+      asked.push(url);
+      return {
+        videos: [
+          {
+            title: "Hub Scene",
+            url: "https://www.pornhub.example/v/1",
+            length_sec: 60,
+            default_thumb: { src: "https://img.example/1.jpg" },
+          },
+        ],
+      };
+    });
+    const config = normalizeConfig({ adult: { enabled: true, web: { sites: ["pornhub"] } } });
+    const scenes = await browseTubeScenes(config, { config, http, logger, baseUrl: "https://qntm.sh" }, 1, 30);
+    assert.equal(scenes.length, 0, "no API sites are called besides the disabled binary");
+    assert.ok(!asked.some((url) => url.includes("eporner.com")), "Eporner is not queried when filtered out");
+  } finally {
+    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = realYtdlp;
+  }
+});
+
+test("cached-only filtering keeps web links but drops uncached torrents", async () => {
+  const { rankCandidates } = await import("../src/core/scoring.js");
+  const { parseReleaseName } = await import("../src/core/title.js");
+  const query = { type: "movie" as const, title: "The Matrix", year: 1999 };
+  const config = normalizeConfig({ filters: { requireCached: true } });
+  const base = { parsed: parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP") };
+  const web = {
+    ...base,
+    key: "web:https://www.eporner.com/video-abc/",
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    protocol: "web" as const,
+    sourceId: "web",
+    sourceLabel: "Stream",
+    webUrl: "https://www.eporner.com/video-abc/",
+    direct: true,
+  };
+  const uncachedTorrent = {
+    ...base,
+    key: "t:uncached",
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    protocol: "torrent" as const,
+    sourceId: "apibay",
+    sourceLabel: "TPB",
+    infoHash: "a".repeat(40),
+    seeders: 50,
+    size: 2_000_000_000,
+  };
+  const cachedTorrent = {
+    ...uncachedTorrent,
+    key: "t:cached",
+    infoHash: "b".repeat(40),
+    cachedBy: ["realdebrid" as const],
+  };
+  const ranked = rankCandidates([web, uncachedTorrent, cachedTorrent], query, config);
+  assert.deepEqual(
+    ranked.map((candidate) => candidate.key).sort(),
+    ["t:cached", "web:https://www.eporner.com/video-abc/"].sort(),
+    "web links survive cached-only; uncached torrents are hidden",
+  );
+});

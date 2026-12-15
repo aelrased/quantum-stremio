@@ -40,6 +40,21 @@ const NEWZNAB_PRESETS = [
   { name: "NinjaCentral", url: "https://ninjacentral.co.za/api", categories: [2000, 5000] },
 ];
 
+/** Tube sites the adult web provider can search; unticking one filters it out of Stremio. */
+const TUBE_SITE_OPTIONS: Array<[string, string]> = [
+  ["pornhub", "PornHub"],
+  ["xvideos", "XVideos"],
+  ["xhamster", "xHamster"],
+  ["eporner", "Eporner"],
+  ["spankbang", "SpankBang"],
+  ["xnxx", "XNXX"],
+  ["hqporner", "HQPorner"],
+  ["motherless", "Motherless"],
+  ["redtube", "RedTube"],
+  ["youporn", "YouPorn"],
+  ["txxx", "TXXX"],
+];
+
 const STARTER_DORKS = [
   "site:filejoker.net 1080p",
   '"filejoker" 1080p',
@@ -565,6 +580,13 @@ ${opts.user ? `<div class="notice mb">${icon("info")}<p>Loaded your current sett
         ${field("fansdb", "FansDB API key", secret("fansdb"), "Creator-focused metadata (OnlyFans, Fansly, ManyVids). Invite-only; find the key in your FansDB profile.")}
       </div>
       ${toggle("webAdult", "Direct site search", "Searches tube sites via yt-dlp on the server")}
+      <details class="more">
+        <summary>Tube sites used in Stremio streams</summary>
+        <div class="mt">
+          <p class="hint">Untick a site to filter its scenes out of adult searches and the Tube row. File-host links, torrents and Usenet results are not affected by this list.</p>
+          ${TUBE_SITE_OPTIONS.map(([site, label]) => toggle(`tubeSite_${site}`, label)).join("\n          ")}
+        </div>
+      </details>
       ${toggle("showInMain", "Include adult sources in ordinary movie searches")}
       ${toggle("discreet", "Discreet catalog covers", "Show a neutral 18+ cover in catalog rows; the detail page still shows the real poster and metadata")}
     </section>
