@@ -78,7 +78,7 @@ import {
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
-import { indexEntryTitle, recentTitleKey, searchFiles } from "../sources/files/index.js";
+import { indexEntryTitle, isArchive, recentTitleKey, searchEntryTitle, searchFiles } from "../sources/files/index.js";
 import {
   browseFileIndex,
   fileIndexOverview,
@@ -1035,11 +1035,13 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     base: string,
     entry: { url: string; title: string; hoster: string; source?: string; image?: string },
     config: Config = publicConfig,
+    queryTitle?: string,
   ): FileResultView => {
     const safe = isSafeIndexEntry({ title: entry.title, source: entry.source ?? "", url: entry.url });
-    const parsed = parseReleaseName(entry.title);
+    const displayTitle = queryTitle ? searchEntryTitle(entry, queryTitle) : entry.title;
+    const parsed = parseReleaseName(displayTitle);
     return {
-      title: entry.title,
+      title: displayTitle,
       hoster: entry.hoster,
       hosterLabel: hosterLabel(entry.hoster),
       // The first contributing source ("RlsBB TV", "SCNLOG Movies"); dork labels read as "Search".
@@ -1139,7 +1141,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       ...(kind ? { kind } : {}),
       ...(lang ? { lang } : {}),
     };
-    const visible = entriesForMode(state.entries, mode);
+    // Split archives cannot stream; hide them from search and browse like the catalogs do.
+    const visible = entriesForMode(state.entries, mode).filter((entry) => !isArchive(entry));
     const browse = q
       ? undefined
       : browseFileIndex(
@@ -1165,7 +1168,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
           )
         : 0;
     if (sort === "newest") indexedEntries.sort((a, b) => b.addedAt - a.addedAt);
-    const indexed = indexedEntries.map((entry) => entryToView(base, entry, viewConfig));
+    const indexed = indexedEntries.map((entry) => entryToView(base, entry, viewConfig, q || undefined));
     const seen = new Set(live.map((view) => view.pageUrl).filter(Boolean));
     const firstPage = !q || page === 1;
     const results = [...indexed.filter((view) => !seen.has(view.pageUrl)), ...live].slice(
@@ -1242,11 +1245,14 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       .toLowerCase();
     const { quality, kind, lang } = fileFilters(req);
     const state = await getIndex();
-    const safe = filterFileIndex(entriesForMode(state.entries, "safe"), {
-      ...(quality ? { quality } : {}),
-      ...(kind ? { kind } : {}),
-      ...(lang ? { lang } : {}),
-    });
+    const safe = filterFileIndex(
+      entriesForMode(state.entries, "safe").filter((entry) => !isArchive(entry)),
+      {
+        ...(quality ? { quality } : {}),
+        ...(kind ? { kind } : {}),
+        ...(lang ? { lang } : {}),
+      },
+    );
     const items = (
       q
         ? searchFileIndex(safe, q, { limit: 100, ...(hosterFilter ? { hoster: hosterFilter } : {}) })
@@ -1456,7 +1462,7 @@ ${items
       });
       const state = await getIndex();
       const seen = new Set(live.map((item) => item.url).filter(Boolean));
-      const visible = entriesForMode(state.entries, mode);
+      const visible = entriesForMode(state.entries, mode).filter((entry) => !isArchive(entry));
       const filtered = filterFileIndex(visible, {
         ...(quality ? { quality } : {}),
         ...(kind ? { kind } : {}),
@@ -1491,8 +1497,9 @@ ${items
         .filter((entry) => !seen.has(entry.url))
         .map((entry) => {
           const pairing = pairingFor(entry.hoster, viewConfig);
+          const title = q ? searchEntryTitle(entry, q) : entry.title;
           return {
-            title: entry.title,
+            title,
             hoster: entry.hoster,
             hosterLabel: hosterLabel(entry.hoster),
             source: "Index",
@@ -1504,7 +1511,7 @@ ${items
             ...pairing,
             playable: pairing.locked !== true,
             ...(entry.image ? { poster: previewProxyUrl(base, entry.url, entry.image) } : {}),
-            ...(parseReleaseName(entry.title).quality ? { quality: parseReleaseName(entry.title).quality } : {}),
+            ...(parseReleaseName(title).quality ? { quality: parseReleaseName(title).quality } : {}),
             addedAt: entry.addedAt,
           };
         });
@@ -1550,6 +1557,7 @@ ${items
     const seen = new Set<string>();
     const suggestions: Array<{ title: string; hoster: string; quality?: string }> = [];
     for (const entry of hits) {
+      if (isArchive(entry)) continue;
       const title = indexEntryTitle(entry) || entry.title;
       const key = recentTitleKey(title) || title.toLowerCase().replace(/\s+/g, " ").trim();
       if (!key || seen.has(key)) continue;

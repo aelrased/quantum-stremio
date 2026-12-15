@@ -263,8 +263,8 @@ function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
   // No raw substring matches: "lena" must not match "helena" or "paul" match "paula".
   if (token.length >= 2 && doc.tokens.some((t) => t.startsWith(token))) return 0.9;
   if (fuzzy && token.length >= 5) {
-    const max = token.length >= 8 ? 2 : 1;
-    if (doc.tokens.some((t) => t.length >= 4 && withinEdits(token, t, max))) return 0.7;
+    // One edit only: distance 2 lets "inception" match the release group "iNTENTiON".
+    if (doc.tokens.some((t) => t.length >= 4 && withinEdits(token, t, 1))) return 0.7;
   }
   return 0;
 }

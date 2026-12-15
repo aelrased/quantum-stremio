@@ -1244,6 +1244,67 @@ test("index search: prefixes, typo tolerance, phrase ranking and filters", async
   assert.equal(firstPage.length, 1);
   assert.equal(secondPage.length, 1);
   assert.notEqual(secondPage[0], firstPage[0]);
+  // One-edit typos still match, but "inception" must not match the release group "iNTENTiON".
+  const falseFriends = [e("Bookish.S02E01.German.DL.1080p.BluRay.x264-iNTENTiON.mkv", 6)];
+  assert.equal(searchFileIndex(falseFriends, "inception").length, 0);
+  assert.equal(searchFileIndex([e("Inception.2010.1080p.mkv", 7)], "inception").length, 1);
+});
+
+test("search titles show the file name when only it names the query", async () => {
+  const { searchEntryTitle } = await import("../src/sources/files/index.js");
+  const entry = {
+    title: "FileJokers Teenagers Collection - Page 1284",
+    url: "https://filejoker.net/khsgzw7egaet/Lena-Paul-and-Bailey-Brooke-lesbian-blonde-ass-lic.mp4",
+  };
+  assert.match(searchEntryTitle(entry, "Lena Paul"), /^Lena Paul and Bailey Brooke/);
+  assert.equal(searchEntryTitle(entry, "FileJokers Teenagers"), "FileJokers Teenagers Collection - Page 1284");
+});
+
+test("/api/files hides split archives that cannot stream", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-api-archive-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://rapidgator.net/file/aaaaaaaa/Quiet.Harbor.2024.1080p.part1.rar",
+          title: "Quiet.Harbor.2024.1080p.part1.rar",
+          hoster: "rapidgator",
+          source: "Index",
+          addedAt: now,
+        },
+        {
+          url: "https://rapidgator.net/file/bbbbbbbb/Quiet.Harbor.2024.1080p.mkv",
+          title: "Quiet.Harbor.2024.1080p.mkv",
+          hoster: "rapidgator",
+          source: "Index",
+          addedAt: now - 1,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const res = await app.inject({ url: "/api/files?q=quiet+harbor&nsfw=1" });
+    assert.equal(res.statusCode, 200);
+    const results = (res.json() as { results: Array<{ title: string; url: string }> }).results;
+    assert.ok(results.some((item) => item.title === "Quiet.Harbor.2024.1080p.mkv"));
+    assert.ok(!results.some((item) => item.url.endsWith(".rar")), "split archive rows are filtered out");
+  } finally {
+    await app.close();
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
 });
 
 test("posters, RSS, OpenSearch and source health are served safely", async () => {

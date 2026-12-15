@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **File search stops showing unrelated or unplayable rows.** The typo fallback now allows one edit
+  only, so "inception" no longer matches a release group like `iNTENTiON`; split archives
+  (`.part1.rar`, `.zip`) are hidden from the `/files` page, `/api/files`, typeahead suggestions and
+  the RSS feed as well as the catalogs; and when a post heading does not name the searched
+  performer but the file name does, results show the file name instead of a confusing collection
+  title.
 - **Found streams and torrents now use every attached provider to get a playable link.** Cache
   checks cover all candidates per provider (Real-Debrid 40/AllDebrid 20/Offcloud 40/Premiumize 100
   used to be the only batch checked, so later torrents looked uncached), and playback asks the

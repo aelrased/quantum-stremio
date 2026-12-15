@@ -3,13 +3,14 @@ import { isBlockedContent } from "./blocklist.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import type { HttpClient } from "../../core/http.js";
 import type { Source, SourceContext } from "../types.js";
-import { parseReleaseName } from "../../core/title.js";
+import { parseReleaseName, queryMatches } from "../../core/title.js";
 import { titleHasPhrase } from "../../core/adult-detect.js";
 import { hosterPlayable } from "../hosters/index.js";
 import { createRssSource } from "./rss.js";
 import { pornddSource } from "./porndd.js";
 import { smgSource } from "./smg.js";
 import { isArchive } from "./index-source.js";
+export { isArchive };
 import { createWebdavSource } from "./webdav.js";
 import {
   filterFileIndex,
@@ -140,8 +141,36 @@ export function resetIndexEntriesCache(): void {
   cachedIndex = undefined;
 }
 
-function entryToCandidate(entry: FileIndexEntry): Candidate {
+function filenameTitle(url: string): string {
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
+    return name
+      .replace(/\.[a-z0-9]{2,4}$/i, "")
+      .replace(/[._+]+/g, " ")
+      .replace(/-+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The title to show for an index result: the stored heading normally, but when the request names
+ * a performer/scene that only the file name carries (forum collection headings often do not),
+ * show the file name instead of an unrelated-looking thread title.
+ */
+export function searchEntryTitle(entry: Pick<FileIndexEntry, "title" | "url">, queryTitle: string): string {
   const title = indexEntryTitle(entry) || cleanIndexTitle(entry.title) || entry.title;
+  if (!queryTitle || queryMatches(queryTitle, [title])) return title;
+  const fromFilename = filenameTitle(entry.url);
+  return fromFilename && queryMatches(queryTitle, [fromFilename]) ? fromFilename : title;
+}
+
+function entryToCandidate(entry: FileIndexEntry, queryTitle?: string): Candidate {
+  const title = queryTitle
+    ? searchEntryTitle(entry, queryTitle)
+    : indexEntryTitle(entry) || cleanIndexTitle(entry.title) || entry.title;
   return {
     key: `web:${entry.url}`,
     title,
@@ -313,7 +342,7 @@ export async function indexedRecent(
     }
     const start = Math.max(0, Math.trunc(offset));
     const take = Math.max(1, Math.min(200, Math.trunc(limit)));
-    return list.slice(start, start + take).map(entryToCandidate);
+    return list.slice(start, start + take).map((entry) => entryToCandidate(entry));
   } catch {
     return [];
   }
@@ -341,7 +370,7 @@ export async function searchFilesWithIndex(
     indexed = searchFileIndex(pool, query.title, { limit, minCoverage: 0.6 })
       // Split archives (".part1.rar", ".zip") cannot stream; browse rows already skip them.
       .filter((entry) => !isArchive(entry))
-      .map(entryToCandidate);
+      .map((entry) => entryToCandidate(entry, query.title));
   } catch {
     indexed = [];
   }
