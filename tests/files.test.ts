@@ -2601,3 +2601,43 @@ test("index streams filter to playable hosts before the result window and match 
     await rm(path, { force: true });
   }
 });
+
+test("anime detail pages come from AniList, not Cinemeta", async () => {
+  const { handleMeta } = await import("../src/addon/meta.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("graphql.anilist.co")) {
+      return {
+        json: {
+          data: {
+            Media: {
+              id: 212888,
+              format: "TV",
+              episodes: 2,
+              duration: 24,
+              seasonYear: 2026,
+              title: { english: "Overgeared", romaji: "Overgeared" },
+              coverImage: { extraLarge: "https://img.example/anime.jpg" },
+              description: "A gamer wakes up in the game.",
+              genres: ["Action", "Fantasy"],
+              averageScore: 82,
+              studios: { nodes: [{ name: "Example Studio" }] },
+              siteUrl: "https://anilist.co/anime/212888",
+            },
+          },
+        },
+      };
+    }
+    if (url.includes("cinemeta")) throw new Error("Cinemeta must not be asked for anilist ids");
+    return {};
+  });
+  const config = normalizeConfig({});
+  const meta = await handleMeta(config, "series", "anilist:212888", { http, logger, baseUrl: "https://qntm.sh" });
+  assert.equal(meta.meta?.id, "anilist:212888");
+  assert.equal(meta.meta?.name, "Overgeared");
+  assert.equal(meta.meta?.runtime, "24 min");
+  assert.equal(meta.meta?.videos?.length, 2);
+  assert.equal(meta.meta?.videos?.[0]?.id, "anilist:212888:1:1");
+  // Episode ids (anilist:<id>:s:e) resolve to the series meta as well.
+  const ep = await handleMeta(config, "series", "anilist:212888:1:2", { http, logger, baseUrl: "https://qntm.sh" });
+  assert.equal(ep.meta?.name, "Overgeared");
+});

@@ -3,6 +3,7 @@ import type { HttpClient } from "../core/http.js";
 import { createCache, cacheKey } from "../core/cache.js";
 import { normalizeText } from "../core/title.js";
 import { fetchCinemetaMeta, searchCinemeta } from "../meta/cinemeta.js";
+import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { posterQueryFor } from "../server/posters.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { sceneToMeta } from "./catalog.js";
@@ -129,6 +130,15 @@ async function handleMetaInner(
         ...(candidate.webUrl ? { website: candidate.webUrl } : extra?.website ? { website: extra.website } : {}),
       },
     };
+  }
+
+  if (id.startsWith("anilist:")) {
+    // Anime ids are `anilist:<id>` (or `anilist:<id>:<season>:<episode>` for episode streams).
+    // The detail page always wants the series meta; Cinemeta has no entry for these ids.
+    const parsed = parseAnilistId(id);
+    if (!parsed) return {};
+    const meta = await fetchAnimeMeta(deps.http, parsed.id, deps.signal);
+    return meta ? { meta } : {};
   }
 
   const meta = await fetchCinemetaMeta(deps.http, type, id, deps.signal);

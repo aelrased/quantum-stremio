@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Anime detail pages work again:** the meta route had no `anilist:` branch, so clicking an anime
+  from the anime catalogs fell through to Cinemeta and returned an empty meta. AniList metas
+  (including `anilist:<id>:<season>:<episode>` episode ids) are now served from AniList.
 - "Only show cached results" no longer hides tube scenes and file-host links (they cannot be
   cache-checked); it drops only uncached torrents and NZBs.
 - **Streams reach the current Stremio apps again (iOS, Android, Apple TV):** stream entries sent
