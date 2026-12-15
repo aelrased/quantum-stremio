@@ -91,7 +91,7 @@ typeahead, and `/api/files` accepts `q`, `page`, `limit`, `h`, `quality`, `type`
 uses to pair a result with the provider that can stream it.
 
 Hosts recognised in pages and feeds: FileJoker, K2S, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr, VOE,
-StreamTape, DoodStream, MixDrop, and ~130 debrid-only premium hosts — Rapidgator, Nitroflare,
+StreamTape, DoodStream, MixDrop, and 150+ debrid-only premium hosts — Rapidgator, Nitroflare,
 DDownload, 1fichier, Katfile, Turbobit, MediaFire, Mega, Dropbox, Google Drive, ClicknUpload,
 Filer.net, 4shared, UploadGig, FileFactory, Uploady, UsersDrive, Fshare, Uloz.to, pCloud,
 WorkUpload and more, including the common mirror domains of Turbobit, HitFile, StreamTape,

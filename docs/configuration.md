@@ -227,7 +227,7 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.index` | object | — | Local hoster index settings, see below. |
 | `files.maxLinks` | integer 1–20 | — | Accepted and stored; reserved (no effect in the current code). |
 
-Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and the wider set of ~130 premium hosts
+Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and the wider set of 150+ premium hosts
 (Mega, Dropbox, Google Drive, ClicknUpload, Filer.net, UploadGig, Fikper, …) are unlocked by the
 debrid providers that still list them (the server refreshes Real-Debrid's, TorBox's, AllDebrid's,
 Debrid-Link's and Premiumize's published host lists every six hours; Offcloud follows its

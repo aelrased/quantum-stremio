@@ -79,7 +79,8 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 
 - **Far more hosts play through Real-Debrid, TorBox, Offcloud, Debrid-Link and Premiumize:**
-  the hoster registry grew from ~20 to ~130 services — including Mega, Dropbox, Google Drive,
+  the hoster registry grew from ~20 to ~170 hosts (150+ premium hosts unlocked through debrid
+  accounts) — including Mega, Dropbox, Google Drive,
   Yandex Disk, ClicknUpload, Filer.net, 1fichier mirrors, 4shared, MediaFire, Uploaded-style hosts,
   Fikper, UploadGig, FileFactory, Uploady, UsersDrive, Fshare, Uloz.to, pCloud, WorkUpload and the
   many aliases of Turbobit, HitFile, StreamTape, MixDrop, Bunkr and Rapidgator — so forum and feed
