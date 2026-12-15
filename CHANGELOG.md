@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Streams reach the current Stremio apps again (iOS, Android, Apple TV):** stream entries sent
+  both `title` and `description`, which the Rust stremio-core parser treats as aliases of one
+  field and rejects as a duplicate — the whole stream list failed to parse, so those clients showed
+  "No addons were able to provide streams." for every item while desktop/web worked. Stream
+  entries now send `title` only (read by every client, old and new).
 - Release-name word filters (studio/tag/genre pills) now match across separators and on token
   boundaries: "Reality Kings" matches `RealityKings`, "Big Tits" matches `Big.Tits`, and "Anal"
   no longer matches `Canal` or `Analysis`.

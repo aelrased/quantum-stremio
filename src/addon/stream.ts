@@ -18,7 +18,7 @@ import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
-import { providerBadge, providerLabel } from "../debrid/types.js";
+import { providerBadge } from "../debrid/types.js";
 import { createDebridProviders } from "../debrid/index.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
@@ -117,7 +117,6 @@ function cloudSaveEntry(
   return {
     name: "Quantum ☁",
     title: `${providerBadge(cloud)} · save to cloud`,
-    description: `Sends the video to ${providerLabel(cloud)} so it keeps playing from your cloud.`,
     externalUrl: `${deps.baseUrl}/c/${cloudToken}`,
     behaviorHints: { bingeGroup: "quantum-cloud" },
   };
@@ -186,7 +185,6 @@ function streamEntry(
   return {
     name: mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇",
     title: text,
-    description: text,
     url,
     behaviorHints: {
       bingeGroup: bingeGroup(candidate.protocol, candidate),
@@ -232,7 +230,6 @@ function trailerEntry(meta: AddonMeta | undefined): AddonStream | undefined {
   return {
     name: "Quantum · Trailer",
     title: `Trailer${trailer.title ? ` · ${trailer.title}` : ""} · YouTube`,
-    description: "No playable source yet. This opens the official trailer on YouTube.",
     ytId: trailer.ytId,
     behaviorHints: { bingeGroup: "quantum-trailer" },
   };
@@ -373,9 +370,6 @@ export async function handleStream(
         streams.push({
           name: "Quantum · Host page",
           title: hasDebrids ? `${label} · not unlocked by your debrids` : `${label} · needs debrid or login`,
-          description: hasDebrids
-            ? `Your debrid accounts do not list ${label}. Add a ${label} login on the addon's Configure page (then reinstall the updated link), or open its page to download.`
-            : `This release is on a premium host. Open its page to download it, or add a debrid account or a ${label} login on the addon's Configure page.`,
           externalUrl: candidate.webUrl,
           behaviorHints: { bingeGroup: "quantum-host-page" },
         });
@@ -402,7 +396,6 @@ export async function handleStream(
     streams.push({
       name: "Quantum · Preview",
       title: `Preview${adultScene.site ? ` · ${adultScene.site}` : ""}`,
-      description: "Scene trailer. The full release is in the other streams.",
       url: adultScene.trailer,
       behaviorHints: { bingeGroup: "quantum-preview" },
     });
@@ -413,7 +406,6 @@ export async function handleStream(
     streams.push({
       name: "Quantum · Source",
       title: `Open on ${adultScene.site ?? "the source site"}`,
-      description: "No stream matched this scene. This opens its source page.",
       externalUrl: adultScene.url,
       behaviorHints: { bingeGroup: "quantum-source" },
     });

@@ -787,3 +787,40 @@ test("addon routes accept percent-encoded and double-encoded scene ids", async (
     await app.close();
   }
 });
+
+test("stream entries carry title only, never title plus description (serde alias collision)", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packId } = await import("../src/core/tokens.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const http = fakeHttp(() => ({}));
+  const sceneId = `quantum:w:${packId({
+    u: "https://www.eporner.com/video-abc/one/",
+    t: "Scene One",
+    x: "Eporner",
+  })}`;
+  const config = normalizeConfig({ adult: { enabled: true }, debrid: { torbox: "TB" } });
+  const tube = await handleStream(config, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
+  assert.ok(tube.streams.length >= 3, "stream + download + cloud cards");
+  for (const stream of tube.streams) {
+    assert.equal("description" in stream, false, `${stream.name} must not send description beside title`);
+    assert.ok(typeof stream.title === "string" && stream.title.length > 0);
+  }
+
+  const lockedId = packReleaseMeta({
+    key: "web:https://filejoker.net/abc/Scene.1080p.mp4",
+    title: "Scene.1080p.mp4",
+    parsed: { title: "Scene.1080p.mp4" },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://filejoker.net/abc/Scene.1080p.mp4",
+    hoster: "filejoker",
+  });
+  const locked = await handleStream(normalizeConfig({}), "movie", lockedId, {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(locked.streams.length >= 1, "locked host page card");
+  for (const stream of locked.streams) assert.equal("description" in stream, false);
+});
