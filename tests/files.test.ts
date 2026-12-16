@@ -196,6 +196,26 @@ test("porndd search parses KVS result cards", async () => {
   assert.equal(candidates[0]?.hoster, "porndd");
 });
 
+test("PornDD catalog rows carry the PornDD site tag", async () => {
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const html = `<div class="list-videos"><div class="item"><a href="https://porndd.com/video/1/lena-paul-scene/" title="Lena Paul - Scene"><div class="duration">10:00</div></a></div></div>`;
+  const config = normalizeConfig({ adult: { enabled: true, web: { enabled: false } }, files: { enabled: true } });
+  const result = await handleCatalog(
+    config,
+    "movie",
+    "quantum-adult",
+    { search: "Lena Paul" },
+    {
+      http: fakeHttp((url) => (url.includes("porndd.com") ? { text: html } : { json: {}, text: "" })),
+      logger,
+      baseUrl: "https://qntm.sh",
+    },
+  );
+  const row = result.metas.find((meta) => meta.name === "Lena Paul - Scene");
+  assert.ok(row, "the PornDD result is listed");
+  assert.ok(row?.genres?.includes("PornDD"), "its card is tagged with the tube site");
+});
+
 test("porndd search drops loose results that do not mention the requested actress", async () => {
   const html = `<div class="list-videos">
     <div class="item"><a href="https://porndd.com/video/1/lena-paul-scene/" title="Lena Paul - Scene"><div class="duration">10:00</div></a></div>
@@ -1917,17 +1937,22 @@ test("Debrid-Link and Premiumize public host lists refresh their pairings", asyn
   }
 });
 
-test("FileJoker follows its own download forms, never the payment form", async () => {
+test("FileJoker follows its own download forms, never the payment or login form", async () => {
   const fileUrl = "https://filejoker.net/form-flow-1/Scene.mp4";
   const seen: string[] = [];
   const http = {
-    text: async (url: string, opts?: { method?: string; body?: string }) => {
+    text: async (url: string, opts?: { method?: string; body?: string; headers?: Record<string, string> }) => {
       seen.push(`${opts?.method ?? "GET"} ${url} ${opts?.body ?? ""}`.trim());
       let body = "<html></html>";
+      const headers = new Headers();
       if (url === "https://filejoker.net/login" && (opts?.method ?? "GET") === "GET") {
         body = '<form action="/login" method="post"><input name="op" value="login"><input name="email"></form>';
+      } else if (url === "https://filejoker.net/login" && opts?.method === "POST") {
+        headers.set("set-cookie", "xfss=session1; path=/");
       } else if (url.startsWith("https://filejoker.net/form-flow-1") && (opts?.method ?? "GET") === "GET") {
+        // The site's login form comes first: it must not be mistaken for the download form.
         body =
+          '<form action="/login" method="post"><input name="op" value="login"><input name="email"></form>' +
           '<form action="/" method="post"><input name="op" value="payments"><input name="pm_id"></form>' +
           `<form action="${fileUrl}" method="post"><input name="op" value="download1"><input name="id" value="form-flow-1"></form>`;
       } else if (opts?.method === "POST" && (opts.body ?? "").includes("op=download1")) {
@@ -1935,7 +1960,7 @@ test("FileJoker follows its own download forms, never the payment form", async (
       } else if (opts?.method === "POST" && (opts.body ?? "").includes("op=download2")) {
         body = '<a id="downloadbtn" href="https://s3.filejoker.net/a/b/Scene.mp4">Download</a>';
       }
-      return { status: 200, headers: new Headers(), body, url };
+      return { status: 200, headers, body, url };
     },
   } as never;
   const config = normalizeConfig({
@@ -1943,6 +1968,8 @@ test("FileJoker follows its own download forms, never the payment form", async (
   });
   const resolved = await resolveHoster(fileUrl, { http, config, logger });
   assert.equal(resolved?.url, "https://s3.filejoker.net/a/b/Scene.mp4");
+  assert.match(String(resolved?.headers?.cookie), /xfss=session1/, "the login cookie travels to playback");
+  assert.equal(resolved?.headers?.referer, "https://filejoker.net/");
   assert.ok(
     seen.some((line) => line.includes("POST") && line.includes("op=download1")),
     "the download form is submitted, not the payment one",

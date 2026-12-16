@@ -41,52 +41,65 @@ export const knabenSource: Source = {
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (ctx.config.torrent?.knaben === false) return [];
     const tokens = significantTokens(searchPhrase(query));
-    const body: Record<string, unknown> = {
-      search_type: tokens.length <= 5 ? "100%" : "75%",
-      search_field: "title",
-      query: searchPhrase(query),
-      order_by: "seeders",
-      order_direction: "desc",
-      from: 0,
-      size: Math.min(150, Math.max(25, limit * 2)),
-      hide_unsafe: true,
-      hide_xxx: !query.adult,
-    };
-    const response = await ctx.http.json<KnabenResponse>("https://api.knaben.org/v1", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      timeoutMs: 12_000,
-      signal: ctx.signal,
-    });
-    const hits = Array.isArray(response.hits) ? response.hits : [];
+    const pageSize = Math.min(150, Math.max(25, Math.min(limit, 150)));
     const out: Candidate[] = [];
-    for (const hit of hits) {
-      if (!hit?.title) continue;
-      const categories = normalizeCategoryIds(hit.categoryId);
-      const adultCategory =
-        categories.some((id) => id >= ADULT_CATEGORY_MIN && id < ADULT_CATEGORY_MAX) ||
-        (typeof hit.category === "string" && /\b(?:xxx|porn|adult)\b/i.test(hit.category));
-      const adult = adultCategory || looksAdult(hit.title);
-      if (query.adult ? !adult : adultCategory) continue;
-      const hash = normalizeHash(hit.hash) ?? (hit.magnetUrl ? normalizeHash(hit.magnetUrl) : undefined);
-      if (!hash) continue;
-      const magnet = hit.magnetUrl ?? buildMagnet(hash, hit.title);
-      const candidate = makeTorrentCandidate({
-        title: hit.title,
-        sourceId: "knaben",
-        sourceLabel: hit.tracker ? `Knaben/${hit.tracker}` : "Knaben",
-        hash,
-        magnet,
-        size: hit.bytes,
-        seeders: hit.seeders,
-        peers: hit.peers,
-        pubDate: hit.date,
-        adult,
-        query,
+    const seen = new Set<string>();
+    let from = 0;
+    for (let page = 0; page < 20 && out.length < limit; page++) {
+      const body: Record<string, unknown> = {
+        search_type: tokens.length <= 5 ? "100%" : "75%",
+        search_field: "title",
+        query: searchPhrase(query),
+        order_by: "seeders",
+        order_direction: "desc",
+        from,
+        size: pageSize,
+        hide_unsafe: true,
+        hide_xxx: !query.adult,
+      };
+      const response = await ctx.http.json<KnabenResponse>("https://api.knaben.org/v1", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        timeoutMs: 12_000,
+        signal: ctx.signal,
       });
-      if (candidate) out.push(candidate);
-      if (out.length >= limit) break;
+      const hits = Array.isArray(response.hits) ? response.hits : [];
+      if (!hits.length) break;
+      let added = 0;
+      for (const hit of hits) {
+        if (!hit?.title) continue;
+        const categories = normalizeCategoryIds(hit.categoryId);
+        const adultCategory =
+          categories.some((id) => id >= ADULT_CATEGORY_MIN && id < ADULT_CATEGORY_MAX) ||
+          (typeof hit.category === "string" && /\b(?:xxx|porn|adult)\b/i.test(hit.category));
+        const adult = adultCategory || looksAdult(hit.title);
+        if (query.adult ? !adult : adultCategory) continue;
+        const hash = normalizeHash(hit.hash) ?? (hit.magnetUrl ? normalizeHash(hit.magnetUrl) : undefined);
+        if (!hash || seen.has(hash)) continue;
+        seen.add(hash);
+        const magnet = hit.magnetUrl ?? buildMagnet(hash, hit.title);
+        const candidate = makeTorrentCandidate({
+          title: hit.title,
+          sourceId: "knaben",
+          sourceLabel: hit.tracker ? `Knaben/${hit.tracker}` : "Knaben",
+          hash,
+          magnet,
+          size: hit.bytes,
+          seeders: hit.seeders,
+          peers: hit.peers,
+          pubDate: hit.date,
+          adult,
+          query,
+        });
+        if (candidate) {
+          out.push(candidate);
+          added += 1;
+        }
+        if (out.length >= limit) break;
+      }
+      if (hits.length < pageSize || added === 0) break;
+      from += hits.length;
     }
     return out;
   },

@@ -140,6 +140,7 @@ function sceneFromEntry(entry: FlatEntry, siteKey: string): AdultScene | undefin
   const title = entry.title ? decodeHtmlEntities(entry.title).trim() : undefined;
   if (!pageUrl || !/^https?:/i.test(pageUrl) || !title) return undefined;
   const extractor = entry.extractor_key ?? entry.extractor ?? SITES[siteKey]?.label ?? siteKey;
+  const siteLabel = SITES[siteKey]?.label ?? extractor;
   // Site keywords plus detection from the title give every scene its real tags.
   const detected = detectAdultRelease(title);
   const tags = [
@@ -173,6 +174,7 @@ function sceneFromEntry(entry: FlatEntry, siteKey: string): AdultScene | undefin
     ...(entry.duration ? { durationMinutes: Math.round(entry.duration / 60) } : {}),
     ...(parsed.year ? { year: parsed.year } : {}),
     performers: [],
+    site: siteLabel,
     tags,
     ...(rating !== undefined ? { rating } : {}),
     webUrl: pageUrl,

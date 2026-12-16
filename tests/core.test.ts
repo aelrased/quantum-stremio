@@ -812,6 +812,20 @@ test("audit 2: the API failover goes back to the primary after its window", asyn
   }
 });
 
+test("unbounded filter limits are accepted and ranking stops slicing at zero", () => {
+  const config = normalizeConfig({ filters: { maxResults: 0, maxPerSource: 0 } });
+  const filters = resolveFilters(config);
+  assert.equal(filters.maxResults, 0);
+  assert.equal(filters.maxPerSource, 0);
+  const candidates = [1, 2, 3].map((n) =>
+    candidate({ title: `The.Matrix.1999.1080p.BluRay.x264-G${n}`, infoHash: String(n).repeat(40) }),
+  );
+  const ranked = rankCandidates(candidates, movieQuery, config);
+  assert.equal(ranked.length, 3, "maxResults 0 means no cap");
+  const capped = rankCandidates(candidates, movieQuery, normalizeConfig({ filters: { maxResults: 2 } }));
+  assert.equal(capped.length, 2);
+});
+
 test("auto-cache queues a few uncached releases once and marks them as warming", async () => {
   const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
   resetWarmCacheForTests();

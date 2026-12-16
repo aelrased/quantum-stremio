@@ -46,19 +46,40 @@ function withKey(key: string, path: string): string {
   return url.toString();
 }
 
+function formBody(values: Record<string, string | string[]>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (Array.isArray(value)) for (const item of value) params.append(`${key}[]`, item);
+    else params.append(key, value);
+  }
+  return params.toString();
+}
+
+/**
+ * Offcloud's API takes POST variables (form-encoded), not a JSON body. `json` remains only for
+ * the undocumented `/cache/info` fallback; every documented call uses `form`.
+ */
 async function request<T>(
   ctx: DebridContext,
   path: string,
-  init: { method?: string; json?: unknown; timeoutMs?: number } = {},
+  init: { method?: string; form?: Record<string, string | string[]>; json?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
   await pace(`oc:${ctx.key}`, 150);
+  const contentType =
+    init.form !== undefined
+      ? "application/x-www-form-urlencoded"
+      : init.json !== undefined
+        ? "application/json"
+        : undefined;
+  const body =
+    init.form !== undefined ? formBody(init.form) : init.json !== undefined ? JSON.stringify(init.json) : undefined;
   return ctx.http.json<T>(withKey(ctx.key, path), {
-    method: init.method ?? "GET",
+    method: init.method ?? (body !== undefined ? "POST" : "GET"),
     headers: {
       ...headers(ctx.key),
-      ...(init.json !== undefined ? { "content-type": "application/json" } : {}),
+      ...(contentType ? { "content-type": contentType } : {}),
     },
-    ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+    ...(body !== undefined ? { body } : {}),
     timeoutMs: init.timeoutMs ?? 20_000,
     signal: ctx.signal,
   });
@@ -81,7 +102,7 @@ async function history(ctx: DebridContext): Promise<OcHistoryItem[]> {
 async function addCloud(ctx: DebridContext, url: string): Promise<{ requestId?: string; status?: string }> {
   const data = await request<OcStatus & { not_available?: string; error?: string }>(ctx, "/cloud", {
     method: "POST",
-    json: { url },
+    form: { url },
     timeoutMs: 25_000,
   });
   if (data?.error) throw new Error(`Offcloud: ${data.error}`);
@@ -107,7 +128,7 @@ async function pollStatus(ctx: DebridContext, requestId: string, deadline: numbe
     if (ctx.signal?.aborted) throw new Error("Offcloud resolve aborted");
     const data = await request<OcStatus>(ctx, "/cloud/status", {
       method: "POST",
-      json: { requestId },
+      form: { requestId },
       timeoutMs: 15_000,
     });
     last = statusOf(data);
@@ -243,69 +264,79 @@ export const offcloudProvider: DebridProvider = {
   async checkCached(hashes, ctx): Promise<Map<string, CachedResult>> {
     const out = new Map<string, CachedResult>();
     if (!hashes.length) return out;
+    const cachedValue = (entry: unknown): boolean => {
+      if (typeof entry === "boolean") return entry;
+      if (typeof entry === "number") return entry !== 0;
+      if (entry && typeof entry === "object") {
+        const rec = entry as { cached?: unknown; available?: unknown; exists?: unknown };
+        if (rec.cached !== undefined) return Boolean(rec.cached);
+        if (rec.available !== undefined) return Boolean(rec.available);
+        if (rec.exists !== undefined) return Boolean(rec.exists);
+      }
+      return Boolean(entry);
+    };
+    const record = (hash: string, entry: unknown) => {
+      const cached = cachedValue(entry);
+      const files = entry && typeof entry === "object" ? filesFromExplore(entry) : [];
+      out.set(hash, {
+        cached,
+        ...(cached && files.length
+          ? {
+              files: files.map((file) => ({
+                ...(file.name ? { name: file.name } : { name: "" }),
+                ...(file.size ? { size: file.size } : {}),
+              })),
+            }
+          : {}),
+      });
+    };
+    const parseAnswer = (data: unknown, batch: string[]): boolean => {
+      let found = false;
+      if (Array.isArray(data)) {
+        batch.forEach((hash, index) => {
+          if (index < data.length) {
+            record(hash, data[index]);
+            found = true;
+          }
+        });
+      } else if (data && typeof data === "object") {
+        const entries = new Map(
+          Object.entries(data as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value]),
+        );
+        for (const hash of batch) {
+          const entry = entries.get(hash.toLowerCase());
+          if (entry === undefined) continue;
+          record(hash, entry);
+          found = true;
+        }
+      }
+      return found;
+    };
     for (let i = 0; i < hashes.length; i += 40) {
       if (ctx.signal?.aborted) break;
       const batch = hashes.slice(i, i + 40);
+      // Documented endpoint: POST variables with an array tagged "hashes" (`hashes[]=…`).
+      try {
+        const data = await request<unknown>(ctx, "/cache", {
+          method: "POST",
+          form: { hashes: batch },
+          timeoutMs: 9_000,
+        });
+        if (parseAnswer(data, batch)) continue;
+        throw new Error("empty cache answer");
+      } catch (error) {
+        ctx.logger.debug({ err: String(error) }, "Offcloud cache check failed");
+      }
+      // Older accounts/web app shape, kept as a fallback.
       try {
         const data = await request<unknown>(ctx, "/cache/info", {
           method: "POST",
           json: { urls: batch.map((hash) => `magnet:?xt=urn:btih:${hash}`) },
           timeoutMs: 9_000,
         });
-        if (Array.isArray(data)) {
-          batch.forEach((hash, index) => {
-            const entry = data[index];
-            const cached =
-              typeof entry === "boolean"
-                ? entry
-                : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
-            const files = entry && typeof entry === "object" ? filesFromExplore(entry) : [];
-            out.set(hash, {
-              cached,
-              ...(cached && files.length
-                ? {
-                    files: files.map((file) => ({
-                      ...(file.name ? { name: file.name } : { name: "" }),
-                      ...(file.size ? { size: file.size } : {}),
-                    })),
-                  }
-                : {}),
-            });
-          });
-        } else if (data && typeof data === "object") {
-          const entries = new Map(
-            Object.entries(data as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value]),
-          );
-          for (const hash of batch) {
-            const entry = entries.get(hash.toLowerCase());
-            if (entry === undefined) continue;
-            const cached =
-              typeof entry === "boolean"
-                ? entry
-                : Boolean(entry && typeof entry === "object" && (entry as { cached?: boolean }).cached);
-            out.set(hash, { cached });
-          }
-        }
-        if (!batch.some((hash) => out.has(hash))) throw new Error("Offcloud returned an empty cache answer");
-      } catch (error) {
-        ctx.logger.debug({ err: String(error) }, "Offcloud cache check failed");
-        try {
-          const data = await request<Record<string, boolean> | boolean[]>(ctx, "/cache", {
-            method: "POST",
-            json: { hashes: batch },
-            timeoutMs: 9_000,
-          });
-          const entries =
-            data && !Array.isArray(data)
-              ? new Map(Object.entries(data).map(([key, value]) => [key.toLowerCase(), value]))
-              : undefined;
-          batch.forEach((hash, index) => {
-            const value = Array.isArray(data) ? data[index] : entries?.get(hash.toLowerCase());
-            out.set(hash, { cached: Boolean(value) });
-          });
-        } catch {
-          // leave unresolved
-        }
+        parseAnswer(data, batch);
+      } catch {
+        // leave unresolved
       }
     }
     return out;

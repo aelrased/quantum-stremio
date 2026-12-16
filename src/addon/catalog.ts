@@ -102,6 +102,8 @@ function fileGenreFilter(genre: string | undefined): {
 
 export function sceneToMeta(scene: AdultScene): AddonMeta {
   const rating = scene.rating ? Math.min(10, scene.rating > 10 ? scene.rating / 10 : scene.rating) : undefined;
+  const site = scene.site ?? scene.extractor;
+  const genres = [...new Set(["Adult", ...(site ? [site] : []), ...scene.tags])].slice(0, 6);
   return {
     id: scene.id,
     type: "movie",
@@ -113,10 +115,10 @@ export function sceneToMeta(scene: AdultScene): AddonMeta {
     ...(scene.date && /^\d{4}-\d{2}-\d{2}$/.test(scene.date) ? { released: `${scene.date}T00:00:00.000Z` } : {}),
     ...(scene.durationMinutes ? { runtime: `${scene.durationMinutes} min` } : {}),
     ...(scene.performers.length ? { cast: scene.performers } : {}),
-    ...(scene.tags.length ? { genres: ["Adult", ...scene.tags.slice(0, 4)] } : { genres: ["Adult"] }),
+    genres,
     ...(rating ? { imdbRating: rating.toFixed(1) } : {}),
     ...(scene.url ? { website: scene.url } : {}),
-    ...(scene.url ? { links: [{ name: scene.site ?? "Source", category: "studio", url: scene.url }] } : {}),
+    ...(scene.url ? { links: [{ name: site ?? "Source", category: "studio", url: scene.url }] } : {}),
     ...(scene.trailer ? { trailerStreams: [{ title: "Trailer", url: scene.trailer }] } : {}),
     behaviorHints: { adult: true },
   };
@@ -206,8 +208,12 @@ async function adultMetadata(config: Config, query: string, deps: CatalogDeps, l
 function candidateToMeta(candidate: Candidate, adult = candidate.adult === true): AddonMeta {
   const detection = adult ? detectAdultRelease(candidate.title) : undefined;
   const tags = (candidate.tags?.length ? candidate.tags : (detection?.tags ?? [])).slice(0, adult ? 4 : 5);
+  const siteTag =
+    candidate.site ?? (candidate.hoster === "porndd" || candidate.sourceId === "porndd" ? "PornDD" : undefined);
   const genres = adult
-    ? [...new Set(["Adult", ...(detection?.studio ? [detection.studio] : []), ...tags])].slice(0, 6)
+    ? [
+        ...new Set(["Adult", ...(siteTag ? [siteTag] : []), ...(detection?.studio ? [detection.studio] : []), ...tags]),
+      ].slice(0, 6)
     : tags.length
       ? tags
       : [candidate.sourceLabel];

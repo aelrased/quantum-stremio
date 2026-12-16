@@ -9,6 +9,21 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Unbounded torrent and NZB search:** set Max streams and Candidates per source to `0` in
+  Configure → Results → Advanced (or up to 1000) to lift the 200-result caps. Newznab, Torznab and
+  Prowlarr indexers now follow `offset` pages, and Knaben/BitSearch walk result pages, up to 500
+  per source, instead of stopping after the first page.
+- **Offcloud works with its documented API again:** POST calls now send form variables
+  (`application/x-www-form-urlencoded`) instead of JSON, cache checks use the documented
+  `/api/cache` endpoint with `hashes[]` (falling back to `/cache/info`), and "Check my keys" probes
+  the cache endpoint instead of a non-existent history route.
+- **FileJoker login and playback hardened:** a site login form on a file page can no longer be
+  mistaken for the download form (download1/download2 are preferred; login/payment forms are
+  ignored), and the resolved file link carries the session cookie and `filejoker.net` referer so
+  playback through the proxy works like the browser.
+- **Tube sites are tagged and filterable:** PornHub/Eporner/RedTube/other tube scenes and PornDD
+  rows now carry their site name in catalog genres and stream cards, and the PornDD toggle is
+  labelled clearly as a tube site in Configure.
 - **The index stays balanced and fast at its cap.** Once the index reaches 100,000 entries, 30%
   of the cap is reserved for safe/mainstream releases so constantly re-crawled adult mega-threads
   cannot evict every older film/TV link; and live file sources (PornDD, SMG, feeds) are bounded to

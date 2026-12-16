@@ -281,7 +281,8 @@ export function rankCandidates(
     return (b.size ?? 0) - (a.size ?? 0);
   });
 
-  return unique.slice(0, filters.maxResults ?? 50);
+  const maxResults = filters.maxResults && filters.maxResults > 0 ? filters.maxResults : unique.length;
+  return unique.slice(0, maxResults);
 }
 
 export function candidateLooksPlayable(candidate: Candidate): boolean {

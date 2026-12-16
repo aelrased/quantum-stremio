@@ -1,4 +1,4 @@
-import { resolveFilters } from "../core/config.js";
+import { resolveFilters, UNBOUNDED_SOURCE_LIMIT } from "../core/config.js";
 import { rankCandidates } from "../core/scoring.js";
 import type { HttpClient } from "../core/http.js";
 import { parseReleaseName } from "../core/title.js";
@@ -23,16 +23,18 @@ function sceneToCandidate(scene: AdultScene, sourceLabel: string): Candidate | u
   const url = scene.webUrl ?? scene.url;
   if (scene.protocol !== "web" || !url) return undefined;
   const parsed = parseReleaseName(scene.title);
+  const siteLabel = scene.site ?? scene.extractor;
   return {
     key: `web:${url}`,
     title: scene.title,
     parsed: { ...parsed, adult: true },
     protocol: "web",
     sourceId: "web",
-    sourceLabel,
+    sourceLabel: siteLabel ?? sourceLabel,
     webUrl: url,
     ...(scene.extractor ? { webExtractor: scene.extractor } : {}),
     adult: true,
+    ...(siteLabel ? { site: siteLabel } : {}),
     ...(scene.poster ? { poster: scene.poster } : {}),
     ...(scene.background ? { background: scene.background } : {}),
     ...(scene.description ? { description: scene.description } : {}),
@@ -46,6 +48,7 @@ function sceneToCandidate(scene: AdultScene, sourceLabel: string): Candidate | u
 
 export async function collectCandidates(config: Config, query: SearchQuery, ctx: SearchContext): Promise<Candidate[]> {
   const filters = resolveFilters(config);
+  const perSourceLimit = filters.maxPerSource > 0 ? filters.maxPerSource : UNBOUNDED_SOURCE_LIMIT;
   const sourceCtx: SourceContext = {
     config,
     http: ctx.http,
@@ -95,7 +98,7 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
     sources.map(async (source) => {
       const started = performance.now();
       try {
-        const found = await source.search(query, sourceCtx, filters.maxPerSource);
+        const found = await source.search(query, sourceCtx, perSourceLimit);
         recordSource(source.id, performance.now() - started, true);
         return found;
       } catch (error) {

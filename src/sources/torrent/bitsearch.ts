@@ -41,35 +41,45 @@ export const bitsearchSource: Source = {
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (ctx.config.torrent?.bitsearch === false) return [];
-    const url = `https://bitsearch.eu/api/v1/search?q=${encodeURIComponent(searchPhrase(query))}&page=1&sort=seeders`;
-    const response = await ctx.http.json<BitsearchResponse>(url, {
-      timeoutMs: 12_000,
-      signal: ctx.signal,
-    });
-    const hits = Array.isArray(response?.results) ? response.results : [];
     const out: Candidate[] = [];
-    for (const hit of hits) {
-      if (!hit?.title) continue;
-      const adultCategory = Number(hit.category) === ADULT_CATEGORY;
-      const adult = adultCategory || looksAdult(hit.title);
-      // Adult queries only take adult releases; ordinary queries never see the XXX category.
-      if (query.adult ? !adult : adultCategory) continue;
-      const hash = normalizeHash(hit.infohash);
-      if (!hash) continue;
-      const candidate = makeTorrentCandidate({
-        title: hit.title,
-        sourceId: "bitsearch",
-        sourceLabel: "BitSearch",
-        hash,
-        size: toNumber(hit.size),
-        seeders: toNumber(hit.seeders),
-        peers: toNumber(hit.leechers),
-        ...(hit.updatedAt ? { pubDate: hit.updatedAt } : {}),
-        adult,
-        query,
+    const seen = new Set<string>();
+    for (let page = 1; page <= 25 && out.length < limit; page++) {
+      const url = `https://bitsearch.eu/api/v1/search?q=${encodeURIComponent(searchPhrase(query))}&page=${page}&sort=seeders`;
+      const response = await ctx.http.json<BitsearchResponse>(url, {
+        timeoutMs: 12_000,
+        signal: ctx.signal,
       });
-      if (candidate) out.push(candidate);
-      if (out.length >= limit) break;
+      const hits = Array.isArray(response?.results) ? response.results : [];
+      if (!hits.length) break;
+      let added = 0;
+      for (const hit of hits) {
+        if (!hit?.title) continue;
+        const adultCategory = Number(hit.category) === ADULT_CATEGORY;
+        const adult = adultCategory || looksAdult(hit.title);
+        // Adult queries only take adult releases; ordinary queries never see the XXX category.
+        if (query.adult ? !adult : adultCategory) continue;
+        const hash = normalizeHash(hit.infohash);
+        if (!hash || seen.has(hash)) continue;
+        seen.add(hash);
+        const candidate = makeTorrentCandidate({
+          title: hit.title,
+          sourceId: "bitsearch",
+          sourceLabel: "BitSearch",
+          hash,
+          size: toNumber(hit.size),
+          seeders: toNumber(hit.seeders),
+          peers: toNumber(hit.leechers),
+          ...(hit.updatedAt ? { pubDate: hit.updatedAt } : {}),
+          adult,
+          query,
+        });
+        if (candidate) {
+          out.push(candidate);
+          added += 1;
+        }
+        if (out.length >= limit) break;
+      }
+      if (added === 0) break;
     }
     return out;
   },

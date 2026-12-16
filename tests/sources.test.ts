@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseReleaseName } from "../src/core/title.js";
 import { createHttp, type HttpClient, type HttpOptions } from "../src/core/http.js";
 import { createLogger } from "../src/core/logger.js";
 import { normalizeConfig } from "../src/core/config.js";
@@ -471,15 +472,96 @@ test("audit follow-ups: bad list escapes, bounded pacer, Offcloud key check send
 
   const { checkDebridKeys } = await import("../src/debrid/account.js");
   let offcloudUrl = "";
+  let offcloudInit: { method?: string; body?: string } | undefined;
   const http = {
-    raw: async (url: string) => {
+    raw: async (url: string, init?: { method?: string; body?: string }) => {
       offcloudUrl = url;
+      offcloudInit = init;
       return new Response("[]", { status: 200 });
     },
   } as unknown as HttpClient;
   const result = await checkDebridKeys({ offcloud: "oc-key" }, http);
   assert.equal(result.offcloud?.ok, true);
   assert.equal(new URL(offcloudUrl).searchParams.get("key"), "oc-key");
+  assert.equal(new URL(offcloudUrl).pathname, "/api/cache", "uses the documented read-only endpoint");
+  assert.equal(offcloudInit?.method, "POST");
+  assert.match(String(offcloudInit?.body), /hashes%5B%5D=/);
+});
+
+test("Offcloud POST calls send form variables, as its API documents", async () => {
+  const { offcloudProvider } = await import("../src/debrid/offcloud.js");
+  let seen: { url: string; opts: { method?: string; headers?: Record<string, string>; body?: string } } | undefined;
+  const http = {
+    json: async (url: string, opts: { method?: string; headers?: Record<string, string>; body?: string }) => {
+      seen = { url, opts };
+      return { requestId: "r1", status: "created" };
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  await offcloudProvider.warm?.(
+    {
+      key: "t:" + "a".repeat(40),
+      title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+      parsed: parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP"),
+      protocol: "torrent",
+      sourceId: "test",
+      sourceLabel: "Test",
+      infoHash: "a".repeat(40),
+    },
+    { http, logger, key: "oc-key", baseUrl: "https://qntm.sh" } as never,
+  );
+  assert.ok(seen?.url.includes("/api/cloud?key=oc-key"));
+  assert.equal(seen?.opts.method, "POST");
+  assert.equal(seen?.opts.headers?.["content-type"], "application/x-www-form-urlencoded");
+  assert.match(String(seen?.opts.body), /^url=magnet/);
+});
+
+test("Newznab and BitSearch paginate when more results are requested", async () => {
+  const nzbUrl = "https://nzb.life/get/";
+  const nzbSeen: string[] = [];
+  const nzbHttp = fakeHttp((url) => {
+    nzbSeen.push(url);
+    const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
+    const count = offset === 0 ? 100 : 20;
+    const items = Array.from({ length: count }, (_, i) => {
+      const n = offset + i + 1;
+      return `<item><title>Show.S01E${String(n).padStart(3, "0")}.1080p.WEB.x264-GRP</title><guid>g-${n}</guid><link>${nzbUrl}${n}</link><category>5000</category></item>`;
+    }).join("");
+    return {
+      text: `<rss version="2.0"><channel>${items}</channel></rss>`,
+    };
+  });
+  const source = createNewznabSource({ name: "nzb.life", url: "https://nzb.life/api", key: "KEY" });
+  const rows = await source.search({ type: "series", title: "Show", season: 1 }, ctx(nzbHttp), 120);
+  assert.equal(rows.length, 120);
+  assert.ok(
+    nzbSeen.some((url) => url.includes("offset=100")),
+    "second page requested",
+  );
+
+  const { bitsearchSource } = await import("../src/sources/torrent/bitsearch.js");
+  const bitSeen: string[] = [];
+  const bitHttp = fakeHttp((url) => {
+    bitSeen.push(url);
+    const page = Number(new URL(url).searchParams.get("page") ?? "1");
+    const rows =
+      page <= 2
+        ? [1, 2].map((n) => ({
+            infohash: String(page * 2 + n).padStart(40, "a"),
+            title: `The.Matrix.1999.1080p.BluRay.Part${page}${n}`,
+            category: "2",
+            seeders: "10",
+            size: "1000000000",
+          }))
+        : [];
+    return { json: { success: true, results: rows } };
+  });
+  const found = await bitsearchSource.search({ type: "movie", title: "The Matrix" }, ctx(bitHttp), 5);
+  assert.equal(found.length, 4);
+  assert.ok(
+    bitSeen.some((url) => url.includes("page=2")),
+    "next BitSearch page requested",
+  );
 });
 
 test("bitsearch source maps infohashes and keeps adult categories apart", async () => {

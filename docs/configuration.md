@@ -254,8 +254,8 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 
 | Field | Type | Range | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `filters.maxResults` | integer | 1–200 | `50` | Streams returned. |
-| `filters.maxPerSource` | integer | 1–200 | `40` | Candidates per source before ranking. |
+| `filters.maxResults` | integer | 0–1000 | `50` | Streams returned; `0` means unlimited (no cap after ranking). |
+| `filters.maxPerSource` | integer | 0–1000 | `40` | Candidates per source before ranking; `0` means unlimited — torrent/NZB sources paginate up to 500 results each. |
 | `filters.minSeeders` | integer | 0–100,000 | `1` | Applies when a source reports seeders. |
 | `filters.minSizeMB` | integer | 0–100,000 | `40` | |
 | `filters.maxSizeGB` | integer | 1–2000 | `200` | |

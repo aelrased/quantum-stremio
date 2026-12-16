@@ -70,6 +70,9 @@ export const DEFAULT_FILTERS: Required<FiltersConfig> = {
   cacheCheckTimeoutMs: 3000,
 };
 
+/** Per-source candidate ceiling used when the visitor asks for unbounded results (0). */
+export const UNBOUNDED_SOURCE_LIMIT = 500;
+
 export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   downloads: true,
   proxy: "auto",
@@ -522,8 +525,8 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
 function normalizeFilters(raw: unknown): FiltersConfig {
   if (!isRecord(raw)) return {};
   const out: FiltersConfig = {};
-  const maxResults = cleanNumber(raw.maxResults, 1, 200);
-  const maxPerSource = cleanNumber(raw.maxPerSource, 1, 200);
+  const maxResults = cleanNumber(raw.maxResults, 0, 1000);
+  const maxPerSource = cleanNumber(raw.maxPerSource, 0, 1000);
   const minSeeders = cleanNumber(raw.minSeeders, 0, 100_000);
   const minSizeMB = cleanNumber(raw.minSizeMB, 0, 100_000);
   const maxSizeGB = cleanNumber(raw.maxSizeGB, 1, 2000);

@@ -155,33 +155,50 @@ export function createNewznabSource(indexer: {
     },
     async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
       const base = normalizeBaseUrl(indexer.url);
-      const url = new URL(base);
       const series = query.type === "series";
-      url.searchParams.set("t", series && query.season !== undefined ? "tvsearch" : "search");
-      url.searchParams.set("apikey", indexer.key);
-      url.searchParams.set("extended", "1");
-      url.searchParams.set("limit", String(Math.min(100, Math.max(20, limit))));
-      if (query.title) url.searchParams.set("q", query.title);
-      if (series) {
-        if (query.season !== undefined) url.searchParams.set("season", String(query.season));
-        if (query.episode !== undefined) url.searchParams.set("ep", String(query.episode));
-        if (query.imdbId && query.season === undefined) url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
-      } else if (query.imdbId) {
-        url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
-      }
-      if (indexer.categories?.length) url.searchParams.set("cat", indexer.categories.join(","));
-      const response = await ctx.http.text(url.toString(), {
-        timeoutMs: 14_000,
-        signal: ctx.signal,
-        publicOnly: true,
-        headers: { accept: "application/rss+xml, application/xml, application/json" },
-      });
-      const items = response.body.trim().startsWith("{") ? parseJsonItems(response.body) : parseXmlItems(response.body);
+      const pageSize = Math.min(100, Math.max(20, limit));
       const out: Candidate[] = [];
-      for (const item of items) {
-        const candidate = buildItem(item, indexer.name, query);
-        if (candidate) out.push(candidate);
-        if (out.length >= limit) break;
+      const seen = new Set<string>();
+      let offset = 0;
+      for (let page = 0; page < 20 && out.length < limit; page++) {
+        const url = new URL(base);
+        url.searchParams.set("t", series && query.season !== undefined ? "tvsearch" : "search");
+        url.searchParams.set("apikey", indexer.key);
+        url.searchParams.set("extended", "1");
+        url.searchParams.set("limit", String(pageSize));
+        if (offset > 0) url.searchParams.set("offset", String(offset));
+        if (query.title) url.searchParams.set("q", query.title);
+        if (series) {
+          if (query.season !== undefined) url.searchParams.set("season", String(query.season));
+          if (query.episode !== undefined) url.searchParams.set("ep", String(query.episode));
+          if (query.imdbId && query.season === undefined)
+            url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
+        } else if (query.imdbId) {
+          url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
+        }
+        if (indexer.categories?.length) url.searchParams.set("cat", indexer.categories.join(","));
+        const response = await ctx.http.text(url.toString(), {
+          timeoutMs: 14_000,
+          signal: ctx.signal,
+          publicOnly: true,
+          headers: { accept: "application/rss+xml, application/xml, application/json" },
+        });
+        const items = response.body.trim().startsWith("{")
+          ? parseJsonItems(response.body)
+          : parseXmlItems(response.body);
+        if (!items.length) break;
+        let added = 0;
+        for (const item of items) {
+          const candidate = buildItem(item, indexer.name, query);
+          if (candidate && !seen.has(candidate.key)) {
+            seen.add(candidate.key);
+            out.push(candidate);
+            added += 1;
+          }
+          if (out.length >= limit) break;
+        }
+        if (items.length < pageSize || added === 0) break;
+        offset += items.length;
       }
       return out;
     },
@@ -199,79 +216,96 @@ export function createProwlarrSource(config: { url: string; key: string; indexer
     },
     async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
       const base = config.url.replace(/\/+$/, "").replace(/\/api\/v1$/, "");
-      const url = new URL(`${base}/api/v1/search`);
-      url.searchParams.set("query", query.title);
-      url.searchParams.set("type", "search");
-      url.searchParams.set("limit", String(Math.min(100, Math.max(20, limit))));
-      if (config.indexerIds?.length) url.searchParams.set("indexerIds", config.indexerIds.join(","));
-      const response = await ctx.http.json<unknown>(url.toString(), {
-        timeoutMs: 16_000,
-        signal: ctx.signal,
-        publicOnly: true,
-        headers: { "x-api-key": config.key, accept: "application/json" },
-      });
-      const rows = asArray(response as unknown[] | Record<string, unknown>);
+      const pageSize = Math.min(100, Math.max(20, limit));
       const out: Candidate[] = [];
-      for (const raw of rows) {
-        if (!raw || typeof raw !== "object") continue;
-        const row = raw as Record<string, unknown>;
-        const title = firstString(row.title);
-        if (!title) continue;
-        const protocol = firstString(row.protocol)?.toLowerCase();
-        const isUsenet = protocol === "usenet" || (!row.magnetUrl && !row.infoHash && Boolean(row.downloadUrl));
-        const size = firstNumber(row.size);
-        const seeders = firstNumber(row.seeders, row.seed);
-        const pubDate = firstString(row.publishDate);
-        const indexer = firstString(row.indexer, row.indexerName) ?? "indexer";
-        const categories = asArray(row.categories as unknown[] | Record<string, unknown>);
-        const adultCategory = categories.some((c) => {
-          if (!c || typeof c !== "object") return false;
-          const id = firstNumber((c as Record<string, unknown>).id);
-          const name = firstString((c as Record<string, unknown>).name) ?? "";
-          return (id !== undefined && id >= 6000 && id < 7000) || /\bxxx\b|adult|porn/i.test(name);
+      const seen = new Set<string>();
+      let offset = 0;
+      for (let page = 0; page < 20 && out.length < limit; page++) {
+        const url = new URL(`${base}/api/v1/search`);
+        url.searchParams.set("query", query.title);
+        url.searchParams.set("type", "search");
+        url.searchParams.set("limit", String(pageSize));
+        if (offset > 0) url.searchParams.set("offset", String(offset));
+        if (config.indexerIds?.length) url.searchParams.set("indexerIds", config.indexerIds.join(","));
+        const response = await ctx.http.json<unknown>(url.toString(), {
+          timeoutMs: 16_000,
+          signal: ctx.signal,
+          publicOnly: true,
+          headers: { "x-api-key": config.key, accept: "application/json" },
         });
-        const adult = adultCategory || looksAdult(title);
-        if (query.adult ? !adult : adultCategory) continue;
-        const parsed = parseReleaseName(title);
-        if (isUsenet) {
-          const downloadUrl = firstString(row.downloadUrl, row.guid);
-          if (!downloadUrl) continue;
-          out.push({
-            key: `nzb:${firstString(row.guid) ?? downloadUrl}`,
-            title,
-            parsed: {
-              ...parsed,
-              ...(parsed.season === undefined && query.season !== undefined ? { season: query.season } : {}),
-              ...(parsed.episode === undefined && query.episode !== undefined ? { episode: query.episode } : {}),
-            },
-            protocol: "nzb",
-            sourceId: "prowlarr",
-            sourceLabel: `Prowlarr/${indexer}`,
-            nzbUrl: downloadUrl,
-            ...(size ? { size } : {}),
-            ...(pubDate ? { pubDate } : {}),
-            ...(adult ? { adult: true } : {}),
+        const rows = asArray(response as unknown[] | Record<string, unknown>);
+        if (!rows.length) break;
+        let added = 0;
+        for (const raw of rows) {
+          if (!raw || typeof raw !== "object") continue;
+          const row = raw as Record<string, unknown>;
+          const title = firstString(row.title);
+          if (!title) continue;
+          const protocol = firstString(row.protocol)?.toLowerCase();
+          const isUsenet = protocol === "usenet" || (!row.magnetUrl && !row.infoHash && Boolean(row.downloadUrl));
+          const size = firstNumber(row.size);
+          const seeders = firstNumber(row.seeders, row.seed);
+          const pubDate = firstString(row.publishDate);
+          const indexer = firstString(row.indexer, row.indexerName) ?? "indexer";
+          const categories = asArray(row.categories as unknown[] | Record<string, unknown>);
+          const adultCategory = categories.some((c) => {
+            if (!c || typeof c !== "object") return false;
+            const id = firstNumber((c as Record<string, unknown>).id);
+            const name = firstString((c as Record<string, unknown>).name) ?? "";
+            return (id !== undefined && id >= 6000 && id < 7000) || /\bxxx\b|adult|porn/i.test(name);
           });
-        } else {
-          const magnet = firstString(row.magnetUrl);
-          const hash = firstString(row.infoHash) ?? (magnet ? magnet.match(/urn:btih:([a-zA-Z0-9]+)/)?.[1] : undefined);
-          if (!hash && !magnet) continue;
-          out.push({
-            key: hash ? `t:${hash}` : `t:prowlarr:${title}`,
-            title,
-            parsed,
-            protocol: "torrent",
-            sourceId: "prowlarr",
-            sourceLabel: `Prowlarr/${indexer}`,
-            ...(hash ? { infoHash: hash.toLowerCase() } : {}),
-            ...(magnet ? { magnet } : {}),
-            ...(size ? { size } : {}),
-            ...(seeders !== undefined ? { seeders } : {}),
-            ...(pubDate ? { pubDate } : {}),
-            ...(adult ? { adult: true } : {}),
-          });
+          const adult = adultCategory || looksAdult(title);
+          if (query.adult ? !adult : adultCategory) continue;
+          const parsed = parseReleaseName(title);
+          let candidate: Candidate | undefined;
+          if (isUsenet) {
+            const downloadUrl = firstString(row.downloadUrl, row.guid);
+            if (!downloadUrl) continue;
+            candidate = {
+              key: `nzb:${firstString(row.guid) ?? downloadUrl}`,
+              title,
+              parsed: {
+                ...parsed,
+                ...(parsed.season === undefined && query.season !== undefined ? { season: query.season } : {}),
+                ...(parsed.episode === undefined && query.episode !== undefined ? { episode: query.episode } : {}),
+              },
+              protocol: "nzb",
+              sourceId: "prowlarr",
+              sourceLabel: `Prowlarr/${indexer}`,
+              nzbUrl: downloadUrl,
+              ...(size ? { size } : {}),
+              ...(pubDate ? { pubDate } : {}),
+              ...(adult ? { adult: true } : {}),
+            };
+          } else {
+            const magnet = firstString(row.magnetUrl);
+            const hash =
+              firstString(row.infoHash) ?? (magnet ? magnet.match(/urn:btih:([a-zA-Z0-9]+)/)?.[1] : undefined);
+            if (!hash && !magnet) continue;
+            candidate = {
+              key: hash ? `t:${hash}` : `t:prowlarr:${title}`,
+              title,
+              parsed,
+              protocol: "torrent",
+              sourceId: "prowlarr",
+              sourceLabel: `Prowlarr/${indexer}`,
+              ...(hash ? { infoHash: hash.toLowerCase() } : {}),
+              ...(magnet ? { magnet } : {}),
+              ...(size ? { size } : {}),
+              ...(seeders !== undefined ? { seeders } : {}),
+              ...(pubDate ? { pubDate } : {}),
+              ...(adult ? { adult: true } : {}),
+            };
+          }
+          if (candidate && !seen.has(candidate.key)) {
+            seen.add(candidate.key);
+            out.push(candidate);
+            added += 1;
+          }
+          if (out.length >= limit) break;
         }
-        if (out.length >= limit) break;
+        if (rows.length < pageSize || added === 0) break;
+        offset += rows.length;
       }
       return out;
     },

@@ -545,7 +545,7 @@ async function filejokerResolve(url: URL, ctx: HosterResolveContext): Promise<Ho
       const link = [response.link, response.download_link, response.download_url, response.url].find(
         (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
       );
-      if (link) return { url: link };
+      if (link) return { url: link, headers: { referer: "https://filejoker.net/" } };
     } catch {
       // Fall through to the account login: most FileJoker accounts have no API key.
     }
@@ -580,8 +580,9 @@ interface PageForm {
 }
 
 /** A form whose `op` input means login or download; payment forms use `op=payments`. */
-function parseDownloadForm(html: string, base: string): PageForm | undefined {
+function parseDownloadForm(html: string, base: string, downloadOnly = false): PageForm | undefined {
   const forms = [...html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gi)];
+  let loginFallback: PageForm | undefined;
   let fallback: PageForm | undefined;
   for (const form of forms) {
     const tag = form[0].slice(0, form[0].indexOf(">") + 1);
@@ -600,10 +601,16 @@ function parseDownloadForm(html: string, base: string): PageForm | undefined {
     } catch {
       parsed = { action: base, fields };
     }
-    if (["login", "download1", "download2"].includes(fields.op)) return parsed;
+    // A file page can carry the site's login modal before the download form: prefer download1/2.
+    if (fields.op === "download1" || fields.op === "download2") return parsed;
+    if (fields.op === "login") {
+      if (!downloadOnly) loginFallback ??= parsed;
+      continue;
+    }
     fallback ??= parsed;
   }
-  return fallback;
+  if (downloadOnly) return undefined;
+  return loginFallback ?? fallback;
 }
 
 /** A direct download link in a FileJoker page, once the account is allowed to take it. */
@@ -661,6 +668,11 @@ async function filejokerAccountResolve(
 ): Promise<HosterResolved | undefined> {
   const pageUrl = url.toString();
   const jar = cookieJar();
+  const linkHeaders = (): Record<string, string> => ({
+    referer: "https://filejoker.net/",
+    origin: "https://filejoker.net",
+    ...(jar.header() ? { cookie: jar.header() as string } : {}),
+  });
   const loginPage = await ctx.http.text("https://filejoker.net/login", {
     headers: { accept: "text/html,application/xhtml+xml" },
     timeoutMs: 20_000,
@@ -705,18 +717,19 @@ async function filejokerAccountResolve(
   });
   jar.absorb(filePage.headers);
   const direct = directDownloadLink(filePage.body);
-  if (direct) return { url: direct };
+  if (direct) return { url: direct, headers: linkHeaders() };
 
   // Premium accounts skip the countdown, but some still want `download1` first and then
-  // `download2`. Follow up to three of the page's own forms, each time asking for premium.
+  // `download2`. Follow up to three of the page's own download forms, each time asking for premium.
   let html = filePage.body;
   for (let step = 0; step < 3; step++) {
-    const form = parseDownloadForm(html, pageUrl);
+    const form = parseDownloadForm(html, pageUrl, true);
     if (!form) break;
+    // Prefer a form that already names download2; otherwise submit download1 on the first pass.
     const op = step === 0 && form.fields.op === "download1" ? "download1" : "download2";
     html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, jar.header(), ctx);
     const link = directDownloadLink(html);
-    if (link) return { url: link };
+    if (link) return { url: link, headers: linkHeaders() };
   }
   return undefined;
 }

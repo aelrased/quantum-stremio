@@ -74,6 +74,7 @@ function toCandidate(item: PornddItem, query: SearchQuery): Candidate {
     protocol: "web",
     sourceId: "porndd",
     sourceLabel: "PornDD",
+    site: "PornDD",
     webUrl: item.url,
     webExtractor: "porndd",
     hoster: "porndd",

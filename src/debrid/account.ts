@@ -107,11 +107,32 @@ async function checkOne(id: DebridId, key: string, http: HttpClient, signal?: Ab
       return { ok: true, premium, ...(premium && expires ? { expires } : {}) };
     }
     case "offcloud": {
-      // The adapter's own read-only call: it fails with 401/403 for a bad key.
-      const url = new URL("https://offcloud.com/api/cloud/history");
+      // Documented read-only cache check with POST variables; a bad key answers 401/403.
+      const url = new URL("https://offcloud.com/api/cache");
       url.searchParams.set("key", key);
-      const { status } = await getJson(http, url.toString(), bearer, signal);
-      return status === 200 ? { ok: true } : rejected(status);
+      const response = await http.raw(url.toString(), {
+        method: "POST",
+        headers: {
+          ...bearer,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "hashes%5B%5D=0000000000000000000000000000000000000000",
+        timeoutMs: TIMEOUT,
+        throwOnError: false,
+        retries: 0,
+        signal,
+      });
+      let invalid = false;
+      try {
+        const parsed = await response.json();
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "error" in parsed) invalid = true;
+      } catch {
+        // Non-JSON: the status code decides.
+      }
+      await response.body?.cancel().catch(() => undefined);
+      return response.status === 200 && !invalid
+        ? { ok: true }
+        : rejected(response.status === 200 ? 401 : response.status);
     }
     default:
       return { ok: false, error: "Unknown provider" };

@@ -483,7 +483,7 @@ ${
       </div>
       <div class="fields-2">
         ${field("qualities", "Preferred qualities, best first", input("qualities", 'placeholder="2160p,1080p,720p,480p"'))}
-        ${field("maxResults", "Max streams", input("maxResults", 'type="number" inputmode="numeric" min="1" max="200"'))}
+        ${field("maxResults", "Max streams", input("maxResults", 'type="number" inputmode="numeric" min="0" max="1000"'), "0 = unlimited")}
         ${field("minSeeders", "Minimum seeders", input("minSeeders", 'type="number" inputmode="numeric" min="0"'))}
         ${field("minSizeMB", "Minimum size (MB)", input("minSizeMB", 'type="number" inputmode="numeric" min="0"'))}
         ${field("maxSizeGB", "Maximum size (GB)", input("maxSizeGB", 'type="number" inputmode="numeric" min="1"'))}
@@ -501,7 +501,7 @@ ${
       ${toggle("prefetchNext", "Get the next episode ready", "When an episode starts, your debrid service starts fetching the next one so it plays instantly", true)}
       <details class="more"><summary>Advanced</summary>
         <div class="fields-3 mt">
-          ${field("maxPerSource", "Candidates per source", input("maxPerSource", 'type="number" inputmode="numeric" min="1" max="200"'))}
+          ${field("maxPerSource", "Candidates per source", input("maxPerSource", 'type="number" inputmode="numeric" min="0" max="1000"'), "0 = unlimited (sources paginate up to 500 each)")}
           ${field("cacheTimeout", "Cache-check budget (ms)", input("cacheTimeout", 'type="number" inputmode="numeric" min="250" max="15000" step="250"'))}
           ${field(
             "proxy",
@@ -561,7 +561,7 @@ ${
       </details>
       <details class="more"><summary>Forum sources &amp; index crawling</summary>
         <div class="mt">
-          ${toggle("pornddEnabled", "PornDD search and newest files", undefined, true)}
+          ${toggle("pornddEnabled", "PornDD tube site (search and newest files)", undefined, true)}
           ${toggle("smgEnabled", "Social Media Girls forum search", "FileJoker, K2S and TezFiles threads", true)}
           ${field("smgCookie", "Social Media Girls session cookie", secret("smgCookie", "xf_session=…"), "Needed only for links hidden from guests.")}
           <h3 class="subhead">Index sources</h3>

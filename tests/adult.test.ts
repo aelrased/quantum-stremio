@@ -260,6 +260,36 @@ test("an adult film from Cinemeta searches the adult pool for visitors who opted
   }
 });
 
+test("tube scenes and PornDD rows are tagged with their site", async () => {
+  const meta = sceneToMeta({
+    provider: "web",
+    id: "quantum:w:test",
+    title: "Scene",
+    performers: [],
+    site: "PornHub",
+    tags: ["Anal"],
+    protocol: "web",
+  });
+  assert.deepEqual(meta.genres?.slice(0, 3), ["Adult", "PornHub", "Anal"]);
+  const { sceneToCandidate } = await import("../src/pipeline/search.js");
+  const cand = sceneToCandidate(
+    {
+      provider: "web",
+      id: "quantum:w:test",
+      title: "Scene",
+      performers: [],
+      site: "PornHub",
+      extractor: "PornHub",
+      tags: [],
+      protocol: "web",
+      webUrl: "https://www.pornhub.com/view_video.php?viewkey=abc",
+    } as never,
+    "Stream",
+  );
+  assert.equal(cand?.sourceLabel, "PornHub");
+  assert.equal(cand?.site, "PornHub");
+});
+
 test("adult catalog search includes playable tube scenes beside file rows", async () => {
   const { writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
@@ -1137,6 +1167,8 @@ test("tube scenes carry keywords/rating into the id and detail page, with previe
     const rt = scenes.find((scene) => scene.extractor === "RedTube");
     const ep = scenes.find((scene) => scene.extractor === "Eporner");
     assert.ok(rt && ep, "both API scenes found");
+    assert.equal(rt?.site, "RedTube", "tube scenes carry their site label");
+    assert.equal(ep?.site, "Eporner");
     assert.ok(rt?.tags.includes("Brazzers") && rt?.tags.includes("Big Tits"));
     assert.equal(rt?.rating, 9.6);
     assert.ok(ep?.tags.includes("Threesome") && ep?.tags.includes("BDSM"));
@@ -1148,6 +1180,7 @@ test("tube scenes carry keywords/rating into the id and detail page, with previe
     const meta = await handleMeta(config, "movie", ep!.id, { http, logger, baseUrl: "https://qntm.sh" });
     assert.match(String(meta.meta?.description), /Tags: Threesome, BDSM/);
     assert.ok(meta.meta?.genres?.includes("Threesome"));
+    assert.ok(meta.meta?.genres?.includes("Eporner"), "detail rows tag the tube site");
     assert.equal(meta.meta?.imdbRating, "9.0");
 
     // A dead preview image on an adult row redirects to the neutral cover instead of a 404 tile.
