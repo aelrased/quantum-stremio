@@ -170,7 +170,7 @@ interface AccountSettings {
   prowlarr?: { url: string; key: string };
   files?: {
     hosters?: {
-      filejoker?: { user?: string; password?: string; apiKey?: string };
+      filejoker?: { user?: string; password?: string; apiKey?: string; cookie?: string };
       keep2share?: { user?: string; password?: string };
       tezfiles?: { user?: string; password?: string };
       gofile?: { token?: string };
@@ -239,7 +239,25 @@ export async function checkOtherAccounts(
 ): Promise<OtherCheck[]> {
   const jobs: Array<{ label: string; run: () => Promise<KeyCheck> }> = [];
   const hosters = config.files?.hosters ?? {};
-  if (hosters.filejoker?.user && hosters.filejoker.password) {
+  if (hosters.filejoker?.cookie) {
+    const cookie = hosters.filejoker.cookie;
+    jobs.push({
+      label: "FileJoker",
+      run: async () => {
+        const response = await http.raw("https://filejoker.net/", {
+          headers: { cookie, accept: "text/html,application/xhtml+xml" },
+          timeoutMs: TIMEOUT,
+          throwOnError: false,
+          retries: 0,
+          signal,
+        });
+        const body = await response.text().catch(() => "");
+        return response.status === 200 && /\/logout|log ?out|sign ?out/i.test(body)
+          ? { ok: true }
+          : { ok: false, error: "Cookie rejected or expired — copy a fresh filejoker.net cookie" };
+      },
+    });
+  } else if (hosters.filejoker?.user && hosters.filejoker.password) {
     const { user, password } = hosters.filejoker;
     jobs.push({
       label: "FileJoker",
@@ -271,6 +289,9 @@ export async function checkOtherAccounts(
         const location = response.headers.get("location") ?? "";
         const redirected = response.status >= 300 && response.status < 400 && !/login/i.test(location);
         if (/xfss=/i.test(cookies) || redirected) return { ok: true };
+        if (/captcha/i.test(location)) {
+          return { ok: false, error: "Login blocked by a captcha — paste a browser session cookie instead" };
+        }
         return rejected(response.status >= 400 ? response.status : 401);
       },
     });

@@ -220,6 +220,7 @@ unset. `files.enabled: false` disables every file source and the catalogs.
 | `files.feeds[]` | `{ name?, url, adult?, type? }` | — | Up to 25 RSS feeds. `name` ≤ 48 (defaults to host), `type` is `movie` or `series`. Adult feeds only answer adult queries. |
 | `files.hosters.filejoker.user` / `.password` | string | — | Normal FileJoker account login. Website accounts have no API key, so this is the supported path: Quantum logs in and asks for the premium download link at play time. |
 | `files.hosters.filejoker.apiKey` | string | — | Optional FileJoker API key, only for reseller accounts that were given one. |
+| `files.hosters.filejoker.cookie` | string | — | Optional browser session cookie for filejoker.net. Use this when server logins hit FileJoker's captcha: log in in a browser, copy the `Cookie` header for filejoker.net from DevTools → Network, and paste it here. Playback uses this session directly. |
 | `files.hosters.keep2share` | `{ user?, password? }` | — | Keep2Share premium login. |
 | `files.hosters.tezfiles` | `{ user?, password? }` | — | TezFiles premium login. |
 | `files.webdav` | `{ url, user, password, name? }` | — | Videos on the visitor's own Nextcloud (or any WebDAV drive). Searched live for every query and streamed through the proxy with their Basic auth; nothing is written to the shared file index. `url` is the folder's WebDAV address (≤ 2048), `name` ≤ 32 labels the stream cards. An app password is recommended. |

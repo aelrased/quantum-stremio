@@ -550,6 +550,10 @@ async function filejokerResolve(url: URL, ctx: HosterResolveContext): Promise<Ho
       // Fall through to the account login: most FileJoker accounts have no API key.
     }
   }
+  if (credentials?.cookie) {
+    const resolved = await filejokerCookieResolve(url, ctx, credentials.cookie).catch(() => undefined);
+    if (resolved) return resolved;
+  }
   if (credentials?.user && credentials.password) {
     return await filejokerAccountResolve(url, ctx, credentials.user, credentials.password).catch(() => undefined);
   }
@@ -709,6 +713,57 @@ async function filejokerForm(
   return response.body;
 }
 
+/** Resolve a FileJoker file using a browser session cookie (bypasses server-login captchas). */
+async function filejokerCookieResolve(
+  url: URL,
+  ctx: HosterResolveContext,
+  configuredCookie: string,
+): Promise<HosterResolved | undefined> {
+  const pageUrl = url.toString();
+  const initial = configuredCookie.replace(/^cookie:\s*/i, "").trim();
+  if (!initial) return undefined;
+  const jar = cookieJar();
+  const cookieHeader = (): string => [initial, jar.header()].filter(Boolean).join("; ");
+  const linkHeaders = (): Record<string, string> => ({
+    referer: "https://filejoker.net/",
+    origin: "https://filejoker.net",
+    cookie: cookieHeader(),
+  });
+  const filePage = await ctx.http.text(pageUrl, {
+    headers: { accept: "text/html,application/xhtml+xml", cookie: cookieHeader() },
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+  });
+  jar.absorb(filePage.headers);
+  const direct = directDownloadLink(filePage.body, pageUrl);
+  if (direct) return { url: direct, headers: linkHeaders() };
+  let html = filePage.body;
+  let attempts = 0;
+  for (let step = 0; step < 3; step++) {
+    const form = parseDownloadForm(html, pageUrl, true);
+    if (!form) break;
+    attempts += 1;
+    const op = step === 0 && form.fields.op === "download1" ? "download1" : "download2";
+    html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, cookieHeader(), ctx);
+    const link = directDownloadLink(html, form.action || pageUrl);
+    if (link) return { url: link, headers: linkHeaders() };
+  }
+  ctx.logger?.warn(
+    {
+      hoster: "filejoker",
+      mode: "cookie",
+      filePageStatus: filePage.status,
+      filePageLength: filePage.body.length,
+      hasLoginMarker: /op["']?\s*[:=]\s*["']?login/i.test(filePage.body),
+      downloadForms: attempts,
+      finalLength: html.length,
+    },
+    "filejoker resolve found no download link",
+  );
+  return undefined;
+}
+
 /**
  * FileJoker is an XFileSharing host: a normal account login is enough. There is no API key to copy
  * from the account page, which is why most users have only an email and a password.
@@ -798,6 +853,7 @@ async function filejokerAccountResolve(
       loginStatus: login.status,
       loginCookie,
       loginRedirect: loginLocation.replace(/^https?:\/\/[^/]+/i, "").slice(0, 80),
+      loginCaptcha: /captcha/i.test(loginLocation),
       filePageStatus: filePage.status,
       filePageLength: filePage.body.length,
       hasLoginMarker: /op["']?\s*[:=]\s*["']?login/i.test(filePage.body),

@@ -312,6 +312,7 @@
     setVal("filejokerUser", h.filejoker?.user || "");
     setVal("filejokerPass", h.filejoker?.password || "");
     setVal("filejokerKey", h.filejoker?.apiKey || "");
+    setVal("filejokerCookie", h.filejoker?.cookie || "");
     setVal("gofileToken", h.gofile?.token || "");
     setVal("k2sUser", h.keep2share?.user || "");
     setVal("k2sPass", h.keep2share?.password || "");
@@ -608,13 +609,20 @@
     const fju = val("filejokerUser");
     const fjp = val("filejokerPass");
     const fj = val("filejokerKey");
+    const fjc = val("filejokerCookie");
     const gf = val("gofileToken");
     const ku = val("k2sUser");
     const kp = val("k2sPass");
     const tu = val("tezUser");
     const tp = val("tezPass");
-    if (fju && fjp) hosters.filejoker = { user: fju, password: fjp, ...(fj ? { apiKey: fj } : {}) };
-    else if (fj) hosters.filejoker = { apiKey: fj };
+    const fjConfig = {};
+    if (fju && fjp) {
+      fjConfig.user = fju;
+      fjConfig.password = fjp;
+      if (fj) fjConfig.apiKey = fj;
+    } else if (fj) fjConfig.apiKey = fj;
+    if (fjc) fjConfig.cookie = fjc;
+    if (Object.keys(fjConfig).length) hosters.filejoker = fjConfig;
     else delete hosters.filejoker;
     if (fju && !fjp) errors.push("FileJoker needs the password that goes with the email.");
     if (!fju && fjp) errors.push("FileJoker needs the account email too.");

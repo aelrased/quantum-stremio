@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **FileJoker captcha workaround:** server logins are being redirected to `/login&captcha`, so the
+  resolver now supports an optional `FileJoker session cookie` field (Configure → File hosts):
+  paste the browser cookie for filejoker.net and playback uses that session directly, bypassing
+  the captcha. "Check my keys" validates the cookie and reports a captcha-specific message for
+  password logins. Added safe `loginCaptcha` diagnostics to the failure log.
 - **Fast startup / first search after a deploy:** the file-index scheduler now checks the stored
   index age on boot and only crawls immediately when it is missing or stale, instead of starting
   a full refresh five seconds after every restart and stealing CPU from the first file searches.

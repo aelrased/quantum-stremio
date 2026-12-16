@@ -99,7 +99,7 @@ export interface FileHosterConfig {
    * FileJoker has no API key in its account settings; a normal account login is the supported
    * way in. `apiKey` is kept for the reseller API some operators have.
    */
-  filejoker?: { apiKey?: string; user?: string; password?: string };
+  filejoker?: { apiKey?: string; user?: string; password?: string; cookie?: string };
   keep2share?: { user?: string; password?: string };
   tezfiles?: { user?: string; password?: string };
   gofile?: { token?: string };

@@ -1995,6 +1995,29 @@ test("FileJoker follows its own download forms, never the payment or login form"
   assert.ok(!seen.some((line) => line.includes("op=payments") && line.startsWith("POST")));
 });
 
+test("FileJoker resolves with a browser session cookie without a server login", async () => {
+  const fileUrl = "https://filejoker.net/cookie123/Scene.1080p.mp4";
+  let loginCalls = 0;
+  const http = {
+    text: async (url: string) => {
+      if (url.includes("/login")) loginCalls += 1;
+      return {
+        status: 200,
+        headers: new Headers(),
+        body: '<a id="downloadbtn" href="https://s4.filejoker.net/x/Scene.1080p.mp4">Download</a>',
+        url,
+      };
+    },
+  } as never;
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { cookie: "xfss=browsersession" } } },
+  });
+  const resolved = await resolveHoster(fileUrl, { http, config, logger });
+  assert.equal(resolved?.url, "https://s4.filejoker.net/x/Scene.1080p.mp4");
+  assert.match(String(resolved?.headers?.cookie), /xfss=browsersession/);
+  assert.equal(loginCalls, 0, "the server never posts credentials when a cookie is supplied");
+});
+
 test("FileJoker resolves relative download buttons with id before href", async () => {
   const fileUrl = "https://filejoker.net/relative123/Scene.1080p.mp4";
   const http = {

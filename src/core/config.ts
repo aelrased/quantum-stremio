@@ -397,6 +397,7 @@ function normalizeFiles(raw: unknown): FilesConfig | undefined {
           ...(cleanKey(h.filejoker.apiKey) ? { apiKey: cleanKey(h.filejoker.apiKey) } : {}),
           ...(cleanString(h.filejoker.user, 200) ? { user: cleanString(h.filejoker.user, 200) } : {}),
           ...(cleanString(h.filejoker.password, 200) ? { password: cleanString(h.filejoker.password, 200) } : {}),
+          ...(cleanString(h.filejoker.cookie, 4096) ? { cookie: cleanString(h.filejoker.cookie, 4096) } : {}),
         }
       : undefined;
     const k2s = isRecord(h.keep2share)
@@ -926,6 +927,7 @@ export function removeServerCredentials(config: Config, server: Config): Config 
       server.files?.smgCookie,
       server.files?.hosters?.filejoker?.apiKey,
       server.files?.hosters?.filejoker?.password,
+      server.files?.hosters?.filejoker?.cookie,
       server.files?.hosters?.gofile?.token,
       server.files?.hosters?.keep2share?.password,
       server.files?.hosters?.tezfiles?.password,
@@ -968,6 +970,7 @@ export function removeServerCredentials(config: Config, server: Config): Config 
           // The email is only meaningful with the operator's password, so it goes too.
           delete fj.user;
         }
+        if (fj.cookie && serverKeys.has(fj.cookie)) delete fj.cookie;
         if (Object.keys(fj).length) h.filejoker = fj;
         else delete h.filejoker;
       }

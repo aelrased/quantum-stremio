@@ -540,6 +540,7 @@ ${
       <div class="fields-2">
         ${field("filejokerUser", "FileJoker user", input("filejokerUser", 'autocomplete="off" placeholder="you@example.com"'))}
         ${field("filejokerPass", "FileJoker password", secret("filejokerPass"))}
+        ${field("filejokerCookie", "FileJoker session cookie", secret("filejokerCookie", "xfss=…"), "Optional. If server logins hit FileJoker's captcha, log in in a browser, copy the cookie for filejoker.net from DevTools → Network and paste it here.")}
         ${field("gofileToken", "GoFile token", secret("gofileToken"))}
         ${field("k2sUser", "K2S user", input("k2sUser", 'autocomplete="off"'))}
         ${field("k2sPass", "K2S password", secret("k2sPass"))}
