@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/wckdboy/quantum-stremio
+  IMAGE: ghcr.io/amiriteorg/quantum-stremio
 
 jobs:
   image:
@@ -64,6 +64,14 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Ensure GHCR package is public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method PATCH /orgs/amiriteorg/packages/container/quantum-stremio \
+            -f visibility=public --jq '{name,visibility}'
 
   github-release:
     name: GitHub release
