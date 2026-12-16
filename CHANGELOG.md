@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Locked or unsupported file hosts now search for alternative streams:** opening a file row whose
+  host the visitor's providers cannot open queries the torrent/NZB/tube/index sources using the
+  file's own release name (instead of a generic thread/collection heading), adds performer/tag
+  terms, retries with the file-name title if the first search finds nothing, drops other locked
+  host pages, and keeps the fixed host card last for context. A FileJoker-only release can now
+  play from a torrent, NZB, tube scene or another playable mirror when one exists.
 - **Torrents/magnets and NZBs now lead the stream list:** ranking puts torrent and NZB candidates
   ahead of web/tube/file-host links, and a fixed torrent/NZB row moves to the front too; cached,
   relevant and higher-quality releases still order first within that group.

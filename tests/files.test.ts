@@ -2932,6 +2932,61 @@ test("file search collapses host mirrors into one row per release", async () => 
   }
 });
 
+test("a locked file-host row searches other providers using the file name", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const id = packReleaseMeta({
+    key: "web:https://filejoker.net/abc123/Lena-Paul-Scene.2024.1080p.mp4",
+    title: "FileJokers Collection - Page 1284",
+    parsed: { title: "FileJokers Collection - Page 1284" },
+    protocol: "web",
+    sourceId: "index",
+    sourceLabel: "Index",
+    webUrl: "https://filejoker.net/abc123/Lena-Paul-Scene.2024.1080p.mp4",
+    hoster: "filejoker",
+    webExtractor: "filejoker",
+  });
+  const http = fakeHttp((url) => {
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "1",
+            name: "Lena.Paul.Scene.2024.1080p.WEB.x264-GRP",
+            info_hash: "a".repeat(40),
+            seeders: "100",
+            size: "2000000000",
+            category: "201",
+          },
+        ],
+      };
+    }
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    files: { enabled: false },
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+  });
+  const result = await handleStream(config, "movie", id, { http, logger, baseUrl: "https://qntm.sh" });
+  assert.ok(
+    result.streams.some((stream) => JSON.stringify(stream).includes(`"infoHash":"${"a".repeat(40)}"`)),
+    "the matching torrent is found via the file name",
+  );
+  assert.ok(
+    result.streams.some((stream) => stream.name === "Quantum · Host page"),
+    "the locked host page stays as context",
+  );
+});
+
 test("the main file catalog hides hosts the attached accounts cannot open", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");

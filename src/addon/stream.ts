@@ -11,7 +11,7 @@ import type {
 } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { seal } from "../core/tokens.js";
-import { looksAdult, parseReleaseName } from "../core/title.js";
+import { looksAdult, parseReleaseName, queryCoverage, significantTokens } from "../core/title.js";
 import { languageBadge } from "../core/languages.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
@@ -238,6 +238,34 @@ function trailerEntry(meta: AddonMeta | undefined): AddonStream | undefined {
   };
 }
 
+/** A readable release title from a file-host URL ("/id/Lena.Paul.Scene.1080p.mp4"). */
+function filenameTitleFromUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
+    if (!/\.[a-z0-9]{2,4}$/i.test(name)) return undefined;
+    const title = name
+      .replace(/\.[a-z0-9]{2,4}$/i, "")
+      .replace(/[._+]+/g, " ")
+      .replace(/-+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return significantTokens(title).length >= 2 ? title : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Prefer the file name when the stored title is a generic thread/collection heading. */
+function alternativeQueryTitle(fixed: Candidate | undefined, fallback: string): string {
+  if (!fixed?.webUrl) return fallback;
+  const fromFile = filenameTitleFromUrl(fixed.webUrl);
+  if (!fromFile) return fallback;
+  const genericHeading = /\b(?:page\s+\d+|megathread|mega[- ]thread|collection|forum|thread)\b/i.test(fallback);
+  if (genericHeading || queryCoverage(fallback, [fromFile]) < 0.5) return fromFile;
+  return fallback;
+}
+
 export async function handleStream(
   config: Config,
   type: MediaType,
@@ -302,11 +330,15 @@ export async function handleStream(
   } else if (id.startsWith("quantum:r:")) {
     fixed = unpackReleaseMeta(id);
     if (!fixed) return { streams: [] };
+    const baseTitle = fixed.parsed.cleanTitle || fixed.title;
     query = {
       type,
-      title: fixed.parsed.cleanTitle || fixed.title,
+      title: alternativeQueryTitle(fixed, baseTitle),
       ...(fixed.parsed.adult || fixed.adult ? { adult: true } : {}),
       ...(fixed.parsed.year ? { year: fixed.parsed.year } : {}),
+      ...(fixed.performers?.length || fixed.tags?.length
+        ? { extraTerms: [...(fixed.performers ?? []), ...(fixed.tags ?? [])] }
+        : {}),
       ...(type === "series" && fixed.parsed.season !== undefined ? { season: fixed.parsed.season } : {}),
       ...(type === "series" && fixed.parsed.episode !== undefined ? { episode: fixed.parsed.episode } : {}),
     };
@@ -346,13 +378,33 @@ export async function handleStream(
     return { streams: direct };
   }
 
-  const candidates = await runSearch(config, query, {
+  const searchCtx = {
     http: deps.http,
     logger: deps.logger,
     baseUrl: deps.baseUrl,
     ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
     ...(deps.signal ? { signal: deps.signal } : {}),
-  });
+  };
+  let candidates = await runSearch(config, query, searchCtx);
+  // A file only on a host/provider the visitor lacks still gets a second chance: retry by the
+  // file-name title when the first query came from a generic heading and found nothing.
+  if (fixed?.hoster && candidates.length === 0) {
+    const alternate = filenameTitleFromUrl(fixed.webUrl);
+    if (alternate && alternate.toLowerCase() !== query.title.toLowerCase()) {
+      const retry = await runSearch(
+        config,
+        {
+          ...query,
+          title: alternate,
+          ...(fixed.performers?.length || fixed.tags?.length
+            ? { extraTerms: [...(fixed.performers ?? []), ...(fixed.tags ?? [])] }
+            : {}),
+        },
+        searchCtx,
+      );
+      candidates = retry;
+    }
+  }
 
   if (fixed && !candidates.some((candidate) => candidate.key === fixed.key)) {
     // Provider results (torrents, magnets, NZBs) rank first; a fixed torrent/NZB leads too, while
@@ -388,6 +440,9 @@ export async function handleStream(
   for (const candidate of candidates) {
     if (candidate.protocol === "nzb" && !usenet) continue;
     if (candidate.protocol === "web") {
+      // Other locked hosters are dead ends too; keep alternatives to streams the visitor can play
+      // plus the fixed row's own host-page card for context.
+      if (fixed && candidate.key !== fixed.key && lockedHoster(candidate, config) && candidate.webUrl) continue;
       if (lockedHoster(candidate, config) && candidate.webUrl) {
         const label = hosterLabel(candidate.hoster ?? "generic");
         const hasDebrids = configuredDebrids(config).length > 0;
