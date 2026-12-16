@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Fast startup / first search after a deploy:** the file-index scheduler now checks the stored
+  index age on boot and only crawls immediately when it is missing or stale, instead of starting
+  a full refresh five seconds after every restart and stealing CPU from the first file searches.
 - **Locked or unsupported file hosts now search for alternative streams:** opening a file row whose
   host the visitor's providers cannot open queries the torrent/NZB/tube/index sources using the
   file's own release name (instead of a generic thread/collection heading), adds performer/tag

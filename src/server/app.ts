@@ -1758,12 +1758,28 @@ ${items
         }
       }
     };
-    initialRefresh = setTimeout(() => void refresh(), 5_000);
-    initialRefresh.unref?.();
-    if (hours > 0) {
-      indexTimer = setInterval(() => void refresh(), hours * 3_600_000);
-      indexTimer.unref?.();
-    }
+    // Refresh on startup only when the stored index is missing or stale. Deploy restarts used to
+    // start a full 2-minute crawl five seconds after boot, competing with the first requests.
+    const intervalMs = Math.max(1, hours) * 3_600_000;
+    const schedule = (delayMs: number): void => {
+      initialRefresh = setTimeout(() => {
+        void refresh().finally(() => {
+          if (hours > 0) schedule(intervalMs);
+        });
+      }, delayMs);
+      initialRefresh.unref?.();
+    };
+    void loadFileIndex(indexFile)
+      .then((state) => {
+        indexState = state;
+        indexLoadedAt = Date.now();
+        const age = state.updatedAt ? Date.now() - state.updatedAt : Number.POSITIVE_INFINITY;
+        schedule(state.entries.length && age < intervalMs ? Math.max(5_000, intervalMs - age) : 5_000);
+      })
+      .catch(() => {
+        if (hours > 0) schedule(5_000);
+      });
+    void indexTimer;
   }
 
   return app;
