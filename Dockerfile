@@ -29,7 +29,7 @@ RUN set -eux; \
 RUN mkdir -p /data && chown -R node:node /app /data
 ENV SECRET_FILE=/data/quantum-secret
 EXPOSE 7010
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+HEALTHCHECK --interval=5s --timeout=5s --start-period=5s --retries=6 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/health" >/dev/null || exit 1
 USER node
 CMD ["node", "dist/index.js"]
