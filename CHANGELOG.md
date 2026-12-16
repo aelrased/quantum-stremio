@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Configure → Advanced → Releases cached ahead now states the privacy posture: auto-cache runs in
+  the background with the visitor's own debrid account and stores nothing on the Quantum server.
+
 ## [1.13.0] - 2026-12-17
 
 ### Changed

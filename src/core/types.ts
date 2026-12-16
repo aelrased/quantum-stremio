@@ -238,7 +238,7 @@ export interface PlaybackConfig {
    * for cached results only.
    */
   autoCache?: boolean;
-  /** How many releases to hand to the debrid service per search. Default 2. */
+  /** How many releases to hand to the debrid service per search. Default 4. */
   autoCacheLimit?: number;
 }
 

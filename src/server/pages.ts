@@ -510,7 +510,7 @@ ${
             "Proxying",
             `<select id="proxy"><option value="auto">Auto — proxy web, redirect debrid</option><option value="always">Always proxy</option><option value="never">Never proxy</option></select>`,
           )}
-          ${field("autoCacheLimit", "Releases cached ahead", input("autoCacheLimit", 'type="number" inputmode="numeric" min="0" max="20" placeholder="4"'), "Per search, added to every debrid account that supports torrents. 0 turns it off")}
+          ${field("autoCacheLimit", "Releases cached ahead", input("autoCacheLimit", 'type="number" inputmode="numeric" min="0" max="20" placeholder="4"'), "Per search, added to every debrid account that supports torrents. Runs in the background with your own account; nothing is stored on the Quantum server. 0 turns it off")}
         </div>
       </details>
     </section>
