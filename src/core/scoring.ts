@@ -220,6 +220,7 @@ export function rankCandidates(
     }
     if (filters.excludeCam && demoteQuality(candidate)) continue;
     if (filters.exclude3d && candidate.parsed.threeD) continue;
+    if (filters.excludeHdr && candidate.parsed.hdr) continue;
     if (preferred.length && filters.languagesOnly && languageMatch(candidate.parsed, preferred) === 0) continue;
     // Web links (tube scenes, file-host pages) cannot be cache-checked; "cached only" filters
     // torrents and NZBs to releases a debrid account confirmed.

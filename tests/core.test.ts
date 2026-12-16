@@ -811,6 +811,22 @@ test("audit 2: the API failover goes back to the primary after its window", asyn
   }
 });
 
+test("excludeHdr drops HDR and Dolby Vision releases when configured", () => {
+  const query = { type: "movie" as const, title: "The Matrix", year: 1999 };
+  const hdr = candidate({
+    title: "The.Matrix.1999.2160p.UHD.BluRay.HDR10+.x265-GRP",
+    infoHash: "a".repeat(40),
+    seeders: 10,
+  });
+  const sdr = candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-GRP", infoHash: "b".repeat(40), seeders: 10 });
+  const config = normalizeConfig({ filters: { excludeHdr: true } });
+  assert.deepEqual(
+    rankCandidates([hdr, sdr], query, config).map((entry) => entry.infoHash),
+    ["b".repeat(40)],
+  );
+  assert.equal(rankCandidates([hdr, sdr], query, normalizeConfig({})).length, 2);
+});
+
 test("torrents/magnets and NZBs rank ahead of web or tube links", () => {
   const parsed = parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP");
   const base = { title: "The.Matrix.1999.1080p.BluRay.x264-GRP", parsed, sourceId: "test", sourceLabel: "Test" };

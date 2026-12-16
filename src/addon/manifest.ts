@@ -319,6 +319,12 @@ export function buildManifest(
       name: "Quantum · Public domain",
       extra: [{ name: "search", isRequired: true }, { name: "skip" }],
     },
+    {
+      type: "movie",
+      id: "quantum-torrents",
+      name: "Quantum · Torrent & NZB search",
+      extra: [{ name: "search", isRequired: true }, { name: "skip" }],
+    },
   ];
 
   // "Your debrid library": opt-in, and only with the user's own debrid key.
@@ -353,6 +359,12 @@ export function buildManifest(
         name: "Quantum · Adult new",
         extra: [{ name: "genre", options: ADULT_GENRES }, { name: "skip" }],
         genres: ADULT_GENRES,
+      },
+      {
+        type: "movie",
+        id: "quantum-adult-torrents",
+        name: "Quantum · Adult torrents & NZB",
+        extra: [{ name: "search", isRequired: true }, { name: "skip" }],
       },
       {
         type: "movie",

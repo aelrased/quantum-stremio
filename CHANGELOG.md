@@ -133,6 +133,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Direct Torrent & NZB search catalogs:** `Quantum · Torrent & NZB search` (and
+  `Quantum · Adult torrents & NZB` for adult-enabled configs) put every torrent and Usenet
+  release for a search phrase straight into Stremio's search results; opening one goes to its
+  streams with that release first. Results are paginated and respect the attached providers and
+  the active quality/size/language filters.
+- **Exclude HDR / Dolby Vision:** a Results toggle drops HDR10/HDR10+/DV releases for TVs and
+  players that wash them out or refuse to play them.
+- **Save PornDD scenes to Offcloud/TorBox:** PornDD rows now offer the same `Quantum ☁` cloud
+  card as other tube scenes; the addon resolves the direct video first and hands it to the
+  attached cloud account.
 - **Your debrid library now feeds stream searches (opt-in):** with Configure → "Your debrid
   library" enabled, finished downloads in Real-Debrid, TorBox, AllDebrid, Debrid-Link and Offcloud
   are matched against searches and offered as cached stream entries (💾 badge, played from the

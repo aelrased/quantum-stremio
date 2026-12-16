@@ -494,6 +494,7 @@ ${
       ${toggle("languagesOnly", "Only show my languages", "Hide releases in other languages; multi-language releases stay")}
       ${toggle("excludeCam", "Exclude CAM / TS rips", "Recommended", true)}
       ${toggle("exclude3d", "Exclude 3D rips", "SBS/HSBS releases need a 3D display; most players show them as a split image", true)}
+      ${toggle("excludeHdr", "Exclude HDR / Dolby Vision", "Some TVs and players wash out or refuse HDR10/Dolby Vision files")}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
       ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to every configured debrid account after a search, so the next one finds them cached", true)}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}

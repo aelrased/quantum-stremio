@@ -399,6 +399,32 @@ test("adult scene matching rejects another scene by the same performer", async (
   assert.equal(other.rejected, true, "another scene with only the performer name is rejected");
 });
 
+test("a PornDD scene offers the save-to-cloud card when Offcloud or TorBox is attached", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const { packReleaseMeta } = await import("../src/addon/ids.js");
+  const id = packReleaseMeta({
+    key: "web:https://porndd.com/video/5035/lena-paul-bang-the-babysitter/",
+    title: "Lena Paul - Bang the Babysitter!",
+    parsed: { cleanTitle: "Lena Paul - Bang the Babysitter!", adult: true },
+    protocol: "web",
+    sourceId: "porndd",
+    sourceLabel: "PornDD",
+    webUrl: "https://porndd.com/video/5035/lena-paul-bang-the-babysitter/",
+    webExtractor: "porndd",
+    hoster: "porndd",
+    adult: true,
+  });
+  const config = normalizeConfig({ adult: { enabled: true }, debrid: { offcloud: "OC" } });
+  const result = await handleStream(config, "movie", id, {
+    http: fakeHttp(() => ({})),
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  const cloud = result.streams.find((stream) => stream.name === "Quantum ☁");
+  assert.ok(cloud, "the cloud card is offered for a PornDD scene");
+  assert.match(String(cloud?.title), /OC · save to cloud/);
+});
+
 test("a PornDD scene row plays itself directly, not a pool of other scenes", async () => {
   const { handleStream } = await import("../src/addon/stream.js");
   const { packReleaseMeta } = await import("../src/addon/ids.js");

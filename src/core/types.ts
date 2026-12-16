@@ -203,6 +203,8 @@ export interface FiltersConfig {
   excludeCam?: boolean;
   /** Drop 3D (SBS/HSBS) rips, which most players and TVs cannot show properly. */
   exclude3d?: boolean;
+  /** Drop HDR / Dolby Vision releases (some players wash them out or refuse them). */
+  excludeHdr?: boolean;
   /** Preferred languages (ISO 639-1), best first; matching releases rank higher. */
   languages?: string[];
   /** Drop releases in none of the preferred languages (multi-language releases stay). */

@@ -916,6 +916,18 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       } catch {
         // Some cloud downloaders understand the page itself; try that before giving up.
       }
+    } else if (candidate.hoster === "porndd") {
+      try {
+        const resolved = await resolveHoster(link, {
+          http,
+          config,
+          logger: logger.child({ route: "cloud", id: "porndd" }),
+          baseUrl: base,
+        });
+        if (resolved?.url) link = resolved.url;
+      } catch {
+        // Let the cloud downloader try the page URL when the scrape fails.
+      }
     }
     try {
       const saved = await unrestrictWithDebrid(link, config, {

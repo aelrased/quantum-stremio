@@ -367,6 +367,45 @@ async function handleCatalogInner(
     return { metas: visible.slice(skip, skip + 60).map((candidate) => candidateToMeta(candidate)) };
   }
 
+  if (id === "quantum-torrents" || id === "quantum-adult-torrents") {
+    const adult = id === "quantum-adult-torrents";
+    if (adult && !adultEnabled(config)) return { metas: [] };
+    if (!search) return { metas: [] };
+    let candidates: Candidate[] = [];
+    try {
+      candidates = await runSearch(
+        config,
+        { type: "movie", title: search, ...(adult ? { adult: true } : {}) },
+        {
+          http: deps.http,
+          logger: deps.logger,
+          baseUrl: deps.baseUrl,
+          ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
+          ...(deps.signal ? { signal: deps.signal } : {}),
+        },
+      );
+    } catch (error) {
+      deps.logger.debug({ err: String(error), catalog: id }, "torrent search catalog failed");
+      return { metas: [] };
+    }
+    const rows = candidates
+      .filter((candidate) => candidate.protocol === "torrent" || candidate.protocol === "nzb")
+      .slice(skip, skip + 60);
+    return {
+      metas: rows.map((candidate) => ({
+        id: packReleaseMeta(adult && !candidate.adult ? { ...candidate, adult: true } : candidate),
+        type: "movie",
+        name: candidate.title,
+        ...(candidate.poster ? { poster: candidate.poster } : {}),
+        ...(candidate.parsed.quality ? { releaseInfo: candidate.parsed.quality } : {}),
+        genres: adult
+          ? ["Adult", ...(candidate.sourceLabel ? [candidate.sourceLabel] : []), ...(candidate.tags?.slice(0, 2) ?? [])]
+          : [candidate.sourceLabel],
+        ...(adult ? { behaviorHints: { adult: true } } : {}),
+      })),
+    };
+  }
+
   if (id === "quantum-adult-tube") {
     if (!adultEnabled(config) || config.adult?.web?.enabled === false) return { metas: [] };
     const page = Math.floor(skip / 60) + 1;

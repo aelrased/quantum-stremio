@@ -100,7 +100,9 @@ function p2pSupported(candidate: Candidate, config: Config): boolean {
  */
 function cloudSaveProvider(config: Config, candidate: Candidate): DebridId | undefined {
   if (candidate.protocol !== "web" || !candidate.webUrl) return undefined;
-  if (candidate.hoster || candidate.webdav) return undefined;
+  // PornDD is a scrape-resolved tube site like the yt-dlp scenes; other file hosters are unlocked
+  // through the hoster route instead of a generic cloud download.
+  if ((candidate.hoster && candidate.hoster !== "porndd") || candidate.webdav) return undefined;
   if (!candidate.webExtractor && !candidate.direct) return undefined;
   return configuredDebrids(config).find((id) => id === "offcloud" || id === "torbox");
 }

@@ -2798,6 +2798,53 @@ test("a premium host whose login and debrids fail says why instead of trying yt-
   );
 });
 
+test("the Torrent & NZB search catalogs return provider release rows", async () => {
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "1",
+            name: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+            info_hash: "a".repeat(40),
+            seeders: "100",
+            size: "2000000000",
+            category: "201",
+          },
+        ],
+      };
+    }
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    files: { enabled: false },
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+  });
+  const result = await handleCatalog(
+    config,
+    "movie",
+    "quantum-torrents",
+    { search: "The Matrix 1999" },
+    { http, logger, baseUrl: "https://qntm.sh" },
+  );
+  assert.equal(result.metas.length, 1);
+  assert.equal(result.metas[0]?.name, "The.Matrix.1999.1080p.BluRay.x264-GRP");
+  assert.ok(result.metas[0]?.id.startsWith("quantum:r:"));
+  assert.ok(
+    !("behaviorHints" in (result.metas[0] ?? {})) || !(result.metas[0]?.behaviorHints as { adult?: boolean })?.adult,
+  );
+});
+
 test("file search collapses host mirrors into one row per release", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
