@@ -62,7 +62,7 @@ export interface ProwlarrConfig {
 export interface WebAdultConfig {
   enabled?: boolean;
   /**
-   * Supported: pornhub, xvideos, xhamster, eporner, spankbang, xnxx,
+   * Supported: pornhub, xvideos, xhamster, spankbang, xnxx,
    * hqporner, motherless, redtube, youporn, txxx.
    */
   sites?: string[];

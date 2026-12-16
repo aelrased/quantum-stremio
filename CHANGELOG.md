@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Torrents/magnets and NZBs now lead the stream list:** ranking puts torrent and NZB candidates
+  ahead of web/tube/file-host links, and a fixed torrent/NZB row moves to the front too; cached,
+  relevant and higher-quality releases still order first within that group.
+- **Eporner removed:** it is gone from the tube-site adapters, browse row, site toggles, defaults,
+  dorks and docs. The Tube row now browses PornHub trending via yt-dlp, and leftover configs that
+  still name Eporner are ignored without disabling the other tube sites.
 - **Unbounded torrent and NZB search:** set Max streams and Candidates per source to `0` in
   Configure → Results → Advanced (or up to 1000) to lift the 200-result caps. Newznab, Torznab and
   Prowlarr indexers now follow `offset` pages, and Knaben/BitSearch walk result pages, up to 500
@@ -21,7 +27,7 @@ All notable changes to this project are documented here. The format is based on
   mistaken for the download form (download1/download2 are preferred; login/payment forms are
   ignored), and the resolved file link carries the session cookie and `filejoker.net` referer so
   playback through the proxy works like the browser.
-- **Tube sites are tagged and filterable:** PornHub/Eporner/RedTube/other tube scenes and PornDD
+- **Tube sites are tagged and filterable:** PornHub/RedTube/other tube scenes and PornDD
   rows now carry their site name in catalog genres and stream cards, and the PornDD toggle is
   labelled clearly as a tube site in Configure.
 - **The index stays balanced and fast at its cap.** Once the index reaches 100,000 entries, 30%
@@ -52,7 +58,7 @@ All notable changes to this project are documented here. The format is based on
   matches "bangbros", "lena" no longer matches "helena") so another scene with the same performer
   is rejected. KVS pages and generic scrapes also ignore stats/ad/trailer media URLs.
 - **Searching for a performer returns content featuring them.** PornDD's loose search results,
-  tube-site keyword hits (RedTube/Eporner/PornHub) and metadata providers are filtered against the
+  tube-site keyword hits (RedTube/PornHub) and metadata providers are filtered against the
   query's words and fields (title, performers, tags): searching "Lena Paul" drops unrelated
   compilations, other performers and "Lena Love" results. The local index no longer matches query
   tokens inside unrelated words, and RSS/SMG searches use the same relevance check.

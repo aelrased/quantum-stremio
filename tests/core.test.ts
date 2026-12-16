@@ -233,7 +233,6 @@ test("adult site defaults and filters apply", () => {
     "pornhub",
     "xvideos",
     "xhamster",
-    "eporner",
     "spankbang",
     "xnxx",
     "hqporner",
@@ -810,6 +809,48 @@ test("audit 2: the API failover goes back to the primary after its window", asyn
   } finally {
     Date.now = realNow;
   }
+});
+
+test("torrents/magnets and NZBs rank ahead of web or tube links", () => {
+  const parsed = parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP");
+  const base = { title: "The.Matrix.1999.1080p.BluRay.x264-GRP", parsed, sourceId: "test", sourceLabel: "Test" };
+  const web = {
+    ...base,
+    key: "web",
+    protocol: "web" as const,
+    webUrl: "https://example.com/clip.mp4",
+    direct: true,
+    size: 1_500_000_000,
+  };
+  const nzb = {
+    ...base,
+    key: "nzb",
+    protocol: "nzb" as const,
+    nzbUrl: "https://nzb.example/x.nzb",
+    size: 2_000_000_000,
+  };
+  const torrent = {
+    ...base,
+    key: "torrent",
+    protocol: "torrent" as const,
+    infoHash: "a".repeat(40),
+    seeders: 100,
+    size: 2_000_000_000,
+  };
+  const ranked = rankCandidates(
+    [web, nzb, torrent],
+    { type: "movie", title: "The Matrix", year: 1999 },
+    normalizeConfig({}),
+  );
+  assert.equal(ranked.length, 3);
+  assert.equal(ranked[2]?.protocol, "web", "web/tube/file links come after provider formats");
+  assert.deepEqual(
+    ranked
+      .slice(0, 2)
+      .map((candidate) => candidate.protocol)
+      .sort(),
+    ["nzb", "torrent"],
+  );
 });
 
 test("unbounded filter limits are accepted and ranking stops slicing at zero", () => {

@@ -87,7 +87,6 @@ export const ADULT_SITES = [
   "pornhub",
   "xvideos",
   "xhamster",
-  "eporner",
   "spankbang",
   "xnxx",
   "hqporner",

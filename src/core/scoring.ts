@@ -266,7 +266,13 @@ export function rankCandidates(
   }
 
   const unique = [...byHash.values(), ...byKey.values()];
+  // Torrents/magnets and NZBs lead the list; web/tube/file links follow. Within each group the
+  // existing relevance, cache, quality and seeder ordering still applies.
+  const protocolTier = (candidate: Candidate) =>
+    candidate.protocol === "torrent" || candidate.protocol === "nzb" ? 0 : 1;
   unique.sort((a, b) => {
+    const tierDiff = protocolTier(a) - protocolTier(b);
+    if (tierDiff !== 0) return tierDiff;
     const cachedA = a.cachedBy?.length ? 1 : 0;
     const cachedB = b.cachedBy?.length ? 1 : 0;
     const qualityA = qualityRank(a.parsed.quality, order);

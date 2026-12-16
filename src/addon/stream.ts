@@ -353,9 +353,10 @@ export async function handleStream(
   });
 
   if (fixed && !candidates.some((candidate) => candidate.key === fixed.key)) {
-    // Provider results (torrents, magnets, NZBs) rank first; the premium file-host link comes
-    // after them so it never crowds out something the visitor's accounts can actually stream.
-    candidates.push(fixed);
+    // Provider results (torrents, magnets, NZBs) rank first; a fixed torrent/NZB leads too, while
+    // a premium file-host link comes after them so it never crowds out a provider stream.
+    if (fixed.protocol === "torrent" || fixed.protocol === "nzb") candidates.unshift(fixed);
+    else candidates.push(fixed);
   }
 
   const playback = resolvePlayback(config);

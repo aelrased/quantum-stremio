@@ -329,7 +329,7 @@ test("adult catalog search includes playable tube scenes beside file rows", asyn
   }
 });
 
-test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp", async () => {
+test("tube scenes are found through the RedTube API without yt-dlp", async () => {
   const { handleCatalog: catalog } = await import("../src/addon/catalog.js");
   const realYtdlp = process.env.YTDLP_PATH;
   process.env.YTDLP_PATH = "/bin/false"; // binary unavailable: API sites must still answer
@@ -345,18 +345,6 @@ test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp"
                 thumb: "https://img.example/red.jpg",
                 duration: "30:00",
               },
-            },
-          ],
-        };
-      }
-      if (url.includes("eporner.com")) {
-        return {
-          videos: [
-            {
-              title: "Eporner Scene Two",
-              url: "https://www.eporner.com/video-abc123/scene-two/",
-              length_sec: 600,
-              default_thumb: { src: "https://img.example/epo.jpg" },
             },
           ],
         };
@@ -377,13 +365,11 @@ test("tube scenes are found through the RedTube and Eporner APIs without yt-dlp"
     );
     const byName = new Map(result.metas.map((meta) => [meta.name, meta]));
     const red = byName.get("RedTube Scene One");
-    const epo = byName.get("Eporner Scene Two");
     assert.ok(red, "the RedTube API scene joins the search results");
     assert.ok(red?.id.startsWith("quantum:w:"));
     assert.equal(red?.runtime, "30 min");
-    const epoPacked = epo ? JSON.parse(Buffer.from(epo.id.slice("quantum:w:".length), "base64url").toString()) : {};
-    assert.equal(epoPacked.x, "Eporner", "the scene id carries its site for playback");
-    assert.equal(epo?.runtime, "10 min");
+    const packed = red ? JSON.parse(Buffer.from(red.id.slice("quantum:w:".length), "base64url").toString()) : {};
+    assert.equal(packed.x, "RedTube", "the scene id carries its site for playback");
   } finally {
     if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
     else process.env.YTDLP_PATH = realYtdlp;
@@ -474,11 +460,11 @@ test("a tube scene plays directly with its site on the card, no title search", a
   const { handleStream } = await import("../src/addon/stream.js");
   const { packId } = await import("../src/core/tokens.js");
   const sceneId = `quantum:w:${packId({
-    u: "https://www.eporner.com/video-abc123/scene-two/",
+    u: "https://www.redtube.com/video-abc123/scene-two/",
     t: "Scene Two",
     p: "https://img.example/epo.jpg",
     d: 10,
-    x: "Eporner",
+    x: "RedTube",
   })}`;
   // Any search or metadata request would be a bug: the fake throws on everything.
   const http = fakeHttp(() => {
@@ -488,7 +474,7 @@ test("a tube scene plays directly with its site on the card, no title search", a
   const result = await handleStream(config, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
   assert.equal(result.streams.length, 2, "the direct stream and its download; no torrent search");
   const card = result.streams[0];
-  assert.match(String(card?.title), /Eporner/, "the card names the tube site");
+  assert.match(String(card?.title), /RedTube/, "the card names the tube site");
   assert.ok(card?.url?.startsWith("https://qntm.sh/p/"), "the play URL is a sealed proxy token");
   assert.ok(result.streams[1]?.url?.startsWith("https://qntm.sh/d/"), "the download entry is sealed too");
 });
@@ -532,9 +518,9 @@ test("a tube scene offers a save-to-cloud card when Offcloud or TorBox is config
   const { packId, seal, open } = await import("../src/core/tokens.js");
   const { handleStream } = await import("../src/addon/stream.js");
   const sceneId = `quantum:w:${packId({
-    u: "https://www.eporner.com/video-abc123/scene-two/",
+    u: "https://www.redtube.com/video-abc123/scene-two/",
     t: "Scene Two",
-    x: "Eporner",
+    x: "RedTube",
   })}`;
   const http = fakeHttp(() => ({}));
   const cloud = normalizeConfig({ adult: { enabled: true }, debrid: { offcloud: "OC" } });
@@ -571,13 +557,13 @@ test("the save route hands the scene to Offcloud and redirects to the cloud copy
     const token = seal({
       c: config,
       k: {
-        key: "web:https://www.eporner.com/video-abc123/",
+        key: "web:https://www.redtube.com/video-abc123/",
         title: "Scene Two",
         parsed: { title: "Scene Two", adult: true },
         protocol: "web",
         sourceId: "web",
         sourceLabel: "Stream",
-        webUrl: "https://www.eporner.com/video-abc123/",
+        webUrl: "https://www.redtube.com/video-abc123/",
         direct: true,
         adult: true,
       },
@@ -752,38 +738,28 @@ test("adult catalogs expose Tube, Studios and Tags pickers alongside files", asy
   assert.ok(!safe.catalogs.some((catalog) => catalog.id.startsWith("quantum-adult")));
 });
 
-test("the Tube catalog lists browse scenes from the Eporner listing API", async () => {
+test("the Tube catalog lists browse scenes from PornHub via yt-dlp", async () => {
   const { handleCatalog } = await import("../src/addon/catalog.js");
-  const realYtdlp = process.env.YTDLP_PATH;
-  process.env.YTDLP_PATH = "/bin/false";
+  const { writeFile, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const script = join(tmpdir(), `fake-ytdlp-browse-${process.pid}.sh`);
+  const countFile = join(tmpdir(), `fake-ytdlp-browse-count-${process.pid}.txt`);
+  await writeFile(
+    script,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo 2026.12.12; exit 0; fi',
+      'echo x >> "$YTDLP_COUNT_FILE"',
+      `echo '{"entries":[{"title":"Top Scene One","url":"https://www.pornhub.com/view_video.php?viewkey=one","webpage_url":"https://www.pornhub.com/view_video.php?viewkey=one","thumbnail":"https://img.example/one.jpg","duration":900,"extractor_key":"PornHub"},{"title":"Top Scene Two","url":"https://www.pornhub.com/view_video.php?viewkey=two","webpage_url":"https://www.pornhub.com/view_video.php?viewkey=two","thumbnail":"https://img.example/two.jpg","duration":600,"extractor_key":"PornHub"}]}'`,
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  process.env.YTDLP_PATH = script;
+  process.env.YTDLP_COUNT_FILE = countFile;
   try {
-    let apiHits = 0;
-    const http = fakeHttp((url) => {
-      if (url.includes("eporner.com/api/v2")) {
-        apiHits += 1;
-        assert.match(url, /order=top/);
-        assert.match(url, /query=&/);
-        return {
-          videos: [
-            {
-              title: "Top Scene One",
-              url: "https://www.eporner.com/video-aaa111/top-scene-one/",
-              length_sec: 900,
-              default_thumb: { src: "https://img.example/one.jpg" },
-            },
-            {
-              title: "Top Scene Two",
-              url: "https://www.eporner.com/video-bbb222/top-scene-two/",
-              length_sec: 600,
-              default_thumb: { src: "https://img.example/two.jpg" },
-            },
-          ],
-        };
-      }
-      return {};
-    });
-    const config = normalizeConfig({ adult: { enabled: true } });
-    const deps = { http, logger, baseUrl: "https://qntm.sh" };
+    const config = normalizeConfig({ adult: { enabled: true, web: { sites: ["pornhub"] } } });
+    const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
     const page = await handleCatalog(config, "movie", "quantum-adult-tube", {}, deps);
     assert.equal(page.metas.length, 2);
     assert.equal(page.metas[0]?.name, "Top Scene One");
@@ -792,10 +768,12 @@ test("the Tube catalog lists browse scenes from the Eporner listing API", async 
     assert.deepEqual(page.metas[0]?.behaviorHints, { adult: true });
     const again = await handleCatalog(config, "movie", "quantum-adult-tube", {}, deps);
     assert.equal(again.metas.length, 2);
-    assert.equal(apiHits, 1, "the browse listing is cached");
+    assert.equal((await readFile(countFile, "utf8")).trim().split("\n").length, 1, "the browse listing is cached");
   } finally {
-    if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
-    else process.env.YTDLP_PATH = realYtdlp;
+    delete process.env.YTDLP_PATH;
+    delete process.env.YTDLP_COUNT_FILE;
+    await rm(script, { force: true });
+    await rm(countFile, { force: true });
   }
 });
 
@@ -871,9 +849,9 @@ test("addon routes accept percent-encoded and double-encoded scene ids", async (
   const { buildServer } = await import("../src/server/app.js");
   const { packId } = await import("../src/core/tokens.js");
   const sceneId = `quantum:w:${packId({
-    u: "https://www.eporner.com/video-abc/one/",
+    u: "https://www.redtube.com/video-abc/one/",
     t: "Encoded Scene",
-    x: "Eporner",
+    x: "RedTube",
   })}`;
   const config = normalizeConfig({ adult: { enabled: true } });
   const cfg = Buffer.from(JSON.stringify(config)).toString("base64url");
@@ -904,9 +882,9 @@ test("stream entries carry title only, never title plus description (serde alias
   const { packReleaseMeta } = await import("../src/addon/ids.js");
   const http = fakeHttp(() => ({}));
   const sceneId = `quantum:w:${packId({
-    u: "https://www.eporner.com/video-abc/one/",
+    u: "https://www.redtube.com/video-abc/one/",
     t: "Scene One",
-    x: "Eporner",
+    x: "RedTube",
   })}`;
   const config = normalizeConfig({ adult: { enabled: true }, debrid: { torbox: "TB" } });
   const tube = await handleStream(config, "movie", sceneId, { http, logger, baseUrl: "https://qntm.sh" });
@@ -935,14 +913,13 @@ test("stream entries carry title only, never title plus description (serde alias
   for (const stream of locked.streams) assert.equal("description" in stream, false);
 });
 
-test("tube site selection filters Eporner and friends out of adult streams", async () => {
+test("tube site selection filters tube sites out of adult streams", async () => {
   const { adultSites } = await import("../src/core/config.js");
   const { buildServer } = await import("../src/server/app.js");
   // Subset keeps only the chosen sites; an all-sites config keeps the full default list.
   const subset = normalizeConfig({ adult: { enabled: true, web: { sites: ["pornhub", "redtube"] } } });
   assert.deepEqual(adultSites(subset), ["pornhub", "redtube"]);
-  assert.deepEqual(adultSites(normalizeConfig({ adult: { enabled: true } })).length, 11);
-  // All 11 sites survive normalization (the old cap was 10).
+  assert.equal(adultSites(normalizeConfig({ adult: { enabled: true } })).length, 10);
   const all = normalizeConfig({
     adult: {
       web: {
@@ -950,7 +927,6 @@ test("tube site selection filters Eporner and friends out of adult streams", asy
           "pornhub",
           "xvideos",
           "xhamster",
-          "eporner",
           "spankbang",
           "xnxx",
           "hqporner",
@@ -962,17 +938,19 @@ test("tube site selection filters Eporner and friends out of adult streams", asy
       },
     },
   });
-  assert.equal(adultSites(all).length, 11);
-  // Unknown names are ignored; explicit empty list means no tube sites.
-  assert.deepEqual(adultSites(normalizeConfig({ adult: { web: { sites: ["eporner", "nope"] } } })), ["eporner"]);
+  assert.equal(adultSites(all).length, 10);
+  // Unknown names (including the removed Eporner) are ignored; explicit empty list disables tubes.
+  assert.deepEqual(adultSites(normalizeConfig({ adult: { web: { sites: ["redtube", "nope", "eporner"] } } })), [
+    "redtube",
+  ]);
   assert.deepEqual(adultSites(normalizeConfig({ adult: { web: { sites: [] } } })), []);
 
-  // Configure page offers the per-site toggles and the JS wires them.
   const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
   try {
     const page = await app.inject({ url: "/configure" });
-    assert.ok(page.body.includes('id="tubeSite_eporner"'));
+    assert.ok(page.body.includes('id="tubeSite_redtube"'));
     assert.ok(page.body.includes('id="tubeSite_pornhub"'));
+    assert.ok(!page.body.includes('id="tubeSite_eporner"'), "Eporner is gone from the site toggles");
     const script = await app.inject({ url: "/assets/configure.js" });
     assert.ok(script.body.includes("tubeSite_"));
     assert.ok(script.body.includes("adult.web.sites = chosen"));
@@ -981,7 +959,7 @@ test("tube site selection filters Eporner and friends out of adult streams", asy
   }
 });
 
-test("the Tube row skips a site that was filtered out", async () => {
+test("the Tube row is empty when PornHub is filtered out or yt-dlp is unavailable", async () => {
   const { browseTubeScenes } = await import("../src/sources/adult/web.js");
   const realYtdlp = process.env.YTDLP_PATH;
   process.env.YTDLP_PATH = "/bin/false";
@@ -989,21 +967,12 @@ test("the Tube row skips a site that was filtered out", async () => {
     const asked: string[] = [];
     const http = fakeHttp((url) => {
       asked.push(url);
-      return {
-        videos: [
-          {
-            title: "Hub Scene",
-            url: "https://www.pornhub.example/v/1",
-            length_sec: 60,
-            default_thumb: { src: "https://img.example/1.jpg" },
-          },
-        ],
-      };
+      return { videos: [] };
     });
-    const config = normalizeConfig({ adult: { enabled: true, web: { sites: ["pornhub"] } } });
+    const config = normalizeConfig({ adult: { enabled: true, web: { sites: ["redtube"] } } });
     const scenes = await browseTubeScenes(config, { config, http, logger, baseUrl: "https://qntm.sh" }, 1, 30);
-    assert.equal(scenes.length, 0, "no API sites are called besides the disabled binary");
-    assert.ok(!asked.some((url) => url.includes("eporner.com")), "Eporner is not queried when filtered out");
+    assert.equal(scenes.length, 0);
+    assert.equal(asked.length, 0);
   } finally {
     if (realYtdlp === undefined) delete process.env.YTDLP_PATH;
     else process.env.YTDLP_PATH = realYtdlp;
@@ -1018,12 +987,12 @@ test("cached-only filtering keeps web links but drops uncached torrents", async 
   const base = { parsed: parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP") };
   const web = {
     ...base,
-    key: "web:https://www.eporner.com/video-abc/",
+    key: "web:https://www.redtube.com/video-abc/",
     title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
     protocol: "web" as const,
     sourceId: "web",
     sourceLabel: "Stream",
-    webUrl: "https://www.eporner.com/video-abc/",
+    webUrl: "https://www.redtube.com/video-abc/",
     direct: true,
   };
   const uncachedTorrent = {
@@ -1046,7 +1015,7 @@ test("cached-only filtering keeps web links but drops uncached torrents", async 
   const ranked = rankCandidates([web, uncachedTorrent, cachedTorrent], query, config);
   assert.deepEqual(
     ranked.map((candidate) => candidate.key).sort(),
-    ["t:cached", "web:https://www.eporner.com/video-abc/"].sort(),
+    ["t:cached", "web:https://www.redtube.com/video-abc/"].sort(),
     "web links survive cached-only; uncached torrents are hidden",
   );
 });
@@ -1119,7 +1088,7 @@ test("adult rows get studio/tag genres, a readable description and the cover fal
   }
 });
 
-test("tube scenes carry keywords/rating into the id and detail page, with preview fallback", async () => {
+test("tube scenes carry tags/rating into the id and detail page, with preview fallback", async () => {
   const { createWebAdultProvider } = await import("../src/sources/adult/web.js");
   const { handleMeta } = await import("../src/addon/meta.js");
   const { unpackWebScene } = await import("../src/sources/adult/tpdb.js");
@@ -1145,43 +1114,25 @@ test("tube scenes carry keywords/rating into the id and detail page, with previe
           ],
         };
       }
-      if (url.includes("eporner.com/api/v2")) {
-        return {
-          videos: [
-            {
-              title: "Threesome 35",
-              url: "https://www.eporner.com/video-abc/threesome-35/",
-              length_sec: 900,
-              default_thumb: { src: "https://img.example/ep.jpg" },
-              keywords: "threesome, bdsm, big tits",
-              rate: "4.5",
-            },
-          ],
-        };
-      }
       return {};
     });
     const config = normalizeConfig({ adult: { enabled: true } });
     const provider = createWebAdultProvider();
     const scenes = await provider.search("big tits", { config, http, logger, baseUrl: "https://qntm.sh" }, 10);
     const rt = scenes.find((scene) => scene.extractor === "RedTube");
-    const ep = scenes.find((scene) => scene.extractor === "Eporner");
-    assert.ok(rt && ep, "both API scenes found");
+    assert.ok(rt, "the RedTube API scene is found");
     assert.equal(rt?.site, "RedTube", "tube scenes carry their site label");
-    assert.equal(ep?.site, "Eporner");
     assert.ok(rt?.tags.includes("Brazzers") && rt?.tags.includes("Big Tits"));
     assert.equal(rt?.rating, 9.6);
-    assert.ok(ep?.tags.includes("Threesome") && ep?.tags.includes("BDSM"));
-    assert.equal(ep?.rating, 9, "Eporner's 5-point rate maps to a 10-point rating");
 
-    const packed = unpackWebScene(ep!.id);
-    assert.deepEqual(packed?.tags?.slice(0, 2), ["Threesome", "BDSM"]);
-    assert.equal(packed?.rating, 9);
-    const meta = await handleMeta(config, "movie", ep!.id, { http, logger, baseUrl: "https://qntm.sh" });
-    assert.match(String(meta.meta?.description), /Tags: Threesome, BDSM/);
-    assert.ok(meta.meta?.genres?.includes("Threesome"));
-    assert.ok(meta.meta?.genres?.includes("Eporner"), "detail rows tag the tube site");
-    assert.equal(meta.meta?.imdbRating, "9.0");
+    const packed = unpackWebScene(rt!.id);
+    assert.deepEqual(packed?.tags?.slice(0, 2), ["Brazzers", "Big Tits"]);
+    assert.equal(packed?.rating, 9.6);
+    const meta = await handleMeta(config, "movie", rt!.id, { http, logger, baseUrl: "https://qntm.sh" });
+    assert.match(String(meta.meta?.description), /Tags: Brazzers, Big Tits/);
+    assert.ok(meta.meta?.genres?.includes("Brazzers"));
+    assert.ok(meta.meta?.genres?.includes("RedTube"), "detail rows tag the tube site");
+    assert.equal(meta.meta?.imdbRating, "9.6");
 
     // A dead preview image on an adult row redirects to the neutral cover instead of a 404 tile.
     const app = buildServer({ http, logger, envConfig: normalizeConfig({}) });

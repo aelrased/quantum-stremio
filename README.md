@@ -103,7 +103,7 @@ npm run dev            # http://localhost:7010
 Then open <http://localhost:7010/configure>, copy the install link and add it to Stremio.
 Stremio needs HTTPS for remote addons: put Quantum behind a reverse proxy and set `PUBLIC_URL`.
 `yt-dlp` is optional (`pipx install yt-dlp`) and enables direct adult-site search and playback;
-the Docker image bundles it. RedTube and Eporner search works without it through their JSON APIs.
+the Docker image bundles it. RedTube search works without it through its JSON API.
 
 Mount `/data` (the image sets `SECRET_FILE=/data/quantum-secret`) so play tokens survive container
 restarts; without a fixed secret, tokens are valid for the lifetime of the process.

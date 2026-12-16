@@ -48,7 +48,7 @@ const AUDIO_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 const ADULT_WORDS =
-  /\b(?:xxx|porn|porno|adult|hentai|jav|uncensored|milf|gilf|anal|creampie|threesome|gangbang|bdsm|fetish|lesbian|squirt|deepthroat|blowjob|handjob|dp|pov|interracial|ebony|latina|stepmom|stepsister|teen|big ?tits|big ?cock|trans|shemale|cumshot|orgy|bondage|latex|feet|footjob|cosplay|brazzers|realitykings|bangbros|naughtyamerica|teamskeet|mofos|evilangel|adulttime|puretaboo|digitalplayground|onlyfans|fansly|fancentro|loyalfans|justforfans|clips4sale|avnstars|chaturbate|stripchat|camsoda|myfreecams|livejasmin|sexlikereal|bellesa|slayed|milfy|manyvids|pornhub|xvideos|xhamster|redtube|youporn|hqporner|eporner|spankbang|xnxx|txxx)\b/i;
+  /\b(?:xxx|porn|porno|adult|hentai|jav|uncensored|milf|gilf|anal|creampie|threesome|gangbang|bdsm|fetish|lesbian|squirt|deepthroat|blowjob|handjob|dp|pov|interracial|ebony|latina|stepmom|stepsister|teen|big ?tits|big ?cock|trans|shemale|cumshot|orgy|bondage|latex|feet|footjob|cosplay|brazzers|realitykings|bangbros|naughtyamerica|teamskeet|mofos|evilangel|adulttime|puretaboo|digitalplayground|onlyfans|fansly|fancentro|loyalfans|justforfans|clips4sale|avnstars|chaturbate|stripchat|camsoda|myfreecams|livejasmin|sexlikereal|bellesa|slayed|milfy|manyvids|pornhub|xvideos|xhamster|redtube|youporn|hqporner|spankbang|xnxx|txxx)\b/i;
 
 const STOPWORDS = new Set([
   "the",

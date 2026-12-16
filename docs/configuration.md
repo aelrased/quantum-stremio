@@ -192,8 +192,8 @@ resolved with `yt-dlp` on playback and proxied with the right `Referer`.
 | `adult.stashdb.url` | http(s) URL | StashDB GraphQL endpoint (default `https://stashdb.org/graphql`). |
 | `adult.stashdb.key` | string | StashDB API key. |
 | `adult.fansdb` | string | FansDB API key (fixed endpoint `https://fansdb.cc/graphql`). Creator-focused metadata for OnlyFans/Fansly/ManyVids scenes. |
-| `adult.web.enabled` | boolean | Direct site search (on by default once adult is enabled). RedTube and Eporner are searched through their public JSON APIs; the other sites via `yt-dlp` (bundled with the Docker image, optional otherwise). |
-| `adult.web.sites` | string[] | Any of: `pornhub`, `xvideos`, `xhamster`, `eporner`, `spankbang`, `xnxx`, `hqporner`, `motherless`, `redtube`, `youporn`, `txxx`. Default: all. Unticking a site on Configure filters it out of adult searches, the Tube row and stream results. |
+| `adult.web.enabled` | boolean | Direct site search (on by default once adult is enabled). RedTube is searched through its public JSON API; the other sites via `yt-dlp` (bundled with the Docker image, optional otherwise). |
+| `adult.web.sites` | string[] | Any of: `pornhub`, `xvideos`, `xhamster`, `spankbang`, `xnxx`, `hqporner`, `motherless`, `redtube`, `youporn`, `txxx`. Default: all. Unticking a site on Configure filters it out of adult searches, the Tube row and stream results. |
 | `adult.web.maxPerSite` | integer 1–30 | Results per site (the search clamps it to 2–20; default 8). |
 | `adult.discreet` | boolean | Show a neutral 18+ cover in adult catalog rows; the detail page still shows the real poster, cast and metadata. |
 | `adult.showInMain` | boolean | Counts as opt-in for the adult catalogs. |

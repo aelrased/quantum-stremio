@@ -45,7 +45,6 @@ const TUBE_SITE_OPTIONS: Array<[string, string]> = [
   ["pornhub", "PornHub"],
   ["xvideos", "XVideos"],
   ["xhamster", "xHamster"],
-  ["eporner", "Eporner"],
   ["spankbang", "SpankBang"],
   ["xnxx", "XNXX"],
   ["hqporner", "HQPorner"],
