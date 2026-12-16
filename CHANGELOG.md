@@ -7,10 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-17
+
 ### Changed
 
 - Merged Dependabot upgrades: TypeScript `7.0.2`, `@types/node` `26.6.11`, and the production
   Docker image moved to `node:25-alpine`.
+- Added a read-only Alchemi review workflow for pull requests.
 
 ### Added
 
@@ -857,7 +860,9 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.12.0...v1.13.0
+[1.12.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.9.0...v1.10.0
