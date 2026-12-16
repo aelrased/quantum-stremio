@@ -31,7 +31,15 @@ const MAX_CLIENTS = 50_000;
 /** Which group a request path belongs to, or undefined when it is never limited. */
 export function rateGroupFor(method: string, path: string): RateGroup | undefined {
   const p = path.split("?")[0] ?? "/";
-  if (p === "/health" || p.startsWith("/assets/") || p === "/favicon.ico" || p === "/robots.txt") return undefined;
+  if (
+    p === "/health" ||
+    p.startsWith("/assets/") ||
+    p === "/favicon.ico" ||
+    p === "/robots.txt" ||
+    p === "/app/sw.js" ||
+    p === "/app/manifest.webmanifest"
+  )
+    return undefined;
   // Posters and previews load many per results page: they share the image budget, not search's.
   if (p.startsWith("/img/") || p === "/files/poster" || p.startsWith("/files/preview/")) return "image";
   if (p === "/api/keys/check") return "check";

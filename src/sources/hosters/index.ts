@@ -268,7 +268,11 @@ export function hosterHasLogin(hoster: string | undefined, config: Config): bool
   if (!hoster) return false;
   const hosters = config.files?.hosters;
   if (hoster === "filejoker") {
-    return Boolean(hosters?.filejoker?.apiKey || (hosters?.filejoker?.user && hosters?.filejoker?.password));
+    return Boolean(
+      hosters?.filejoker?.apiKey ||
+        hosters?.filejoker?.cookie ||
+        (hosters?.filejoker?.user && hosters?.filejoker?.password),
+    );
   }
   if (hoster === "keep2share") return Boolean(hosters?.keep2share?.user && hosters?.keep2share?.password);
   if (hoster === "tezfiles") return Boolean(hosters?.tezfiles?.user && hosters?.tezfiles?.password);

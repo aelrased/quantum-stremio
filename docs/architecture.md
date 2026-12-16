@@ -162,11 +162,47 @@ and streamable hosts) built from third-party feeds, listing pages and search-eng
 the file catalogs, `/files` and `/api/files`, and is refreshed in the background. See
 [file-index.md](file-index.md).
 
+## Companion PWA
+
+`/app` (and `/app/<cfg>` for a sealed link or saved profile) serves a single-page, strict-CSP web
+app from [`src/server/companion-page.ts`](../src/server/companion-page.ts) with bundled
+`assets/app.js` + `assets/app.css`. It registers `/app/sw.js` with scope `/app` (allowed by
+`Service-Worker-Allowed: /app`), caches the shell/assets for offline opening, and never caches
+`/api/` responses. `/app/manifest.webmanifest` makes it installable with 192/512 icons and
+search/files/library shortcuts.
+
+The API lives in [`src/server/companion.ts`](../src/server/companion.ts):
+
+- `GET /api/app/bootstrap?cfg=…` resolves the config like any addon route, returns only capability
+  summaries (provider ids/badges/ownership, indexer counts, hoster logins, index counts/hosts, links,
+  languages) and never returns keys. It is `no-store` and same-origin.
+- `GET /api/app/home?cfg=&nsfw=1` builds cached rows (Cinemeta discover/series, AniList when
+  enabled, the user's debrid library when enabled, safe recent index files, and adult index files in
+  18+ mode) with posts proxied through `/img`. Catalogs that could contain adult content are filtered
+  in safe mode.
+- `GET /api/app/search` runs one combined fan-out (`collectCandidates` with `allTypes` so a universal
+  source is called once for films/series, or once for each mode in 18+ mixed search), triggers one
+  debrid cache check, ranks with `rankCandidates`, then merges safe/adult-gated local index matches
+  (with preview images and locked-hoster `retryQuery`). Results are filtered, sorted, faceted and
+  paginated; sealed `/p`, `/d` and `/c` tokens are minted only for the returned page. `indexOnly=1`
+  skips live sources for instant file-index results; responses are cached briefly in memory keyed by
+  config fingerprint + normalised query.
+
+The browser renders cards from escaped fields only; play urls are same-origin `/p/<token>` which
+redirects to debrid CDNs (allowed by `media-src 'self' https: blob:`) or the `/x` proxy. HLS streams
+play natively where supported and otherwise lazy-load `hls.js` (Apache-2.0, served as
+`/assets/hls.min.js` from the runtime's dependency). Watchlist, continue-watching and recent searches
+live in browser `localStorage`; adult mode requires a browser confirmation and passes `nsfw=1`.
+Playback resolution and the index remain server-side, so the PWA adds no per-user server state.
+
 ## Other endpoints
 
 | Path | Purpose |
 | --- | --- |
 | `/` | Landing page with install actions. |
+| `/app`, `/app/<cfg>`, `/<cfg>/app` | Companion PWA shell (the `/<cfg>/app` form redirects to `/app/<cfg>`). |
+| `/app/manifest.webmanifest`, `/app/sw.js` | PWA manifest and service worker (scope `/app`). |
+| `/api/app/bootstrap`, `/api/app/home`, `/api/app/search` | Companion capabilities, cached home rows and unified search (sealed play tokens; no-store). |
 | `/configure`, `/<cfg>/configure` | Configurator; builds the encoded config in the browser. The `<cfg>` form prefills the visitor's own settings (`Cache-Control: no-store`); server keys are never rendered, only provider names and counts. |
 | `/privacy` | What is stored and the 18+ policy. |
 | `/l/<token>`, `/<cfg>/l/<token>` | Hoster link redirect; the `<cfg>` form unlocks through the visitor's own accounts (cache keyed per account). |

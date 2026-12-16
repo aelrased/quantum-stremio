@@ -46,7 +46,46 @@ function sceneToCandidate(scene: AdultScene, sourceLabel: string): Candidate | u
   };
 }
 
-export async function collectCandidates(config: Config, query: SearchQuery, ctx: SearchContext): Promise<Candidate[]> {
+export interface CollectOptions {
+  /**
+   * For search UIs that do not make the visitor choose films or series: call every source once
+   * with the media type it supports (series when it only takes series, the episode-aware series
+   * query when an episode was requested, otherwise films). Universal sources are not called twice.
+   */
+  allTypes?: boolean;
+}
+
+interface SourceCall {
+  source: ReturnType<typeof buildSources>[number];
+  query: SearchQuery;
+}
+
+function sourceCalls(sources: ReturnType<typeof buildSources>, query: SearchQuery, opts: CollectOptions): SourceCall[] {
+  const calls: SourceCall[] = [];
+  const movieQuery: SearchQuery = { ...query, type: "movie" };
+  const seriesQuery: SearchQuery = { ...query, type: "series" };
+  const wantsEpisode = query.season !== undefined || query.episode !== undefined;
+  for (const source of sources) {
+    if (source.adultOnly && query.adult !== true) continue;
+    if (!opts.allTypes) {
+      if (source.supports(query)) calls.push({ source, query });
+      continue;
+    }
+    const movieOk = source.supports(movieQuery);
+    const seriesOk = source.supports(seriesQuery);
+    if (!movieOk && !seriesOk) continue;
+    const chosen = wantsEpisode && seriesOk ? seriesQuery : movieOk ? movieQuery : seriesQuery;
+    calls.push({ source, query: chosen });
+  }
+  return calls;
+}
+
+export async function collectCandidates(
+  config: Config,
+  query: SearchQuery,
+  ctx: SearchContext,
+  opts: CollectOptions = {},
+): Promise<Candidate[]> {
   const filters = resolveFilters(config);
   const perSourceLimit = filters.maxPerSource > 0 ? filters.maxPerSource : UNBOUNDED_SOURCE_LIMIT;
   const sourceCtx: SourceContext = {
@@ -56,9 +95,7 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
     baseUrl: ctx.baseUrl,
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   };
-  const sources = buildSources(config).filter(
-    (source) => source.supports(query) && (!source.adultOnly || query.adult === true),
-  );
+  const calls = sourceCalls(buildSources(config), query, opts);
   // Adult queries also search the tube sites (yt-dlp) — in parallel with the other sources, behind
   // a hard deadline: the fan-out can run a minute cold, and a stream request must answer within the
   // search budget. Whatever finishes late still lands in the provider's 8-minute search cache.
@@ -95,10 +132,10 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
         })
       : Promise.resolve([]);
   const settled = await Promise.allSettled(
-    sources.map(async (source) => {
+    calls.map(async ({ source, query: sourceQuery }) => {
       const started = performance.now();
       try {
-        const found = await source.search(query, sourceCtx, perSourceLimit);
+        const found = await source.search(sourceQuery, sourceCtx, perSourceLimit);
         recordSource(source.id, performance.now() - started, true);
         return found;
       } catch (error) {
@@ -109,11 +146,11 @@ export async function collectCandidates(config: Config, query: SearchQuery, ctx:
   );
   const candidates: Candidate[] = [];
   settled.forEach((result, index) => {
-    const source = sources[index];
+    const call = calls[index];
     if (result.status === "fulfilled") {
       candidates.push(...result.value);
     } else {
-      ctx.logger.debug({ source: source?.id, err: String(result.reason) }, "source search failed");
+      ctx.logger.debug({ source: call?.source.id, err: String(result.reason) }, "source search failed");
     }
   });
 

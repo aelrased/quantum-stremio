@@ -7,6 +7,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Companion PWA at `/app`:** an installable, offline-shelled companion app for phones, tablets and
+  desktops. It searches torrents, Usenet, tube/stream sources and the local hoster index through a
+  new unified API, shows live facets (source, resolution, HDR, codec, audio, language, host, cached
+  provider, site/studio, tags, performers), plays results in the browser with a native player and a
+  lazy-loaded HLS.js fallback, saves to cloud, downloads through the existing proxy, and keeps the
+  watchlist, continue-watching progress and recent searches in browser storage only. It supports
+  sealed links and saved profiles in the path (`/app/<cfg>`), imports addon links, gates 18+ mode
+  behind an age confirmation, and keeps the same strict CSP (no inline scripts/styles). See
+  [README.md](README.md#companion-pwa) and [docs/architecture.md](docs/architecture.md).
+- **Companion APIs:** `GET /api/app/bootstrap` (capabilities only — never keys), `GET /api/app/home`
+  (cached trending/anime/index rows) and `GET /api/app/search` (unified search with pageable
+  results, facets, filters, sealed play/download/cloud tokens, safe-by-default mode with `nsfw=1`
+  opt-in, and an `indexOnly=1` fast path for the file index). Search responses are briefly cached
+  per config/query and rate-limited with the existing `/api/` budget.
+- **HLS playback fallback:** the PWA lazily loads `hls.js` (Apache-2.0, the only new runtime
+  dependency) only when a browser without native HLS fails on an adaptive stream; the asset is
+  served from the server bundle as `/assets/hls.min.js`.
+- **FileJoker cookie login is treated as a configured host login** by stream pairing, hoster
+  playability and the companion UI (previously only a password/API key counted as a login).
+
 ### Fixed
 
 - **FileJoker captcha workaround:** server logins are being redirected to `/login&captcha`, so the

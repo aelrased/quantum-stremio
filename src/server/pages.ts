@@ -193,7 +193,8 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     <p class="lead">Quantum searches torrents, Usenet, anime trackers, public-domain film and your own feeds in parallel, then plays the best result through the debrid accounts you already pay for — cached first, duplicates merged, junk filtered.</p>
     <div class="row">
       <a class="btn" href="${esc(stremioLink(manifest))}">${icon("download")}Install in Stremio</a>
-      <a class="btn secondary" href="${esc(baseUrl)}/configure">${icon("settings")}Configure</a>
+      <a class="btn secondary" href="${esc(baseUrl)}/app">${icon("phone")}Open companion app</a>
+      <a class="btn ghost" href="${esc(baseUrl)}/configure">${icon("settings")}Configure</a>
     </div>
     <div class="pills">${status}</div>
   </div>

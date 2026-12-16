@@ -107,6 +107,51 @@ const checks: Check[] = [
       assert(res.headers.get("ratelimit-limit") || res.headers.get("x-ratelimit-limit"), "no rate limit headers");
     },
   },
+  {
+    name: "companion PWA shell, manifest, service worker and local search API answer",
+    run: async () => {
+      const page = await get("/app");
+      assert(page.status === 200, `/app → ${page.status}`);
+      const html = await page.text();
+      const csp = page.headers.get("content-security-policy") ?? "";
+      assert(/script-src 'self'/.test(csp) && !/unsafe-inline/.test(csp), "PWA CSP weakened");
+      assert(html.includes('rel="manifest"') && html.includes('id="appdata"'), "PWA markers missing");
+      const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)]
+        .map((match) => match[1] as string)
+        .filter((asset) => asset.includes("app.") || asset.includes("icon-64") || asset.includes("icon-180"));
+      for (const asset of new Set(assets)) {
+        const res = await get(asset);
+        assert(res.status === 200, `${asset} → ${res.status}`);
+        await res.arrayBuffer();
+      }
+      const hls = await get("/assets/hls.min.js");
+      assert(hls.status === 200, `hls.min.js → ${hls.status}`);
+      await hls.arrayBuffer();
+      const manifest = await json<{ start_url?: string; scope?: string; display?: string; icons?: unknown[] }>(
+        "/app/manifest.webmanifest",
+      );
+      assert(
+        manifest.res.status === 200 &&
+          manifest.body.start_url === "/app" &&
+          manifest.body.scope === "/app" &&
+          manifest.body.display === "standalone",
+        "PWA manifest invalid",
+      );
+      assert(Array.isArray(manifest.body.icons) && manifest.body.icons.length >= 2, "PWA icons missing");
+      const sw = await get("/app/sw.js");
+      assert(sw.status === 200 && sw.headers.get("service-worker-allowed") === "/app", "service worker headers");
+      await sw.arrayBuffer();
+      const boot = await json<{ config?: { providers?: unknown[] }; links?: { manifestUrl?: string } }>(
+        "/api/app/bootstrap",
+      );
+      assert(boot.res.status === 200 && Array.isArray(boot.body.config?.providers), "bootstrap shape");
+      const search = await json<{ results?: unknown[]; mode?: string }>("/api/app/search?q=matrix&indexOnly=1&limit=3");
+      assert(
+        search.res.status === 200 && Array.isArray(search.body.results) && search.body.mode === "safe",
+        "companion search shape",
+      );
+    },
+  },
 ];
 
 if (deep) {

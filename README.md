@@ -62,10 +62,41 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
 - **Adult (opt-in):** ThePornDB, StashDB, FansDB and direct site search; scene pages carry cast,
   studio and trailers, file-host rows get metadata fallback, and catalogs are only advertised when
   enabled. Discreet covers and a consent blocklist are built in.
+- **Companion PWA:** installable web app at `/app` for searching everything, playing results in
+  the browser (native + HLS), browsing the file index, and keeping a local watchlist and
+  continue-watching list — [Companion PWA](#companion-pwa).
 - **Android companion:** a small native app for searching films, series, files and 18+ content,
   with the install link and Stremio hand-off built in ([android/](android/)).
 - **No accounts, no database:** the configuration lives in the addon URL; the server keeps no
   per-user state.
+
+## Companion PWA
+
+Open **<https://qntm.sh/app>** on a phone, tablet or desktop and install it to the home screen. The
+companion is a full web app served by the same Quantum instance:
+
+- **Unified search:** torrents, Usenet, tube/stream sources and the local hoster index in one list,
+  with instant local-index results while live sources finish, then client-side filters for source,
+  resolution, HDR, codec, audio, language, host, cached provider, site, tag, performer, size and
+  seeders. Results show cached-provider, unlocker, hoster and adult badges, plus host pages and a
+  "Find streams" fallback for locked hosts.
+- **Playback:** opens results in a native in-browser player (HLS supported natively on Safari/iOS;
+  other browsers lazy-load `hls.js`, Apache-2.0). Downloads and "save to cloud" use the same sealed
+  tokens as Stremio; `prefetchNext`, debrid fallback and cached-first ordering still work.
+- **File index tab:** browse the newest hoster links or search with host/quality/type/language
+  filters, with safe mode by default and explicit 18+ age confirmation.
+- **Browser-local library:** watchlist, continue-watching progress and recent searches stay in
+  `localStorage` only. No accounts, no server-side watch history.
+- **Use your addon profile:** paste a manifest/configure/app link or profile segment in Settings, or
+  open `/app/<segment>` (sealed links and `p_…` profiles work; `/configure` remembers the link on
+  this device). The page HTML carries no settings; the segment stays in the path and is only sent
+  back to this server's own API.
+- **Offline shell:** a service worker caches the app shell and assets under `/app`; live search
+  still needs a connection. Strict CSP (no inline scripts/styles, same-origin connect) is kept.
+
+The companion uses `/api/app/bootstrap`, `/api/app/home` and `/api/app/search`; addon keys are
+never returned by these endpoints. The Android app below remains available for a native hand-off to
+Stremio.
 
 ## Android companion
 
@@ -175,9 +206,10 @@ the third-party RSS feeds, forum listings and search-engine dorks you configure.
   `x-index-token: $FILE_INDEX_TOKEN` refreshes it now.
 - Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload, 1Fichier, Katfile, Turbobit and Mediafire
   links are unlocked by the debrid services that still list them (the pairing follows the providers'
-  published host lists, refreshed while the server runs). FileJoker links need a
-  FileJoker account login (email and password — website accounts have no API key), or a K2S/TezFiles
-  login, also works. Keyless hosts resolve automatically.
+  published host lists, refreshed while the server runs). FileJoker links need a FileJoker account
+  login (email and password — website accounts have no API key) or a browser session cookie
+  (`files.hosters.filejoker.cookie`, useful when server logins hit FileJoker's captcha); a
+  K2S/TezFiles login also works. Keyless hosts resolve automatically.
 
 **→ [docs/file-index.md](docs/file-index.md)** explains sources, politeness limits and the index
 format.
@@ -202,6 +234,10 @@ debrid keys never reach the client. Details: [docs/architecture.md](docs/archite
 
 | Path | Description |
 | --- | --- |
+| `/app` · `/app/:config` | Companion PWA (installable; sealed links/profiles can live in the path) |
+| `/app/manifest.webmanifest` · `/app/sw.js` | PWA manifest and service worker (scope `/app`) |
+| `/api/app/bootstrap` · `/api/app/home` | Companion capabilities (no keys) · cached home rows |
+| `/api/app/search` | Unified search API: `q`, `type`, `nsfw=1`, `indexOnly=1`, `protocol`, `quality`, `hdr`, `codec`, `audio`, `lang`, `hoster`, `site`, `tag`, `performer`, `cached`, `provider`, `sort`, `limit`, `offset` |
 | `/manifest.json` | Default manifest (server env config) |
 | `/:config/manifest.json` | Manifest for an encoded config |
 | `/:config/catalog/:type/:id.json` | Catalogs and search |

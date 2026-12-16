@@ -78,6 +78,8 @@ import {
 import { type PrivateUrlPolicy, privateUrlPolicyFromEnv, setPrivateUrlPolicy, setTrustedHosts } from "../core/net.js";
 import { RateLimiter, type RateGroup, rateGroupFor, rateLimitsFromEnv } from "./rate-limit.js";
 import { PAGE_CSP } from "./ui/layout.js";
+import { registerCompanionApi } from "./companion.js";
+import { APP_CSP, companionManifest, companionPage, companionServiceWorker } from "./companion-page.js";
 import { indexEntryTitle, isArchive, recentTitleKey, searchEntryTitle, searchFiles } from "../sources/files/index.js";
 import {
   browseFileIndex,
@@ -375,6 +377,16 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     if (initialRefresh) clearTimeout(initialRefresh);
   });
 
+  registerCompanionApi(app, {
+    http,
+    logger: logger.child({ route: "companion" }),
+    envConfig,
+    publicConfig,
+    shareKeys,
+    getIndex,
+    lastRefresh: () => lastRefresh,
+  });
+
   // Route timings for /health and /status: route kind, duration and status class only.
   app.addHook("onResponse", async (req, reply) => {
     const kind = routeKind(req.url);
@@ -454,6 +466,45 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
 
   app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/icon-64.png", 301));
 
+  // Companion PWA. The HTML shell carries no user settings; a profile/link segment can live in
+  // the path (/app/<cfg>) and is only ever sent back to this server's own API.
+  const companionPageHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    const cfg = (req.params as { cfg?: string }).cfg;
+    return reply
+      .header("content-type", "text/html; charset=utf-8")
+      .header("content-security-policy", APP_CSP)
+      .header("x-content-type-options", "nosniff")
+      .header("x-frame-options", "DENY")
+      .header("referrer-policy", "no-referrer")
+      .header("x-robots-tag", "noindex, nofollow")
+      .header("cache-control", cfg ? "private, no-store" : "no-cache")
+      .send(companionPage({ baseUrl: requestBaseUrl(envConfig, req) }));
+  };
+  app.get("/app/sw.js", async (_req, reply) => {
+    const hashes = `${ASSETS.get("app.js")?.hash ?? "0"}-${ASSETS.get("app.css")?.hash ?? "0"}`;
+    return reply
+      .header("content-type", "text/javascript; charset=utf-8")
+      .header("cache-control", "no-cache, no-store, must-revalidate")
+      .header("service-worker-allowed", "/app")
+      .header("x-content-type-options", "nosniff")
+      .send(companionServiceWorker(hashes));
+  });
+  app.get("/app/manifest.webmanifest", async (_req, reply) => {
+    return reply
+      .header("content-type", "application/manifest+json; charset=utf-8")
+      .header("cache-control", "public, max-age=3600")
+      .send(companionManifest());
+  });
+  app.get("/app", companionPageHandler);
+  app.get("/app/", companionPageHandler);
+  app.get("/app/:cfg", companionPageHandler);
+  app.get("/:cfg/app", async (req, reply) => {
+    const cfg = (req.params as { cfg?: string }).cfg ?? "";
+    if (!cfg || !/^[A-Za-z0-9_.-]{1,16000}$/.test(cfg)) return reply.redirect("/app", 302);
+    const search = new URL(req.url, "http://local").search;
+    return reply.redirect(`/app/${cfg}${search}`, 302);
+  });
+
   app.get("/download/android", async (_req, reply) => {
     const asset = ASSETS.get("quantum-discover.apk");
     if (!asset) return reply.code(404).type("text/plain; charset=utf-8").send("APK not bundled");
@@ -483,6 +534,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     const body = [
       "User-agent: *",
       "Disallow: /api/",
+      "Disallow: /app",
       "Disallow: /files",
       "Disallow: /l/",
       "Disallow: /p/",

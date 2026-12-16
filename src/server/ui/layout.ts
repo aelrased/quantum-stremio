@@ -38,7 +38,7 @@ export function relativeTime(timestamp: number, now = Date.now()): string {
   return `${Math.round(hours / 24)}d ago`;
 }
 
-export type NavKey = "home" | "configure" | "files" | "none";
+export type NavKey = "home" | "configure" | "files" | "app" | "none";
 
 export const PAGE_CSP = [
   "default-src 'self'",
@@ -61,6 +61,7 @@ function header(baseUrl: string, active: NavKey): string {
     <a class="brand" href="${esc(baseUrl)}/" aria-label="Quantum home"><img src="${esc(assetUrl(baseUrl, "icon-64.webp"))}" alt="" width="30" height="30"/><span>Quantum</span></a>
     <nav class="nav" aria-label="Main">
       ${link(`${baseUrl}/`, "Overview", "home")}
+      ${link(`${baseUrl}/app`, "Companion", "app")}
       ${link(`${baseUrl}/configure`, "Configure", "configure")}
       ${link(`${baseUrl}/files`, "File search", "files")}
       <a class="nav-ext" href="${REPO_URL}" rel="noreferrer">GitHub</a>
@@ -75,6 +76,7 @@ function footer(baseUrl: string): string {
   <div class="container">
     <span>Quantum v${esc(VERSION)} · open source under the MIT license</span>
     <nav class="footnav" aria-label="Footer">
+      <a href="${esc(baseUrl)}/app">Companion app</a>
       <a href="${esc(baseUrl)}/configure">Configure</a>
       <a href="${esc(baseUrl)}/files">File search</a>
       <a href="${esc(baseUrl)}/manifest.json">Manifest</a>
