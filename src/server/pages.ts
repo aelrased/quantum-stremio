@@ -502,6 +502,7 @@ ${
       <details class="more"><summary>Advanced</summary>
         <div class="fields-3 mt">
           ${field("maxPerSource", "Candidates per source", input("maxPerSource", 'type="number" inputmode="numeric" min="0" max="1000"'), "0 = unlimited (sources paginate up to 500 each)")}
+          ${field("maxPerResolution", "Max streams per resolution", input("maxPerResolution", 'type="number" inputmode="numeric" min="0" max="50" placeholder="0"'), "0 = unlimited; e.g. 10 keeps the best 10 1080p streams")}
           ${field("cacheTimeout", "Cache-check budget (ms)", input("cacheTimeout", 'type="number" inputmode="numeric" min="250" max="15000" step="250"'))}
           ${field(
             "proxy",

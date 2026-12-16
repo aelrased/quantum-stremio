@@ -811,6 +811,16 @@ test("audit 2: the API failover goes back to the primary after its window", asyn
   }
 });
 
+test("maxPerResolution caps streams per resolution after ranking", () => {
+  const query = { type: "movie" as const, title: "The Matrix", year: 1999 };
+  const list = [1, 2, 3].map((n) =>
+    candidate({ title: `The.Matrix.1999.1080p.BluRay.x264-G${n}`, infoHash: String(n).repeat(40), seeders: 10 + n }),
+  );
+  const config = normalizeConfig({ filters: { maxPerResolution: 2 } });
+  assert.equal(rankCandidates(list, query, config).length, 2);
+  assert.equal(rankCandidates(list, query, normalizeConfig({})).length, 3);
+});
+
 test("excludeHdr drops HDR and Dolby Vision releases when configured", () => {
   const query = { type: "movie" as const, title: "The Matrix", year: 1999 };
   const hdr = candidate({

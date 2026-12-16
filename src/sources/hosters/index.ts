@@ -5,7 +5,7 @@ import { createCache, cacheKey } from "../../core/cache.js";
 import { configuredDebrids } from "../../core/config.js";
 import { createLogger } from "../../core/logger.js";
 import { unrestrictWithDebrid } from "../../debrid/index.js";
-import { basename as basenameOf } from "../../core/util.js";
+import { basename as basenameOf, decodeHtmlEntities } from "../../core/util.js";
 import { bindHosterLookup, debridSupportsHost } from "./debrid-hosts.js";
 import { bestMediaUrl, fetchHtml, pageTitle, type ScrapeContext } from "./scrape.js";
 
@@ -614,17 +614,57 @@ function parseDownloadForm(html: string, base: string, downloadOnly = false): Pa
 }
 
 /** A direct download link in a FileJoker page, once the account is allowed to take it. */
-function directDownloadLink(html: string): string | undefined {
+function directDownloadLink(html: string, baseUrl: string): string | undefined {
+  const resolve = (raw: string | undefined): string | undefined => {
+    if (!raw) return undefined;
+    const value = decodeHtmlEntities(raw.trim());
+    try {
+      const url = new URL(value, baseUrl);
+      return /^https?:$/.test(url.protocol) ? url.toString() : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  // Anchors: id/class/text may appear before or after href, and href can be relative or protocol-relative.
+  for (const match of html.matchAll(/<a\b[^>]*>[\s\S]{0,200}?<\/a>/gi)) {
+    const tag = match[0].slice(0, match[0].indexOf(">") + 1);
+    const href = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    const text = match[0]
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const downloadAttr =
+      /\b(?:id|class|data-action)\s*=\s*["'][^"']*download[^"']*["']/i.test(tag) ||
+      /^download(?:\s+(?:file|now|link))?$/i.test(text);
+    if (!downloadAttr) continue;
+    const resolved = resolve(href);
+    if (resolved && !/\/(?:login|register|premium|payments?|faq|terms)(?:[/?#]|$)/i.test(resolved)) return resolved;
+  }
+  // Absolute or relative URLs in markup/scripts that point at a FileJoker download host or path.
   const patterns = [
-    /<a[^>]+href=["']([^"']+)["'][^>]*(?:id=["']downloadbtn["']|class=["'][^"']*\bdownload\b)/i,
-    /<a[^>]+href=["']([^"']+)["'][^>]*>\s*Download(?:\s+File)?\s*</i,
-    /https?:\/\/[^"'\\\s]*filejoker\.(?:net|com)\/(?:download|get)\/[^"'\\\s]+/i,
-    /https?:\/\/s\d+\.filejoker\.(?:net|com)\/[^"'\\\s]+/i,
+    /https?:\/\/[^"'\\\s<>]*filejoker\.(?:net|com)\/(?:download|get)\/[^"'\\\s<>]+/i,
+    /(?:https?:)?\/\/s\d+\.filejoker\.(?:net|com)\/[^"'\\\s<>]+/i,
+    /(?:https?:)?\/\/[^"'\\\s<>]*filejoker\.(?:net|com)\/download\/[^"'\\\s<>]+/i,
   ];
   for (const pattern of patterns) {
     const match = html.match(pattern);
-    const value = match?.[1] ?? match?.[0];
-    if (value && /^https?:\/\//i.test(value)) return value.replace(/&amp;/g, "&");
+    const resolved = resolve(match?.[0]);
+    if (resolved) return resolved;
+  }
+  // JS redirects ("window.location = '...'", "location.replace('...')").
+  for (const match of html.matchAll(
+    /(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']|location\.(?:replace|assign)\(\s*["']([^"']+)["']\s*\)/gi,
+  )) {
+    const resolved = resolve(match[1] ?? match[2]);
+    if (
+      resolved &&
+      /(?:^|\/\/)s\d+\.filejoker\.|filejoker\.(?:net|com)\/(?:download|get)\/|\.(?:mp4|mkv|avi|wmv|mov|webm|zip|rar)(?:$|\?)/i.test(
+        resolved,
+      )
+    ) {
+      return resolved;
+    }
   }
   return undefined;
 }
@@ -652,7 +692,20 @@ async function filejokerForm(
   });
   // A premium account usually gets a 302 straight to the file host.
   const location = response.headers.get("location")?.replace(/&amp;/g, "&");
-  if (location && /^https?:\/\/s\d+\.filejoker\./i.test(location)) return location;
+  if (location) {
+    try {
+      const target = new URL(location, action).toString();
+      if (
+        /(?:^|\/\/)s\d+\.filejoker\.|filejoker\.(?:net|com)\/(?:download|get)\/|\.(?:mp4|mkv|avi|wmv|mov|webm|zip|rar)(?:$|\?)/i.test(
+          target,
+        )
+      ) {
+        return target;
+      }
+    } catch {
+      // Ignore malformed redirect targets and use the page body instead.
+    }
+  }
   return response.body;
 }
 
@@ -668,6 +721,7 @@ async function filejokerAccountResolve(
 ): Promise<HosterResolved | undefined> {
   const pageUrl = url.toString();
   const jar = cookieJar();
+  const log = ctx.logger;
   const linkHeaders = (): Record<string, string> => ({
     referer: "https://filejoker.net/",
     origin: "https://filejoker.net",
@@ -682,6 +736,7 @@ async function filejokerAccountResolve(
   jar.absorb(loginPage.headers);
   // Use the login form's own fields (it posts `email`, not `login`), and point it back at the page.
   const form = parseDownloadForm(loginPage.body, "https://filejoker.net/login");
+  const loginFormFound = Boolean(form);
   const fields: Record<string, string> = {
     ...(form?.fields ?? { op: "login" }),
     op: "login",
@@ -705,6 +760,8 @@ async function filejokerAccountResolve(
     redirect: "manual",
   });
   jar.absorb(login.headers);
+  const loginCookie = /xfss=/i.test(jar.header() ?? "");
+  const loginLocation = login.headers.get("location") ?? "";
 
   const filePage = await ctx.http.text(pageUrl, {
     headers: {
@@ -716,21 +773,39 @@ async function filejokerAccountResolve(
     throwOnError: false,
   });
   jar.absorb(filePage.headers);
-  const direct = directDownloadLink(filePage.body);
+  const direct = directDownloadLink(filePage.body, pageUrl);
   if (direct) return { url: direct, headers: linkHeaders() };
 
   // Premium accounts skip the countdown, but some still want `download1` first and then
   // `download2`. Follow up to three of the page's own download forms, each time asking for premium.
   let html = filePage.body;
+  let attempts = 0;
   for (let step = 0; step < 3; step++) {
     const form = parseDownloadForm(html, pageUrl, true);
     if (!form) break;
+    attempts += 1;
     // Prefer a form that already names download2; otherwise submit download1 on the first pass.
     const op = step === 0 && form.fields.op === "download1" ? "download1" : "download2";
     html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, jar.header(), ctx);
-    const link = directDownloadLink(html);
+    const link = directDownloadLink(html, form.action || pageUrl);
     if (link) return { url: link, headers: linkHeaders() };
   }
+  log?.warn(
+    {
+      hoster: "filejoker",
+      loginPageStatus: loginPage.status,
+      loginFormFound,
+      loginStatus: login.status,
+      loginCookie,
+      loginRedirect: loginLocation.replace(/^https?:\/\/[^/]+/i, "").slice(0, 80),
+      filePageStatus: filePage.status,
+      filePageLength: filePage.body.length,
+      hasLoginMarker: /op["']?\s*[:=]\s*["']?login/i.test(filePage.body),
+      downloadForms: attempts,
+      finalLength: html.length,
+    },
+    "filejoker resolve found no download link",
+  );
   return undefined;
 }
 

@@ -289,7 +289,16 @@ export function rankCandidates(
   });
 
   const maxResults = filters.maxResults && filters.maxResults > 0 ? filters.maxResults : unique.length;
-  return unique.slice(0, maxResults);
+  const capped = unique.slice(0, maxResults);
+  const perResolution = filters.maxPerResolution ?? 0;
+  if (perResolution <= 0) return capped;
+  const counts = new Map<string, number>();
+  return capped.filter((candidate) => {
+    const key = candidate.parsed.quality ?? "sd";
+    const next = (counts.get(key) ?? 0) + 1;
+    counts.set(key, next);
+    return next <= perResolution;
+  });
 }
 
 export function candidateLooksPlayable(candidate: Candidate): boolean {

@@ -205,6 +205,8 @@ export interface FiltersConfig {
   exclude3d?: boolean;
   /** Drop HDR / Dolby Vision releases (some players wash them out or refuse them). */
   excludeHdr?: boolean;
+  /** Keep at most this many streams per resolution after ranking (0 = unlimited). */
+  maxPerResolution?: number;
   /** Preferred languages (ISO 639-1), best first; matching releases rank higher. */
   languages?: string[];
   /** Drop releases in none of the preferred languages (multi-language releases stay). */

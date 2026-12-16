@@ -71,7 +71,7 @@ export async function resolveCandidate(
         const label = hosterLabel(hoster);
         throw new Error(
           hosterHasLogin(hoster, config)
-            ? `The ${label} login was rejected — check the account on the addon's Configure page and reinstall the updated link.`
+            ? `The ${label} account could not open this file — check the login on the addon's Configure page and reinstall the updated link.`
             : `${label} links need a ${label} login or a debrid account that lists this host — see Configure in the addon.`,
         );
       }

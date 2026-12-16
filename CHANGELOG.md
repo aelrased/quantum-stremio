@@ -133,6 +133,24 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Vlogs, Behind-the-Scenes & Tender feed:** new `Quantum · Vlogs & BTS` catalog row mixing
+  RedTube (fast JSON API) scenes with adult index rows for Vlog, Behind the Scenes and Tender
+  (romantic/passionate/intimate/softcore) categories, with a genre filter.
+- **Way more adult tags and filters:** the adult genre/tag pickers grew to ~70 options (Big Ass,
+  Casting, Compilation, Deepthroat, Feet, Hairy, Handjob, Homemade, Lingerie, Massage, Natural,
+  Office, Outdoor, Petite, Public, Redhead, Romantic, Softcore, Solo, Stockings, Webcam,
+  Vlog, Behind the Scenes, Tender, Passionate, Intimate, studios, platforms and more), and tag
+  detection recognises them on row metadata. New `Max streams per resolution` filter caps a
+  resolution after ranking.
+- **Performance benchmarking + hot-path speedups:** `npm run benchmark` measures index search,
+  filtered pools, merging and title parsing on synthetic data. The file-index search hot path
+  now skips the full release parser (cold 100k-entry search ~3.4x faster), computes languages
+  lazily, and caches identical query results defensively. Live file-source lookups are capped at
+  2.5 s.
+- **FileJoker download extraction hardened:** relative/protocol-relative download buttons,
+  `id`/`class` before `href`, JS redirects and direct 302 locations are handled; the resolver
+  logs safe diagnostics when no link is found and the player error no longer claims the login was
+  rejected when the file flow changed.
 - **Direct Torrent & NZB search catalogs:** `Quantum · Torrent & NZB search` (and
   `Quantum · Adult torrents & NZB` for adult-enabled configs) put every torrent and Usenet
   release for a search phrase straight into Stremio's search results; opening one goes to its

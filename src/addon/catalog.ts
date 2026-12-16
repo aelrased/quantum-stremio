@@ -1,10 +1,11 @@
+import { createCache } from "../core/cache.js";
 import { listItems, listKey, listMetas } from "../meta/lists.js";
 import { sleep, truncate } from "../core/util.js";
 import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.js";
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
-import { adultEnabled, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
+import { adultEnabled, adultSites, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
 import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
 import { queryMatches } from "../core/title.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
@@ -14,6 +15,7 @@ import {
   isSafeCandidate,
   pornddRecent,
   recentTitleKey,
+  searchAdultIndexOnly,
   searchFilesWithIndex,
 } from "../sources/files/index.js";
 import { looksMainstream } from "../sources/files/safety.js";
@@ -81,6 +83,21 @@ const FILE_GENRE_KIND: Record<string, "movie" | "series"> = {
   TV: "series",
   Films: "movie",
 };
+
+/** Curated adult feed: vlogs, behind-the-scenes and tender/romantic scenes. */
+const ADULT_VLOG_GROUPS: Record<string, { tube: string[]; index: string[] }> = {
+  Vlog: { tube: ["vlog", "amateur vlog", "day in my life"], index: ["vlog", "vlogging", "amateur"] },
+  "Behind the Scenes": {
+    tube: ["behind the scenes", "bts", "making of"],
+    index: ["behind the scenes", "bts", "making of"],
+  },
+  Tender: {
+    tube: ["tender", "romantic", "passionate", "intimate"],
+    index: ["tender", "romantic", "passionate", "intimate", "softcore"],
+  },
+};
+
+const vlogCache = createCache<AddonMeta[]>({ max: 40, ttlMs: 10 * 60_000 });
 
 /** Read the browse-row filters a genre pill asks for, and any word to add to a text search. */
 function fileGenreFilter(genre: string | undefined): {
@@ -404,6 +421,77 @@ async function handleCatalogInner(
         ...(adult ? { behaviorHints: { adult: true } } : {}),
       })),
     };
+  }
+
+  if (id === "quantum-adult-vlogs") {
+    if (!adultEnabled(config)) return { metas: [] };
+    const genre = extra.genre?.trim();
+    const selected = genre && ADULT_VLOG_GROUPS[genre] ? [genre] : Object.keys(ADULT_VLOG_GROUPS);
+    const key = `vlogs:${selected.join(",")}:${skip}:${config.adult?.web?.sites?.join(",") ?? "all"}:${config.adult?.web?.enabled !== false ? 1 : 0}`;
+    const metas = await vlogCache.getOrSet(key, 10 * 60_000, async () => {
+      const ctx = {
+        config,
+        http: deps.http,
+        logger: deps.logger,
+        baseUrl: deps.baseUrl,
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      };
+      const scenes: AdultScene[] = [];
+      // Tube sites: use the fast JSON API site (RedTube) when it is enabled so the feed stays
+      // responsive; no yt-dlp fan-out on a browse row.
+      if (config.adult?.web?.enabled !== false) {
+        const apiSites = adultSites(config).filter((site) => site === "redtube");
+        if (apiSites.length) {
+          const fastConfig: Config = {
+            ...config,
+            adult: { ...config.adult, web: { ...config.adult?.web, sites: apiSites } },
+          };
+          const tubeProvider = buildAdultProviders(fastConfig).find((provider) => provider.id === "web");
+          if (tubeProvider) {
+            const queries = selected.flatMap((name) => ADULT_VLOG_GROUPS[name]?.tube.slice(0, 2) ?? []);
+            const settled = await Promise.allSettled(
+              queries.slice(0, 6).map((query) => tubeProvider.search(query, { ...ctx, config: fastConfig }, 8)),
+            );
+            for (const result of settled) {
+              if (result.status === "fulfilled") scenes.push(...result.value);
+            }
+          }
+        }
+      }
+      // Optional metadata providers (TPDB/StashDB/FansDB) when configured.
+      if (metadataProviders(config).length) {
+        const metadata = await Promise.allSettled(
+          selected.map((name) => {
+            const query = ADULT_VLOG_GROUPS[name]?.tube[0];
+            return query ? adultMetadata(config, query, deps, 6) : Promise.resolve([]);
+          }),
+        );
+        for (const result of metadata) {
+          if (result.status === "fulfilled") scenes.push(...result.value);
+        }
+      }
+      const indexCandidates: Candidate[] = [];
+      for (const name of selected) {
+        for (const query of ADULT_VLOG_GROUPS[name]?.index.slice(0, 2) ?? []) {
+          indexCandidates.push(...(await searchAdultIndexOnly(query, 16)));
+        }
+      }
+      const seen = new Set<string>();
+      const out: AddonMeta[] = [];
+      const add = (meta: AddonMeta) => {
+        const dedupeKey = adultMetaKey(meta.name);
+        if (!dedupeKey || seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        out.push(meta);
+      };
+      for (const candidate of indexCandidates) {
+        if (hasStreamAccounts(config) && candidate.hoster && !hosterPlayable(candidate.hoster, config)) continue;
+        add(candidateToMeta(candidate, true));
+      }
+      for (const scene of scenes) add(sceneToMeta(scene));
+      return out;
+    });
+    return { metas: metas.slice(skip, skip + 60) };
   }
 
   if (id === "quantum-adult-tube") {

@@ -1,6 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { normalizeText, parseReleaseName, significantTokens } from "../../core/title.js";
+import {
+  hasEpisodeMarker,
+  normalizeText,
+  quickQuality,
+  significantTokens,
+  tokensFromNormalized,
+} from "../../core/title.js";
+import { detectLanguages } from "../../core/languages.js";
 import type { HosterId } from "../hosters/index.js";
 import { hosterIdForUrl } from "../hosters/index.js";
 import { isBlockedContent } from "./blocklist.js";
@@ -225,8 +232,9 @@ interface SearchDoc {
   tokenSet: Set<string>;
   quality?: string;
   series: boolean;
-  languages: string[];
-  multi: boolean;
+  /** Fill lazily: most searches do not filter by language. */
+  languages?: string[];
+  multi?: boolean;
 }
 
 const docCache = new WeakMap<FileIndexEntry, SearchDoc>();
@@ -234,21 +242,28 @@ const docCache = new WeakMap<FileIndexEntry, SearchDoc>();
 function docFor(entry: FileIndexEntry): SearchDoc {
   let doc = docCache.get(entry);
   if (!doc) {
+    // Hot path: avoid the full parseReleaseName() regex battery for every entry. Only the
+    // quality, episode marker and token bag are needed; languages are computed on demand.
     const text = normalizeText(`${entry.title} ${fileIndexFilename(entry.url)}`);
-    const tokens = significantTokens(text);
-    const parsed = parseReleaseName(entry.title);
+    const tokens = tokensFromNormalized(text);
+    const quality = quickQuality(entry.title);
     doc = {
       text,
       tokens,
       tokenSet: new Set(tokens),
-      ...(parsed.quality ? { quality: parsed.quality } : {}),
-      series: parsed.season !== undefined || parsed.episode !== undefined || /\bs\d{1,2}e\d{1,3}\b/.test(text),
-      languages: parsed.languages ?? [],
-      multi: parsed.multi === true,
+      ...(quality ? { quality } : {}),
+      series: hasEpisodeMarker(text),
     };
     docCache.set(entry, doc);
   }
   return doc;
+}
+
+function ensureLanguages(doc: SearchDoc, entry: FileIndexEntry): void {
+  if (doc.languages !== undefined) return;
+  const { languages, multi } = detectLanguages(entry.title.replace(/[._]+/g, " "));
+  doc.languages = languages;
+  doc.multi = multi;
 }
 
 /** Edit distance ≤ max (Levenshtein with early exit), for typo tolerance. */
@@ -285,11 +300,13 @@ function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
 const QUALITY_BONUS: Record<string, number> = { "2160p": 0.06, "1080p": 0.04, "720p": 0.02 };
 
 /** Release language filter: tagged languages, "multi", and untagged names count as English. */
-function languageMatches(doc: SearchDoc, wanted: string | undefined): boolean {
+function languageMatches(doc: SearchDoc, entry: FileIndexEntry, wanted: string | undefined): boolean {
   if (!wanted) return true;
-  if (wanted === "multi") return doc.multi;
-  if (wanted === "en") return doc.languages.includes("en") || (!doc.languages.length && !doc.multi);
-  return doc.languages.includes(wanted);
+  ensureLanguages(doc, entry);
+  const languages = doc.languages ?? [];
+  if (wanted === "multi") return doc.multi === true;
+  if (wanted === "en") return languages.includes("en") || (!languages.length && doc.multi !== true);
+  return languages.includes(wanted);
 }
 
 function qualityMatches(doc: SearchDoc, wanted: string | undefined): boolean {
@@ -303,6 +320,9 @@ function qualityMatches(doc: SearchDoc, wanted: string | undefined): boolean {
  * matches), an exact-phrase bonus, then resolution and recency. When nothing matches, a second
  * pass tolerates small typos ("interstelar" → "interstellar").
  */
+const searchResultCache = new WeakMap<FileIndexEntry[], Map<string, FileIndexEntry[]>>();
+const MAX_CACHED_QUERIES = 200;
+
 export function searchFileIndex(
   entries: FileIndexEntry[],
   query: string,
@@ -314,13 +334,25 @@ export function searchFileIndex(
   const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
   const minCoverage = opts.minCoverage ?? 0.6;
   const phrase = normalizeText(query);
+  const cacheId = [
+    phrase,
+    limit,
+    offset,
+    minCoverage,
+    opts.hoster ?? "",
+    opts.quality ?? "",
+    opts.kind ?? "",
+    opts.lang ?? "",
+  ].join("|");
+  const cached = searchResultCache.get(entries)?.get(cacheId);
+  if (cached) return cached.slice();
   const run = (fuzzy: boolean) => {
     const scored: Array<{ entry: FileIndexEntry; score: number }> = [];
     for (const entry of entries) {
       if (opts.hoster && entry.hoster !== opts.hoster) continue;
       const doc = docFor(entry);
       if (opts.kind && (opts.kind === "series") !== doc.series) continue;
-      if (!qualityMatches(doc, opts.quality) || !languageMatches(doc, opts.lang)) continue;
+      if (!qualityMatches(doc, opts.quality) || !languageMatches(doc, entry, opts.lang)) continue;
       let hits = 0;
       for (const token of tokens) hits += tokenScore(token, doc, fuzzy);
       const coverage = hits / tokens.length;
@@ -333,7 +365,18 @@ export function searchFileIndex(
   };
   let scored = run(false);
   if (!scored.length) scored = run(true);
-  return scored.slice(offset, offset + limit).map((hit) => hit.entry);
+  const result = scored.slice(offset, offset + limit).map((hit) => hit.entry);
+  let cache = searchResultCache.get(entries);
+  if (!cache) {
+    cache = new Map();
+    searchResultCache.set(entries, cache);
+  }
+  if (cache.size >= MAX_CACHED_QUERIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(cacheId, result);
+  return result.slice();
 }
 
 /** Entries matching only the quality/kind filters, for browsing without a query. */
@@ -345,7 +388,7 @@ export function filterFileIndex(
   return entries.filter((entry) => {
     const doc = docFor(entry);
     if (opts.kind && (opts.kind === "series") !== doc.series) return false;
-    return qualityMatches(doc, opts.quality) && languageMatches(doc, opts.lang);
+    return qualityMatches(doc, opts.quality) && languageMatches(doc, entry, opts.lang);
   });
 }
 

@@ -94,6 +94,23 @@ export function significantTokens(value: string): string[] {
   return tokenize(value).filter((t) => t.length > 1 && !STOPWORDS.has(t));
 }
 
+/** Significant tokens from a string that is already `normalizeText`-normalised. */
+export function tokensFromNormalized(normalized: string): string[] {
+  return normalized.split(" ").filter((token) => token.length > 1 && !STOPWORDS.has(token));
+}
+
+/** Quality tag only: the hot path for index search does not need the full release parse. */
+export function quickQuality(value: string): string | undefined {
+  const spaced = value.replace(/[._]+/g, " ");
+  for (const [re, quality] of QUALITY_PATTERNS) if (re.test(spaced)) return quality;
+  return undefined;
+}
+
+/** Season/episode/pack marker only (no full release parse). */
+export function hasEpisodeMarker(text: string): boolean {
+  return /\bs\d{1,2}[ ._-]?e\d{1,3}\b|\b\d{1,2}x\d{1,3}\b|\bseason[ ._-]?\d{1,2}\b|\bs\d{1,2}\b(?!e)/i.test(text);
+}
+
 /**
  * How much of the query (0..1) appears as whole words in the given fields. Prefix/plural matches
  * count slightly less. Used to keep actor/actress and scene searches from returning unrelated

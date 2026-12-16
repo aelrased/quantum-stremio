@@ -253,6 +253,7 @@
     setVal("minSizeMB", filters.minSizeMB);
     setVal("maxSizeGB", filters.maxSizeGB);
     setVal("maxPerSource", filters.maxPerSource);
+    setVal("maxPerResolution", filters.maxPerResolution);
     setVal("cacheTimeout", filters.cacheCheckTimeoutMs);
     setChecked("excludeCam", filters.excludeCam !== false);
     setChecked("exclude3d", filters.exclude3d !== false);
@@ -467,6 +468,7 @@
       minSizeMB: "minSizeMB",
       maxSizeGB: "maxSizeGB",
       maxPerSource: "maxPerSource",
+      maxPerResolution: "maxPerResolution",
       cacheCheckTimeoutMs: "cacheTimeout",
     };
     for (const [key, id] of Object.entries(numbers)) {

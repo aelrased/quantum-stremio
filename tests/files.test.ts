@@ -1293,6 +1293,24 @@ test("the index cap reserves space for safe/mainstream entries", () => {
   assert.equal(merged.filter((entry) => entry.source === "PornBB Videos").length, 7);
 });
 
+test("index search returns defensive copies and computes language filters lazily", () => {
+  const entries = [
+    {
+      url: "https://rapidgator.net/file/eeeeeeee/Harbor.2024.FRENCH.1080p.mkv",
+      title: "Harbor.2024.FRENCH.1080p.mkv",
+      hoster: "rapidgator" as const,
+      source: "RlsBB Movies",
+      addedAt: 1,
+    },
+  ];
+  const first = searchFileIndex(entries, "harbor");
+  assert.equal(first.length, 1);
+  first.length = 0;
+  assert.equal(searchFileIndex(entries, "harbor").length, 1, "cached results are returned as copies");
+  assert.equal(searchFileIndex(entries, "harbor", { lang: "fr" }).length, 1, "French filter matches");
+  assert.equal(searchFileIndex(entries, "harbor", { lang: "de" }).length, 0);
+});
+
 test("search titles show the file name when only it names the query", async () => {
   const { searchEntryTitle } = await import("../src/sources/files/index.js");
   const entry = {
@@ -1975,6 +1993,30 @@ test("FileJoker follows its own download forms, never the payment or login form"
     "the download form is submitted, not the payment one",
   );
   assert.ok(!seen.some((line) => line.includes("op=payments") && line.startsWith("POST")));
+});
+
+test("FileJoker resolves relative download buttons with id before href", async () => {
+  const fileUrl = "https://filejoker.net/relative123/Scene.1080p.mp4";
+  const http = {
+    text: async (url: string, opts?: { method?: string }) => {
+      let body = "<html></html>";
+      const headers = new Headers();
+      if (url === "https://filejoker.net/login" && (opts?.method ?? "GET") === "GET") {
+        body = '<form action="/login" method="post"><input name="op" value="login"></form>';
+      } else if (url === "https://filejoker.net/login") {
+        headers.set("set-cookie", "xfss=session2; path=/");
+      } else if (url === fileUrl) {
+        body = '<html><a id="downloadbtn" href="/download/xyz/Scene.1080p.mp4">Download File</a></html>';
+      }
+      return { status: 200, headers, body, url };
+    },
+  } as never;
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  const resolved = await resolveHoster(fileUrl, { http, config, logger });
+  assert.equal(resolved?.url, "https://filejoker.net/download/xyz/Scene.1080p.mp4");
+  assert.match(String(resolved?.headers?.cookie), /xfss=session2/);
 });
 
 test("index streams are offered when a host login can open them, and only for playable hosts", async () => {
@@ -2794,7 +2836,7 @@ test("a premium host whose login and debrids fail says why instead of trying yt-
       { type: "movie", title: "Scene" },
       { http, logger, baseUrl: "https://qntm.sh" },
     ),
-    /FileJoker login was rejected/,
+    /FileJoker account could not open this file/,
   );
 });
 

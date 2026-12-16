@@ -803,6 +803,103 @@ test("the Tube catalog lists browse scenes from PornHub via yt-dlp", async () =>
   }
 });
 
+test("the Vlogs & BTS feed mixes tube results and adult index rows by category", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { buildManifest } = await import("../src/addon/manifest.js");
+  const { handleCatalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-adult-vlogs-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://rapidgator.net/file/11111111/Amateur.Vlog.2024.1080p.mp4",
+          title: "Amateur.Vlog.2024.1080p.mp4",
+          hoster: "rapidgator",
+          source: "PornBB Videos",
+          addedAt: now,
+        },
+        {
+          url: "https://rapidgator.net/file/22222222/Tender.Moments.OnlyFans.1080p.mp4",
+          title: "Tender.Moments.OnlyFans.1080p.mp4",
+          hoster: "rapidgator",
+          source: "OnlyFans",
+          addedAt: now - 1,
+        },
+        {
+          url: "https://rapidgator.net/file/33333333/Behind.The.Scenes.1080p.mp4",
+          title: "Behind.The.Scenes.1080p.mp4",
+          hoster: "rapidgator",
+          source: "PornBB Videos",
+          addedAt: now - 2,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  try {
+    const config = normalizeConfig({
+      adult: { enabled: true, web: { sites: ["redtube"] } },
+      files: { enabled: true },
+    });
+    const http = fakeHttp((url) => {
+      if (url.includes("api.redtube.com")) {
+        const q = new URL(url).searchParams.get("search") ?? "";
+        return {
+          videos: [
+            {
+              video: {
+                title: `${q} Tube Scene`,
+                url: `https://www.redtube.com/${encodeURIComponent(q)}`,
+                duration: "10:00",
+              },
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    const deps = { http, logger, baseUrl: "https://qntm.sh" };
+    const manifest = buildManifest("https://qntm.sh", config);
+    assert.ok(
+      manifest.catalogs.some((c) => c.id === "quantum-adult-vlogs"),
+      "feed row in manifest",
+    );
+    const all = await handleCatalog(config, "movie", "quantum-adult-vlogs", {}, deps);
+    const names = all.metas.map((meta) => meta.name);
+    assert.ok(
+      names.some((name) => /Amateur[ .]Vlog/i.test(name)),
+      "vlog file row",
+    );
+    assert.ok(
+      names.some((name) => /Tender[ .]Moments/i.test(name)),
+      "tender file row",
+    );
+    assert.ok(
+      names.some((name) => /Behind[ .]The[ .]Scenes/i.test(name)),
+      "behind-the-scenes file row",
+    );
+    assert.ok(
+      names.some((name) => /vlog Tube Scene/i.test(name)),
+      "tube scenes join the feed",
+    );
+    const tender = await handleCatalog(config, "movie", "quantum-adult-vlogs", { genre: "Tender" }, deps);
+    const tenderNames = tender.metas.map((meta) => meta.name);
+    assert.ok(tenderNames.some((name) => /Tender[ .]Moments/i.test(name)));
+    assert.ok(!tenderNames.some((name) => /Amateur[ .]Vlog/i.test(name)), "genre filter narrows the feed");
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
 test("Studios and Tags filter the adult index by release name with separator-insensitive matching", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");

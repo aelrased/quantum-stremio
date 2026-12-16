@@ -54,7 +54,7 @@ export interface FileSearchContext {
 }
 
 /** Live sources (PornDD, SMG, feeds) must not stall a search: the local index answers alone. */
-const LIVE_FILE_SEARCH_MS = 3_500;
+const LIVE_FILE_SEARCH_MS = 2_500;
 
 /**
  * Search only the file-host sources. Used by the dedicated `/files` tool and the
@@ -356,6 +356,18 @@ export async function indexedRecent(
  * Live file-host search merged with the local index. The index supplies
  * FileJoker links instantly; live sources add anything newer.
  */
+/** Index-only adult search for curated catalog feeds (no live sources, fast and cached). */
+export async function searchAdultIndexOnly(title: string, limit = 20): Promise<Candidate[]> {
+  try {
+    const entries = (await currentIndexEntries()).filter((entry) => !isSafeIndexEntry(entry));
+    return searchFileIndex(entries, title, { limit, minCoverage: 0.6 })
+      .filter((entry) => !isArchive(entry))
+      .map((entry) => entryToCandidate(entry, title));
+  } catch {
+    return [];
+  }
+}
+
 export async function searchFilesWithIndex(
   config: Config,
   query: SearchQuery,

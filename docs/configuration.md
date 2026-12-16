@@ -263,6 +263,7 @@ by the background refresh and the `npm run index:files` CLI. See [file-index.md]
 | `filters.excludeCam` | boolean | | `true` | Drop CAM/TS rips. |
 | `filters.exclude3d` | boolean | | `true` | Drop 3D SBS/HSBS rips, which most players show as a split image. |
 | `filters.excludeHdr` | boolean | | `false` | Drop HDR10/HDR10+/Dolby Vision releases (useful for TVs/players that wash them out or refuse them). |
+| `filters.maxPerResolution` | integer | 0–50 | `0` | Keep at most this many streams per resolution after ranking (`0` = unlimited). |
 | `filters.languages` | `string[]` | ≤ 4 ISO 639-1 codes | `[]` | Preferred languages, best first. Releases tagged in them (FRENCH, iTA, NORDiC…) rank above others, even cached ones; MULTi releases count as a likely match. Untagged releases count as English. Unknown codes are dropped. |
 | `filters.languagesOnly` | boolean | | `false` | With `languages` set, drop releases in none of them (multi-language releases stay). |
 | `filters.requireCached` | boolean | | `false` | Only return results a debrid provider reported as cached. |
