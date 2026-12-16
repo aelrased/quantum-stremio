@@ -119,7 +119,7 @@ the same change.
 ## Release and operations
 
 - Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks the tag
-  against `package.json`, pushes `ghcr.io/amiriteorg/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
+  against `package.json`, pushes `ghcr.io/wckdboy/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
   creates a GitHub release from `CHANGELOG.md`. The addon version lives in `package.json` and
   `src/version.ts` (keep them equal) and is surfaced in the manifest. The live deployment still
   builds `quantum-stremio:latest` locally. Signing: **TBD**.

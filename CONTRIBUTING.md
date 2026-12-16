@@ -178,5 +178,5 @@ export interface DebridProvider {
 Maintainers bump the version in `package.json` and `src/version.ts`, move `[Unreleased]` entries
 under a new version heading in `CHANGELOG.md`, and push a `vX.Y.Z` tag. The
 [release workflow](.github/workflows/release.yml) checks that the tag matches `package.json`,
-publishes `ghcr.io/amiriteorg/quantum-stremio:X.Y.Z` / `X.Y` / `latest`, and creates a GitHub release
+publishes `ghcr.io/wckdboy/quantum-stremio:X.Y.Z` / `X.Y` / `latest`, and creates a GitHub release
 from the changelog section.

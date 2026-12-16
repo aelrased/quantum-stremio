@@ -761,7 +761,7 @@ Fixes from a second audit of everything added since 1.7.0:
   pages.
 
 - Open-source release: MIT license, GitHub Actions CI (Node 20/22/24, typecheck, lint, tests,
-  build, Docker build), tag-driven image release to `ghcr.io/amiriteorg/quantum-stremio`, Dependabot,
+  build, Docker build), tag-driven image release to `ghcr.io/wckdboy/quantum-stremio`, Dependabot,
   issue and pull-request templates.
 - Documentation: rewritten README, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, and
   `docs/` (configuration reference, self-hosting, architecture, file index, ADR 0001).
