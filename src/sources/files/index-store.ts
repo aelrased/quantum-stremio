@@ -4,6 +4,7 @@ import { normalizeText, parseReleaseName, significantTokens } from "../../core/t
 import type { HosterId } from "../hosters/index.js";
 import { hosterIdForUrl } from "../hosters/index.js";
 import { isBlockedContent } from "./blocklist.js";
+import { isSafeIndexEntry } from "./safety.js";
 import { storedImageUrl } from "./post-images.js";
 
 /**
@@ -38,6 +39,8 @@ export interface FileIndexFile extends FileIndexState {
 
 export const FILE_INDEX_VERSION = 1;
 export const FILE_INDEX_MAX_ENTRIES = 100_000;
+/** Share of the index cap reserved for safe/mainstream releases. */
+const SAFE_INDEX_SHARE = 0.3;
 
 export function fileIndexPath(): string {
   return resolve(process.env.FILE_INDEX_FILE ?? ".quantum-file-index.json");
@@ -183,7 +186,17 @@ export function mergeFileIndex(
     });
   }
   const merged = [...byUrl.values()].sort((a, b) => b.addedAt - a.addedAt);
-  return merged.length > max ? merged.slice(0, max) : merged;
+  if (merged.length <= max) return merged;
+  // Keep a share of the cap for safe/mainstream releases: adult mega-threads are re-crawled
+  // constantly and would otherwise evict every older film/TV link once the index is full.
+  const safe: FileIndexEntry[] = [];
+  const adult: FileIndexEntry[] = [];
+  for (const entry of merged) (isSafeIndexEntry(entry) ? safe : adult).push(entry);
+  const safeQuota = Math.floor(max * SAFE_INDEX_SHARE);
+  const safeCap = Math.min(max, Math.max(safeQuota, max - adult.length));
+  const keptSafe = safe.slice(0, safeCap);
+  const keptAdult = adult.slice(0, max - keptSafe.length);
+  return [...keptSafe, ...keptAdult].sort((a, b) => b.addedAt - a.addedAt);
 }
 
 function cleanEntryTitle(title: string, url: string): string {

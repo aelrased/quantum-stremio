@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **The index stays balanced and fast at its cap.** Once the index reaches 100,000 entries, 30%
+  of the cap is reserved for safe/mainstream releases so constantly re-crawled adult mega-threads
+  cannot evict every older film/TV link; and live file sources (PornDD, SMG, feeds) are bounded to
+  3.5 seconds per search, so a slow source can no longer stall `/files` and Stremio file searches.
 - **File search stops showing unrelated or unplayable rows.** The typo fallback now allows one edit
   only, so "inception" no longer matches a release group like `iNTENTiON`; split archives
   (`.part1.rar`, `.zip`) are hidden from the `/files` page, `/api/files`, typeahead suggestions and

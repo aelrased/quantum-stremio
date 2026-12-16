@@ -53,6 +53,9 @@ export interface FileSearchContext {
   signal?: AbortSignal;
 }
 
+/** Live sources (PornDD, SMG, feeds) must not stall a search: the local index answers alone. */
+const LIVE_FILE_SEARCH_MS = 3_500;
+
 /**
  * Search only the file-host sources. Used by the dedicated `/files` tool and the
  * `quantum-files` catalog so users get file links without torrents/noise.
@@ -93,12 +96,13 @@ export async function searchFiles(
 ): Promise<Candidate[]> {
   const sources = fileSources(config).filter((source) => source.supports(query));
   if (!sources.length) return [];
+  const deadline = AbortSignal.timeout(LIVE_FILE_SEARCH_MS);
   const sourceCtx: SourceContext = {
     config,
     http: ctx.http,
     logger: ctx.logger,
     baseUrl: ctx.baseUrl,
-    ...(ctx.signal ? { signal: ctx.signal } : {}),
+    signal: ctx.signal ? AbortSignal.any([ctx.signal, deadline]) : deadline,
   };
   const settled = await Promise.allSettled(
     sources.map((source) => source.search(query, sourceCtx, Math.min(40, limit))),

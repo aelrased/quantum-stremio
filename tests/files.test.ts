@@ -1250,6 +1250,29 @@ test("index search: prefixes, typo tolerance, phrase ranking and filters", async
   assert.equal(searchFileIndex([e("Inception.2010.1080p.mkv", 7)], "inception").length, 1);
 });
 
+test("the index cap reserves space for safe/mainstream entries", () => {
+  const now = Date.now();
+  const adult = Array.from({ length: 10 }, (_, i) => ({
+    url: `https://rapidgator.net/file/${String(100 + i).padStart(12, "0")}/PornBB.Scene.${i}.1080p.mp4`,
+    title: `PornBB XXX Scene ${i} 1080p.mp4`,
+    hoster: "rapidgator" as const,
+    source: "PornBB Videos",
+    addedAt: now - i,
+  }));
+  const safe = Array.from({ length: 4 }, (_, i) => ({
+    url: `https://rapidgator.net/file/${String(200 + i).padStart(12, "0")}/The.Matrix.1999.1080p.mkv`,
+    title: `The.Matrix.${1999 + i}.1080p.BluRay.x264-GRP.mkv`,
+    hoster: "rapidgator" as const,
+    source: "RlsBB Movies",
+    addedAt: now - 100 - i,
+  }));
+  const merged = mergeFileIndex([...adult, ...safe], [], 10);
+  assert.equal(merged.length, 10);
+  const keptSafe = merged.filter((entry) => entry.source === "RlsBB Movies");
+  assert.equal(keptSafe.length, 3, "30% of the cap stays available for mainstream releases");
+  assert.equal(merged.filter((entry) => entry.source === "PornBB Videos").length, 7);
+});
+
 test("search titles show the file name when only it names the query", async () => {
   const { searchEntryTitle } = await import("../src/sources/files/index.js");
   const entry = {
