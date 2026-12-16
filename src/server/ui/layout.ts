@@ -2,7 +2,7 @@ import { VERSION } from "../../version.js";
 import { assetUrl } from "../assets.js";
 import { icon } from "./icons.js";
 
-export const REPO_URL = "https://github.com/wckdboy/quantum-stremio";
+export const REPO_URL = "https://github.com/amiriteorg/quantum-stremio";
 
 export function esc(value: string): string {
   return value

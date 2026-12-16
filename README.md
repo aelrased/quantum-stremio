@@ -8,7 +8,7 @@
 and file hosts, searched in parallel, cached-first on your debrid accounts, played through a stable
 encrypted link.
 
-[![CI](https://github.com/wckdboy/quantum-stremio/actions/workflows/ci.yml/badge.svg)](https://github.com/wckdboy/quantum-stremio/actions/workflows/ci.yml)
+[![CI](https://github.com/amiriteorg/quantum-stremio/actions/workflows/ci.yml/badge.svg)](https://github.com/amiriteorg/quantum-stremio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js >= 20.6](https://img.shields.io/badge/node-%3E%3D20.6-brightgreen.svg)](package.json)
 

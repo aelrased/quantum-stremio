@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/wckdboy/quantum-stremio/security/advisories/new
+    url: https://github.com/amiriteorg/quantum-stremio/security/advisories/new
     about: Please report vulnerabilities privately through GitHub private vulnerability reporting, not as a public issue.
   - name: Hosted instance (qntm.sh)
     url: https://qntm.sh

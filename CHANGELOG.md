@@ -761,7 +761,7 @@ Fixes from a second audit of everything added since 1.7.0:
   pages.
 
 - Open-source release: MIT license, GitHub Actions CI (Node 20/22/24, typecheck, lint, tests,
-  build, Docker build), tag-driven image release to `ghcr.io/wckdboy/quantum-stremio`, Dependabot,
+  build, Docker build), tag-driven image release to `ghcr.io/amiriteorg/quantum-stremio`, Dependabot,
   issue and pull-request templates.
 - Documentation: rewritten README, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, and
   `docs/` (configuration reference, self-hosting, architecture, file index, ADR 0001).
@@ -847,20 +847,20 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.1...HEAD
-[1.11.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.11.0...v1.11.1
-[1.11.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.10.0...v1.11.0
-[1.10.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.9.0...v1.10.0
-[1.9.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.8.0...v1.9.0
-[1.8.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.2...v1.8.0
-[1.7.2]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.1...v1.7.2
-[1.7.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.7.0...v1.7.1
-[1.7.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.1...v1.7.0
-[1.6.1]: https://github.com/wckdboy/quantum-stremio/compare/v1.6.0...v1.6.1
-[1.6.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.5.0...v1.6.0
-[1.5.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.4.0...v1.5.0
-[1.4.0]: https://github.com/wckdboy/quantum-stremio/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/wckdboy/quantum-stremio/compare/efc7027...v1.3.0
-[1.2.0]: https://github.com/wckdboy/quantum-stremio/compare/756e5b1...efc7027
-[1.1.0]: https://github.com/wckdboy/quantum-stremio/compare/47ff040...756e5b1
-[1.0.0]: https://github.com/wckdboy/quantum-stremio/commit/47ff040
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.0...v1.11.1
+[1.11.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.10.0...v1.11.0
+[1.10.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.9.0...v1.10.0
+[1.9.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.7.2...v1.8.0
+[1.7.2]: https://github.com/amiriteorg/quantum-stremio/compare/v1.7.1...v1.7.2
+[1.7.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.7.0...v1.7.1
+[1.7.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/amiriteorg/quantum-stremio/compare/efc7027...v1.3.0
+[1.2.0]: https://github.com/amiriteorg/quantum-stremio/compare/756e5b1...efc7027
+[1.1.0]: https://github.com/amiriteorg/quantum-stremio/compare/47ff040...756e5b1
+[1.0.0]: https://github.com/amiriteorg/quantum-stremio/commit/47ff040

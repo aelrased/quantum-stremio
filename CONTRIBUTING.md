@@ -10,7 +10,7 @@ Requirements: **Node.js 20.6+** (`.nvmrc` pins 22, the version in the Docker ima
 `yt-dlp` is optional (adult site search). Docker is optional.
 
 ```bash
-git clone https://github.com/wckdboy/quantum-stremio.git
+git clone https://github.com/amiriteorg/quantum-stremio.git
 cd quantum-stremio
 npm ci                 # lockfile is committed; use ci, not install
 npm run dev            # tsx watch → http://localhost:7010
@@ -178,5 +178,5 @@ export interface DebridProvider {
 Maintainers bump the version in `package.json` and `src/version.ts`, move `[Unreleased]` entries
 under a new version heading in `CHANGELOG.md`, and push a `vX.Y.Z` tag. The
 [release workflow](.github/workflows/release.yml) checks that the tag matches `package.json`,
-publishes `ghcr.io/wckdboy/quantum-stremio:X.Y.Z` / `X.Y` / `latest`, and creates a GitHub release
+publishes `ghcr.io/amiriteorg/quantum-stremio:X.Y.Z` / `X.Y` / `latest`, and creates a GitHub release
 from the changelog section.

@@ -227,7 +227,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
       <p>A native companion for finding films, series, files and 18+ content. It searches this instance, uses your own install link for provider pairing, and hands the result to Stremio or the host page.</p>
       <div class="row mt">
         <a class="btn" href="${esc(baseUrl)}/download/android" download>${icon("download")}Download APK</a>
-        <a class="btn secondary" href="https://github.com/wckdboy/quantum-stremio/tree/main/android" rel="noreferrer">Source &amp; build</a>
+        <a class="btn secondary" href="https://github.com/amiriteorg/quantum-stremio/tree/main/android" rel="noreferrer">Source &amp; build</a>
       </div>
       <p class="hint m0 mt-sm">Android 8+ · debug-signed sideload build · source in the repository.</p>
     </div>
@@ -278,7 +278,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
     <details><summary>How do I change my settings later?</summary><p>In Stremio, open the addon and press <strong>Configure</strong>, or paste your link into the importer on the Configure page. Your current settings load pre-filled; reinstall the new link afterwards.</p></details>
     <details><summary>Is file search family-friendly?</summary><p>By default, yes: file search runs in safe mode, which skips adult sources and hides anything that is not clearly a mainstream release. Adults can switch on 18+ mode from the search page; it is stored only in that browser.</p></details>
     <details><summary>Does Quantum host any content?</summary><p>No. It finds links that indexers and third-party sites already publish and resolves them through your own accounts. You are responsible for following the law and the terms of the services you use.</p></details>
-    <details><summary>Can I run my own instance?</summary><p>Yes — Quantum is MIT-licensed and ships a Docker image and compose files. See the <a href="https://github.com/wckdboy/quantum-stremio#readme" rel="noreferrer">README</a> for self-hosting.</p></details>
+    <details><summary>Can I run my own instance?</summary><p>Yes — Quantum is MIT-licensed and ships a Docker image and compose files. See the <a href="https://github.com/amiriteorg/quantum-stremio#readme" rel="noreferrer">README</a> for self-hosting.</p></details>
   </div>
 </section>`,
   });
@@ -1142,7 +1142,7 @@ export function privacyPage(baseUrl: string): string {
   <p>Both require you to confirm that you are at least 18 years old and that adult content is legal where you are: the 18+ page for file search, and an explicit confirmation in Configure for adult catalogs. Do not use these features if that is not true for you.</p>
   <p>Quantum hosts no files. It lists links third parties already published and resolves them through your own accounts. You are responsible for complying with the law where you live and with the terms of the services you use.</p>
 </div></section>
-<p class="hint mt-lg">Self-hosting? The source is public: <a href="https://github.com/wckdboy/quantum-stremio" rel="noreferrer">github.com/wckdboy/quantum-stremio</a>. Operators of other instances set their own policies.</p>`,
+<p class="hint mt-lg">Self-hosting? The source is public: <a href="https://github.com/amiriteorg/quantum-stremio" rel="noreferrer">github.com/amiriteorg/quantum-stremio</a>. Operators of other instances set their own policies.</p>`,
   });
 }
 

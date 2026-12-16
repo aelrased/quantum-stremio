@@ -1,0 +1,31 @@
+name: Mirror image to amiriteorg GHCR
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy every tag to the new owner
+        run: |
+          set -euo pipefail
+          token="$(curl -fsSL "https://ghcr.io/token?scope=repository:wckdboy/quantum-stremio:pull&service=ghcr.io" | jq -r .token)"
+          tags="$(curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/wckdboy/quantum-stremio/tags/list?n=100" | jq -r '.tags[]')"
+          for tag in $tags; do
+            echo "Copying $tag"
+            docker buildx imagetools create \
+              --tag "ghcr.io/amiriteorg/quantum-stremio:${tag}" \
+              "ghcr.io/wckdboy/quantum-stremio:${tag}"
+          done

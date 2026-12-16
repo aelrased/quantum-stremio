@@ -18,11 +18,11 @@
   ],
   "homepage": "https://qntm.sh",
   "bugs": {
-    "url": "https://github.com/wckdboy/quantum-stremio/issues"
+    "url": "https://github.com/amiriteorg/quantum-stremio/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wckdboy/quantum-stremio.git"
+    "url": "git+https://github.com/amiriteorg/quantum-stremio.git"
   },
   "license": "MIT",
   "type": "module",

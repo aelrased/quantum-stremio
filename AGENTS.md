@@ -38,7 +38,7 @@
 
 ## Work tracking
 
-- Tracker: GitHub Issues on `github.com/wckdboy/quantum-stremio` (bug/feature issue forms in
+- Tracker: GitHub Issues on `github.com/amiriteorg/quantum-stremio` (bug/feature issue forms in
   `.github/ISSUE_TEMPLATE/`; security reports go to private vulnerability reporting).
 - Every nontrivial task should have an item there; put its ID in the branch/PR title and close it
   with a link to what landed.
@@ -119,7 +119,7 @@ the same change.
 ## Release and operations
 
 - Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks the tag
-  against `package.json`, pushes `ghcr.io/wckdboy/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
+  against `package.json`, pushes `ghcr.io/amiriteorg/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
   creates a GitHub release from `CHANGELOG.md`. The addon version lives in `package.json` and
   `src/version.ts` (keep them equal) and is surfaced in the manifest. The live deployment still
   builds `quantum-stremio:latest` locally. Signing: **TBD**.

@@ -15,7 +15,7 @@ The hosted instance at <https://qntm.sh> is updated by the maintainers after fix
 
 **Do not open a public issue.** Use GitHub private vulnerability reporting:
 
-1. Go to <https://github.com/wckdboy/quantum-stremio/security/advisories/new>
+1. Go to <https://github.com/amiriteorg/quantum-stremio/security/advisories/new>
    (repository **Security** tab → **Report a vulnerability**).
 2. Describe the issue, affected version/commit, a proof of concept, and the impact you see.
 3. Do not include real debrid keys, cookies or other people's addon URLs; use placeholders.

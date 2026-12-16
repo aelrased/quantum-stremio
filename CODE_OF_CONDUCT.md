@@ -16,7 +16,7 @@ requests, discussions, reviews and any other channel where you represent the pro
 ## Reporting
 
 Report unacceptable behaviour privately to the maintainers through GitHub's private reporting:
-<https://github.com/wckdboy/quantum-stremio/security/advisories/new> (state in the title that it is
+<https://github.com/amiriteorg/quantum-stremio/security/advisories/new> (state in the title that it is
 a code-of-conduct report, not a vulnerability). If that is not possible, contact a maintainer through
 their GitHub profile. Reports are handled confidentially.
 

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/wckdboy/quantum-stremio
+  IMAGE: ghcr.io/amiriteorg/quantum-stremio
 
 jobs:
   image:

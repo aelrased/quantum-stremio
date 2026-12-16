@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for the report. **Never paste your addon/manifest URL, debrid keys, indexer keys or cookies** —
         the addon URL embeds your configuration (base64, not encrypted). Redact them as `<redacted>`.
-        Security problems go to [private vulnerability reporting](https://github.com/wckdboy/quantum-stremio/security/advisories/new), not here.
+        Security problems go to [private vulnerability reporting](https://github.com/amiriteorg/quantum-stremio/security/advisories/new), not here.
   - type: dropdown
     id: deployment
     attributes:
