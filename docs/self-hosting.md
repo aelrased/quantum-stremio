@@ -118,6 +118,12 @@ A copy with comments lives in [`.env.example`](../.env.example).
 
 Unconfigured providers are skipped. With no debrid key, torrent results fall back to P2P.
 
+### Own index (optional)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `QNTM_CORE_URL` | — | Base URL of a self-hosted [qntm-core](https://github.com/amiriteorg/qntm-core) API (own DHT index, e.g. `http://127.0.0.1:7010`). When set, `/search` results join every search as a supplementary torrent source (`QNTM Index`). Safe-mode filtering applies; adult releases only appear in opt-in 18+ searches. Off by default. |
+
 ### Usenet and indexers
 
 | Variable | Purpose |

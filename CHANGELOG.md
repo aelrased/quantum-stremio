@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Optional own-index source (`QNTM_CORE_URL`):** self-hosters running
+  [`qntm-core`](https://github.com/amiriteorg/qntm-core) can point the addon at its API; indexed DHT
+  releases then join searches as a supplementary torrent source (`QNTM Index`). Off by default;
+  requests time out after 3 s and failures degrade to nothing; adult titles stay out of safe-mode
+  results. See [docs/self-hosting.md](docs/self-hosting.md#own-index-optional).
 - **Companion PWA at `/app`:** an installable, offline-shelled companion app for phones, tablets and
   desktops. It searches torrents, Usenet, tube/stream sources and the local hoster index through a
   new unified API, shows live facets (source, resolution, HDR, codec, audio, language, host, cached

@@ -15,6 +15,7 @@ import { createWebAdultProvider } from "./adult/web.js";
 import { fileSources } from "./files/index.js";
 import { indexSource } from "./files/index-source.js";
 import { easynewsSource } from "./easynews.js";
+import { createQntmCoreSource, qntmCoreUrl } from "./own-index.js";
 import type { AdultProvider, Source } from "./types.js";
 
 /** All torrent/NZB/web sources enabled for this config. */
@@ -40,6 +41,9 @@ export function buildSources(config: Config): Source[] {
   sources.push(...fileSources(config));
   // Mainstream file-host releases from the local index (only with a debrid account).
   sources.push(indexSource);
+  // Optional self-hosted own index (qntm-core) configured by the operator; off by default.
+  const coreUrl = qntmCoreUrl();
+  if (coreUrl) sources.push(createQntmCoreSource(coreUrl));
   return sources;
 }
 
