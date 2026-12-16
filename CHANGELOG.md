@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Merged Dependabot upgrades: TypeScript `7.0.2`, `@types/node` `26.6.11`, and the production
+  Docker image moved to `node:25-alpine`.
+
 ### Added
 
 - **Companion PWA at `/app`:** an installable, offline-shelled companion app for phones, tablets and

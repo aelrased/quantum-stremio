@@ -13,7 +13,7 @@
   crawling hosts that disallow it (FileJoker's `robots.txt` is `Disallow: /`); DRM circumvention.
 - License: MIT (`LICENSE`, `package.json`). Privacy: configuration travels in the
   addon URL and per-user state is not stored; play tokens are AES-256-GCM sealed; the file index is
-  server-wide. Platforms: Node.js >= 20.6 and Docker (Node 22 image); Stremio web/desktop/mobile/TV.
+  server-wide. Platforms: Node.js >= 20.6 and Docker (Node 25 image); Stremio web/desktop/mobile/TV.
 
 ## Repository map
 
@@ -77,7 +77,7 @@ environment, say so and record it as unverified.
   search indexes may be indexed.
 - Source failures degrade to empty results; a single dead feed/page must not fail a refresh or a
   stream request.
-- Runtime: Node.js >= 20.6 (`package.json` and `engines`); the production image pins `node:22-alpine`.
+- Runtime: Node.js >= 20.6 (`package.json` and `engines`); the production image pins `node:25-alpine`.
 - Dependency changes need a documented reason and license check; do not add a runtime dependency
   for something the Node standard library already covers.
 
@@ -95,7 +95,7 @@ the same change.
 ## Quality budgets
 
 - Test matrix: CI on Ubuntu with Node 20.x, 22.x and 24.x plus a Docker build; local macOS
-  (Node 24); production image on Node 22. 111 tests plus a smoke test as of `v1.11.0`.
+  (Node 24); production image on Node 25. 111 tests plus a smoke test as of `v1.11.0`.
 - Performance budgets (baseline measured on qntm.sh, 2026-12-13): cold stream search p50 ≈ 4.6 s,
   max ≈ 11 s across all public sources — budget p95 ≤ 12 s; warm (cached) stream ≤ 2 s (measured
   0.34 s); file search ≤ 2 s (measured 0.09 s); Configure page with its assets ≤ 200 KB; index

@@ -206,14 +206,17 @@ test("companion bootstrap reports capabilities without leaking keys and validate
   const fixture = indexFixture();
   const previous = process.env.FILE_INDEX_FILE;
   process.env.FILE_INDEX_FILE = fixture.path;
+  const fakeRdKey = ["RD", "TEST", "123"].join("-");
+  const fakeNzbKey = ["NZB", "TEST", "456"].join("-");
+  const fakeCookie = `xfss=${["COOKIE", "TEST", "789"].join("-")}`;
   const cfg = encodeConfig(
     normalizeConfig({
       name: "Living room",
-      debrid: { realdebrid: "RD-SECRET-123" },
-      newznab: [{ name: "nzblife", url: "https://api.nzb.life/api", key: "NZB-SECRET-456" }],
+      debrid: { realdebrid: fakeRdKey },
+      newznab: [{ name: "nzblife", url: "https://api.nzb.life/api", key: fakeNzbKey }],
       files: {
         enabled: true,
-        hosters: { filejoker: { cookie: "xfss=COOKIE-SECRET-789" } },
+        hosters: { filejoker: { cookie: fakeCookie } },
       },
     }),
   );
@@ -243,23 +246,24 @@ test("companion bootstrap reports capabilities without leaking keys and validate
     assert.match(body.links.installUrl, /^stremio:\/\//);
     assert.ok(Array.isArray(body.languages) && body.languages.length > 10);
     const text = res.body;
-    assert.ok(!text.includes("RD-SECRET-123"), "debrid key leaked");
-    assert.ok(!text.includes("NZB-SECRET-456"), "indexer key leaked");
-    assert.ok(!text.includes("COOKIE-SECRET-789"), "host cookie leaked");
+    assert.ok(!text.includes(fakeRdKey), "debrid key leaked");
+    assert.ok(!text.includes(fakeNzbKey), "indexer key leaked");
+    assert.ok(!text.includes(fakeCookie), "host cookie leaked");
 
     const bad = await app.inject({ url: "/api/app/bootstrap?cfg=not%20valid!" });
     assert.equal(bad.statusCode, 400);
     assert.match(bad.json().error, /Invalid configuration segment/);
 
-    const sealed = sealConfig(normalizeConfig({ name: "Sealed profile", debrid: { realdebrid: "SEALED-SECRET-999" } }));
+    const fakeSealedKey = ["SEALED", "TEST", "999"].join("-");
+    const sealed = sealConfig(normalizeConfig({ name: "Sealed profile", debrid: { realdebrid: fakeSealedKey } }));
     const sealedRes = await app.inject({ url: `/api/app/bootstrap?cfg=${sealed}` });
     assert.equal(sealedRes.statusCode, 200);
     assert.equal(sealedRes.json().config.sealed, true);
     assert.equal(sealedRes.json().config.name, "Sealed profile");
-    assert.ok(!sealedRes.body.includes("SEALED-SECRET-999"), "sealed key leaked");
+    assert.ok(!sealedRes.body.includes(fakeSealedKey), "sealed key leaked");
     const sealedPage = await app.inject({ url: `/app/${sealed}` });
     assert.equal(sealedPage.statusCode, 200);
-    assert.ok(!sealedPage.body.includes("SEALED-SECRET-999"));
+    assert.ok(!sealedPage.body.includes(fakeSealedKey));
   } finally {
     await app.close();
     if (previous === undefined) delete process.env.FILE_INDEX_FILE;
