@@ -1,5 +1,6 @@
 import { VERSION } from "../version.js";
 import { timingSafeEqual } from "node:crypto";
+import { stat } from "node:fs/promises";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import {
   ConfigError,
@@ -296,15 +297,34 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   const presets = selectPresets(process.env.FILE_INDEX_PRESETS);
   let indexState: FileIndexState | undefined;
   let indexLoadedAt = 0;
+  let indexMtime: number | undefined;
   let indexTimer: ReturnType<typeof setInterval> | undefined;
   let initialRefresh: ReturnType<typeof setTimeout> | undefined;
-  // Re-read periodically so an index built by `npm run index:files` in another
-  // process shows up without restarting the server.
-  const getIndex = async (): Promise<FileIndexState> => {
-    if (indexState && Date.now() - indexLoadedAt < 30_000) return indexState;
+  const indexMtimeOf = async (): Promise<number | undefined> => {
+    try {
+      return (await stat(indexFile)).mtimeMs;
+    } catch {
+      return undefined;
+    }
+  };
+  const reloadIndexState = async (): Promise<FileIndexState> => {
     indexState = await loadFileIndex(indexFile);
+    indexMtime = await indexMtimeOf();
     indexLoadedAt = Date.now();
     return indexState;
+  };
+  // Re-read periodically so an index built by `npm run index:files` in another
+  // process shows up without restarting the server. Keep the existing entry objects (and the
+  // per-entry search-doc cache) when the file has not changed; rebuilding 100k docs every 30 s
+  // caused multi-second cold searches.
+  const getIndex = async (): Promise<FileIndexState> => {
+    if (indexState && Date.now() - indexLoadedAt < 30_000) return indexState;
+    const mtime = await indexMtimeOf();
+    if (indexState && mtime !== undefined && mtime === indexMtime) {
+      indexLoadedAt = Date.now();
+      return indexState;
+    }
+    return reloadIndexState();
   };
 
   // The last refresh, summarised per source, for the public index health view.
@@ -1682,7 +1702,7 @@ ${items
         indexFile,
         { presets },
       );
-      indexState = await loadFileIndex(indexFile);
+      await reloadIndexState();
       recordRefresh(report, started);
       sendJson(reply, report);
     } catch (error) {
@@ -1796,7 +1816,7 @@ ${items
           indexFile,
           { presets },
         );
-        indexState = await loadFileIndex(indexFile);
+        await reloadIndexState();
         recordRefresh(report, started);
         logger.info(
           { total: report.total, added: report.added, sources: report.sources.length },
