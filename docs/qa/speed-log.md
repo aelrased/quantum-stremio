@@ -2,6 +2,47 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-17 — v1.13.8 UI/UX release verification
+
+Deployed v1.13.8 (`fd795c5`); live health/manifest version **1.13.8**; public GHCR tags
+`1.13.8` / `1.13` / `latest` verified; GitHub release published. Android download matches the
+built debug APK (150,518 bytes, versionName 1.1.0).
+
+Deep smoke (`npm run smoke -- https://qntm.sh --deep`), exact output:
+
+```
+> quantum-stremio@1.13.8 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (80 ms)
+ok    manifest is a valid Stremio manifest (19 ms)
+ok    configure page renders with its scripts under a strict CSP (158 ms)
+ok    file search, status, privacy and OpenSearch pages render (905 ms)
+ok    API endpoints answer and reject bad input (111 ms)
+ok    rate limit headers are present (20 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (279 ms)
+ok    streams for The Matrix (public sources) (552 ms)
+ok    no public source fails every request (656 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (632 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (122 ms)
+ok    a file preview loads (81 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+Measured budgets:
+
+- Configure page + assets: **181,710 / 200,000 bytes (90.9%)** PASS (+770 B; issue #18).
+- PWA `/app`: page weight **229,296 / 250,000 bytes (91.7%)** PASS (+1,131 B; issue #18);
+  TTI proxy **979 / 2,000 ms**; player start proxy **979 / 2,500 ms** — all PASS.
+- Initial `/health` sample (uptime ~23 s, 0 server errors): files route p95 **549 ms** (≤ 2 s),
+  streams route p95 **2,126 ms** (cold p95 ≤ 12 s), all 8 public sources 0% errors.
+- Live mobile checks at 390×844: header links all visible (44 px tall), file host/quality chips
+  `nowrap` on one row, PWA poster image z-index 1 over fallback z-index 0, year label single
+  (`2026`), placeholder shortened, first poster row title clear of the tab bar.
+
+Verdict: **all measured budgets pass, 12/12 deep smoke checks**. Release QA note:
+`releases/v1.13.8.md`.
+
 ## 2026-12-17 — nightly budget patrol
 
 Patrol time: `2026-12-17T05:06Z`. Live version: **1.13.7** (`uptimeSeconds 2593` at health fetch,
