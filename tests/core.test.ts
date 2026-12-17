@@ -1035,6 +1035,99 @@ test("resolving a torrent asks the attached providers' cache first and tries a c
   assert.ok(!seen.some((url) => url.includes("/torrents/mylist")), "TorBox was not asked to download it");
 });
 
+test("TorBox cache checks retry rate limits and return cached files", async () => {
+  const { torboxProvider, resetTorboxCachesForTests } = await import("../src/debrid/torbox.js");
+  const { HttpError } = await import("../src/core/http.js");
+  resetTorboxCachesForTests();
+  const hash = "ab".repeat(20);
+  let calls = 0;
+  const http = {
+    json: async (url: string) => {
+      calls += 1;
+      if (calls === 1) throw new HttpError("HTTP 429", 429, "", url, new Headers({ "retry-after": "0" }));
+      return {
+        success: true,
+        data: [{ hash: hash.toUpperCase(), files: [{ id: 1, name: "Matrix.1999.1080p.mkv", size: 1234 }] }],
+      };
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const map = await torboxProvider.checkCached([hash], { http, logger, key: "TBKEY", baseUrl: "https://qntm.sh" });
+  assert.equal(calls, 2, "429 is retried once");
+  assert.equal(map.get(hash)?.cached, true);
+  assert.equal(map.get(hash)?.files?.[0]?.id, 1);
+});
+
+test("TorBox does not add a torrent twice when the cached-only add rejects the key", async () => {
+  const { torboxProvider, resetTorboxCachesForTests } = await import("../src/debrid/torbox.js");
+  const { HttpError } = await import("../src/core/http.js");
+  resetTorboxCachesForTests();
+  const calls: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      calls.push(url);
+      if (url.includes("/torrents/mylist")) return { success: true, data: [] };
+      if (url.includes("/torrents/createtorrent")) {
+        throw new HttpError("HTTP 401", 401, "bad key", url, new Headers());
+      }
+      return {};
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const hash = "c".repeat(40);
+  const candidate = {
+    key: `t:${hash}`,
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    parsed: parseReleaseName("The.Matrix.1999.1080p.BluRay.x264-GRP"),
+    protocol: "torrent" as const,
+    sourceId: "test",
+    sourceLabel: "Test",
+    infoHash: hash,
+  };
+  await assert.rejects(
+    torboxProvider.resolve(
+      candidate,
+      { type: "movie", title: "The Matrix" },
+      { http, logger, key: "bad", baseUrl: "https://qntm.sh" },
+      { timeoutMs: 5_000 },
+    ),
+    /HTTP 401/,
+  );
+  assert.equal(calls.filter((url) => url.includes("/torrents/createtorrent")).length, 1);
+});
+
+test("TorBox web downloads send application/x-www-form-urlencoded", async () => {
+  const { webDownloadLink, resetTorboxCachesForTests } = await import("../src/debrid/torbox.js");
+  resetTorboxCachesForTests();
+  let createdBody: unknown;
+  const http = {
+    json: async (url: string, opts?: { body?: unknown }) => {
+      if (url.includes("/webdl/createwebdownload")) {
+        createdBody = opts?.body;
+        return { success: true, data: { webdownload_id: 9 } };
+      }
+      if (url.includes("/webdl/mylist")) {
+        return {
+          success: true,
+          data: { download_present: true, files: [{ id: 3, name: "Scene.1080p.mp4", size: 4321 }] },
+        };
+      }
+      if (url.includes("/webdl/requestdl")) return { success: true, data: "https://cdn.torbox.example/Scene.mp4" };
+      return {};
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const resolved = await webDownloadLink(
+    { http, logger, key: "TB", baseUrl: "https://qntm.sh" },
+    "https://gofile.io/d/x",
+    5_000,
+  );
+  assert.ok(createdBody instanceof URLSearchParams, "form fields are urlencoded");
+  assert.equal(createdBody.get("link"), "https://gofile.io/d/x");
+  assert.equal(resolved?.url, "https://cdn.torbox.example/Scene.mp4");
+  assert.equal(resolved?.provider, "torbox");
+});
+
 test("auto-cache hands a release to the attached providers that do not have it cached yet", async () => {
   const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
   resetWarmCacheForTests();

@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **TorBox integration:** cache checks now retry `429`/`503` with `Retry-After` (so cached TorBox
+  releases are not missed during rate limits), cached-only adds only fall through on
+  `DOWNLOAD_NOT_CACHED` instead of duplicating requests on auth/other errors, web-download
+  creation sends the documented `application/x-www-form-urlencoded` body, hashes are normalised
+  case-insensitively, and completion relies on TorBox's presence/finished flags rather than the
+  unreliable `completed` download state.
+
 ### Added
 
 - **Companion PWA player keyboard and TV-remote controls:** Space/K or MediaPlayPause toggles
