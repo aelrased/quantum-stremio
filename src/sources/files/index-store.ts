@@ -266,23 +266,36 @@ function ensureLanguages(doc: SearchDoc, entry: FileIndexEntry): void {
   doc.multi = multi;
 }
 
-/** Edit distance ≤ max (Levenshtein with early exit), for typo tolerance. */
-function withinEdits(a: string, b: string, max: number): boolean {
-  if (Math.abs(a.length - b.length) > max) return false;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    let best = i;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      const value = Math.min((prev[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
-      row.push(value);
-      if (value < best) best = value;
+/**
+ * True when `a` and `b` are within one edit (insert, delete or substitute). Allocation-free:
+ * the typo fallback scans every token of 100k entries, where array-allocating Levenshtein cost
+ * seconds on the live index.
+ */
+function withinOneEdit(a: string, b: string): boolean {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (a === b) return true;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < la && j < lb) {
+    if (a.charCodeAt(i) === b.charCodeAt(j)) {
+      i += 1;
+      j += 1;
+      continue;
     }
-    if (best > max) return false;
-    prev = row;
+    edits += 1;
+    if (edits > 1) return false;
+    if (la > lb) i += 1;
+    else if (lb > la) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
   }
-  return (prev[b.length] ?? max + 1) <= max;
+  if (i < la || j < lb) edits += 1;
+  return edits <= 1;
 }
 
 function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
@@ -292,7 +305,7 @@ function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
   if (token.length >= 2 && doc.tokens.some((t) => t.startsWith(token))) return 0.9;
   if (fuzzy && token.length >= 5) {
     // One edit only: distance 2 lets "inception" match the release group "iNTENTiON".
-    if (doc.tokens.some((t) => t.length >= 4 && withinEdits(token, t, 1))) return 0.7;
+    if (doc.tokens.some((t) => t.length >= 4 && withinOneEdit(token, t))) return 0.7;
   }
   return 0;
 }
