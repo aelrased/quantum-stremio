@@ -10,8 +10,13 @@ and current status.
   the deep-smoke page-render check took 11.86 s on one run. Budget: file search ≤ 2 s.
 - **Likely cause:** cold live-source fan-out / request during the 100k-entry file-index refresh
   competing for CPU; warm index searches are far below budget. Not a confirmed root cause yet.
-- **Status:** open regression candidate (issue #10); captured in `speed-log.md`; needs a dedicated cold
-  profile/reproduction before changing behavior. Warm smoke budget check remains green.
+- **Update (v1.13.2/v1.13.3):** two code fixes landed: (1) mtime-aware file-index state so 100k
+  entry objects/doc caches are reused until the index file changes; (2) allocation-free
+  within-one-edit typo fallback. Post-deploy smoke page-render check dropped from ~11.9 s to
+  530 ms; local live-index cold no-match search 388 ms. One unexplained 11.15 s `/files` request
+  still appeared in the first seconds after container start (median 30 ms, 8 requests), so issue
+  #10 remains open for a clean deployed observation window.
+- **Status:** open regression candidate (issue #10); profile any remaining slow `/files` query.
 
 ## 2026-12-17 — TorBox integration contract gaps (fixed v1.13.1, PR #7)
 

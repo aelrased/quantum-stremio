@@ -2,6 +2,17 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-17 — v1.13.3 post-fix re-measure (Q1.1 follow-up, issue #10)
+
+- Deployed v1.13.3 (`c4b8f7c`); live health/manifest version 1.13.3; public GHCR tags verified.
+- `npm run smoke -- https://qntm.sh --deep`: **12/12 passed**; file-search/status/privacy page
+  render check **530 ms** (was ~11.9 s on cold v1.13.2), performance budget check 783 ms,
+  PWA budgets 127 ms.
+- Local live-index copy benchmark: load 416 ms; cold `searchFileIndex("matrix")` **388 ms**
+  (allocation-free within-one-edit fallback) vs fuzzy arrays previously multi-second live.
+- `/status` immediately after start: one 11.15 s `/files` request (median 30 ms, 8 requests);
+  query/path unknown, issue #10 stays open for a clean observation window.
+
 ## 2026-12-17 — v1.13.1 baseline refresh (Q1.1 / Q1.4 / Q6.2)
 
 Environment: v1.13.1 (`611b6c2`), production image Node 25, deployed `ultra`; local checks on macOS
