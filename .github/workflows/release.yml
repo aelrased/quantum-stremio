@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Package visibility is set once in GitHub package settings; the API cannot change it.
   IMAGE: ghcr.io/amiriteorg/quantum-stremio
 
 jobs:
@@ -65,15 +66,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - name: Check GHCR package visibility
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh api --method PATCH /orgs/amiriteorg/packages/container/quantum-stremio \
-            -f visibility=public --jq '{name,visibility}'; then
-            echo "::warning::Set the amiriteorg/quantum-stremio package to public in GitHub package settings (repo tokens cannot change org package visibility)."
-          fi
 
   github-release:
     name: GitHub release
