@@ -1,6 +1,6 @@
 {
   "name": "quantum-stremio",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "description": "One Stremio addon for torrents, Usenet, anime, public-domain film and file hosts, with multi-debrid playback.",
   "keywords": [
     "stremio",
