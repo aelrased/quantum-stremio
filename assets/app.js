@@ -851,10 +851,87 @@
       }
       state.playerCleanup = null;
     }
+    function togglePlay() {
+      if (video.paused) {
+        video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+    }
+    function changeVolume(delta) {
+      const next = Math.max(0, Math.min(1, (Number(video.volume) || 0) + delta));
+      video.volume = next;
+      video.muted = next === 0;
+      toast(`Volume ${Math.round(next * 100)}%`);
+    }
+    function toggleFullscreen() {
+      const box = root.querySelector(".player-box") || video;
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      } else {
+        box.requestFullscreen?.().catch(() => {});
+      }
+    }
     function onKeydown(event) {
-      if (event.key === "Escape") {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (/^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = event.key;
+      if (key === "Escape") {
         event.preventDefault();
         cleanup();
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (key === " " || key === "k" || key === "K" || key === "MediaPlayPause") {
+        event.preventDefault();
+        togglePlay();
+        return;
+      }
+      if (key === "MediaPlay") {
+        event.preventDefault();
+        video.play().catch(() => {});
+        return;
+      }
+      if (key === "MediaPause") {
+        event.preventDefault();
+        video.pause();
+        return;
+      }
+      if (key === "ArrowLeft" || key === "ArrowRight") {
+        event.preventDefault();
+        const delta = (key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 30 : 10);
+        const duration = Number(video.duration);
+        const current = Number(video.currentTime) || 0;
+        let next = current + delta;
+        if (next < 0) next = 0;
+        if (Number.isFinite(duration) && duration > 0) next = Math.min(duration, next);
+        try {
+          video.currentTime = next;
+          if (!event.repeat) toast(`Seek ${formatDuration(next)}`);
+        } catch {
+          // Some streams are not seekable.
+        }
+        return;
+      }
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        event.preventDefault();
+        changeVolume(key === "ArrowUp" ? 0.05 : -0.05);
+        return;
+      }
+      if (key === "m" || key === "M") {
+        event.preventDefault();
+        video.muted = !video.muted;
+        toast(video.muted ? "Muted" : "Unmuted");
+        return;
+      }
+      if (key === "f" || key === "F") {
+        event.preventDefault();
+        toggleFullscreen();
       }
     }
     function applyStart() {

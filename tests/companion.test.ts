@@ -202,6 +202,25 @@ test("companion PWA shell, manifest, service worker and assets are served under 
   }
 });
 
+test("companion PWA player exposes resume persistence and keyboard/TV-remote controls", async () => {
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  try {
+    const js = await app.inject({ url: "/assets/app.js" });
+    assert.equal(js.statusCode, 200);
+    const script = js.body;
+    assert.match(script, /quantum:app:continue/, "continue-watching store is local");
+    assert.match(script, /pendingResume/, "resume handoff picks the matching result");
+    assert.match(script, /MediaPlayPause/);
+    assert.match(script, /MediaPlay/);
+    assert.match(script, /ArrowLeft/);
+    assert.match(script, /ArrowRight/);
+    assert.match(script, /video\.volume/);
+    assert.match(script, /requestFullscreen/);
+  } finally {
+    await app.close();
+  }
+});
+
 test("companion bootstrap reports capabilities without leaking keys and validates the config segment", async () => {
   const fixture = indexFixture();
   const previous = process.env.FILE_INDEX_FILE;

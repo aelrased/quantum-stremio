@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Companion PWA player keyboard and TV-remote controls:** Space/K or MediaPlayPause toggles
+  playback, MediaPlay/MediaPause work directly, Left/Right seek 10 s (Shift: 30 s), Up/Down adjust
+  volume, M mutes and F toggles fullscreen. Existing client-side resume memory and handoff are
+  covered by the PWA smoke assertions.
+
 ### Changed
 
 - Configure → Advanced → Releases cached ahead now states the privacy posture: auto-cache runs in
