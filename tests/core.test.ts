@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   normalizeConfig,
@@ -1228,8 +1229,16 @@ test("opt-in debrid library items join stream searches as cached releases", asyn
   resetLibrarySearchCacheForTests();
 });
 
-test("the configure page exposes the auto-cache limit setting", async () => {
+test("the configure page exposes the auto-cache limit setting with its privacy note", async () => {
   const { configurePage } = await import("../src/server/pages.js");
   const html = configurePage(normalizeConfig({}), "https://qntm.sh");
   assert.ok(html.includes('id="autoCacheLimit"'));
+  assert.match(html, /nothing is stored on the Quantum server/i);
+  const script = readFileSync(new URL("../assets/configure.js", import.meta.url), "utf8");
+  assert.ok(script.includes("autoCacheLimit"), "configure.js serializes the limit");
+  const roundTrip = decodeConfig(
+    encodeConfig(normalizeConfig({ debrid: { torbox: "TBKEY" }, playback: { autoCache: false, autoCacheLimit: 0 } })),
+  );
+  assert.equal(roundTrip.playback?.autoCache, false);
+  assert.equal(roundTrip.playback?.autoCacheLimit, 0, "0 turns auto-cache off and survives the link");
 });
