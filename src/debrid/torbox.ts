@@ -92,13 +92,9 @@ async function myList(ctx: DebridContext, id?: string): Promise<TorboxItem[]> {
 
 function isReady(item: TorboxItem): boolean {
   const state = (item.download_state ?? "").toLowerCase();
-  return (
-    item.download_finished === true ||
-    item.download_present === true ||
-    state === "completed" ||
-    state === "cached" ||
-    state === "finished"
-  );
+  // TorBox documents that `download_state: completed` is not a reliable completion flag;
+  // rely on the explicit presence/finished booleans, or the cached state.
+  return item.download_finished === true || item.download_present === true || state === "cached";
 }
 
 function toCachedFile(file: TorboxFile): CachedFile {
@@ -120,21 +116,18 @@ async function createTorrent(ctx: DebridContext, magnet: string, cachedOnly: boo
   form.append("allow_zip", "false");
   if (cachedOnly) form.append("add_only_if_cached", "true");
   await pace(`tb:${ctx.key}`, 160);
-  const envelope = await ctx.http.json<TorboxEnvelope<{ torrent_id?: number; id?: number }>>(
-    `${BASE}/torrents/createtorrent`,
-    {
-      method: "POST",
-      headers: headers(ctx.key),
-      body: form,
-      timeoutMs: 30_000,
-      signal: ctx.signal,
-    },
-  );
-  if (envelope.success === false) {
-    throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "create failed"}`);
-  }
-  const id = envelope.data?.torrent_id ?? envelope.data?.id;
+  const data = await request<{ torrent_id?: number; id?: number }>(ctx, "/torrents/createtorrent", {
+    method: "POST",
+    body: form,
+    timeoutMs: 30_000,
+  });
+  const id = data?.torrent_id ?? data?.id;
   return id !== undefined ? String(id) : undefined;
+}
+
+function isNotCached(error: unknown): boolean {
+  if (error instanceof HttpError && error.status === 404) return true;
+  return /DOWNLOAD_NOT_CACHED|not cached/i.test(error instanceof Error ? error.message : String(error));
 }
 
 /**
@@ -146,11 +139,12 @@ async function createTorrentAsync(ctx: DebridContext, magnet: string): Promise<s
   form.append("magnet", magnet);
   form.append("seed", "3");
   form.append("allow_zip", "false");
-  const data = await request<{ torrent_id?: number; id?: number }>(ctx, "/torrents/asynccreatetorrent", {
+  const data = await request<{ torrent_id?: number; id?: number } | null>(ctx, "/torrents/asynccreatetorrent", {
     method: "POST",
     body: form,
     timeoutMs: 30_000,
   });
+  // TorBox documents that this endpoint returns no torrent id; it is fire-and-forget.
   const id = data?.torrent_id ?? data?.id;
   return id !== undefined ? String(id) : undefined;
 }
@@ -182,8 +176,10 @@ async function addTorrent(ctx: DebridContext, magnet: string): Promise<string> {
   try {
     const cached = await createTorrent(ctx, magnet, true);
     if (cached) return cached;
-  } catch {
-    // DOWNLOAD_NOT_CACHED (404): fall through and add it normally.
+  } catch (error) {
+    // Only DOWNLOAD_NOT_CACHED (404) falls through to a normal add; auth/rate-limit
+    // failures must surface instead of issuing a duplicate request.
+    if (!isNotCached(error)) throw error;
   }
   const id = await createTorrent(ctx, magnet, false);
   if (!id) throw new Error("TorBox did not return a torrent id");
@@ -225,7 +221,7 @@ async function resolveTorrent(
   ctx: DebridContext,
   opts: DebridResolveOptions,
 ): Promise<ResolvedLink> {
-  const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+  const hash = (candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "") ?? "").toLowerCase();
   const magnet =
     candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
   if (!hash || !magnet) throw new Error("TorBox needs an info hash or magnet");
@@ -275,20 +271,12 @@ async function createUsenet(ctx: DebridContext, candidate: Candidate): Promise<s
   }
   form.append("post_processing", "-1");
   await pace(`tb:${ctx.key}`, 160);
-  const envelope = await ctx.http.json<TorboxEnvelope<{ usenetdownload_id?: number; usenet_id?: number; id?: number }>>(
-    `${BASE}/usenet/createusenetdownload`,
-    {
-      method: "POST",
-      headers: headers(ctx.key),
-      body: form,
-      timeoutMs: 40_000,
-      signal: ctx.signal,
-    },
+  const data = await request<{ usenetdownload_id?: number; usenet_id?: number; id?: number }>(
+    ctx,
+    "/usenet/createusenetdownload",
+    { method: "POST", body: form, timeoutMs: 40_000 },
   );
-  if (envelope.success === false) {
-    throw new Error(`TorBox usenet: ${envelope.detail ?? envelope.error ?? "create failed"}`);
-  }
-  const id = envelope.data?.usenetdownload_id ?? envelope.data?.usenet_id ?? envelope.data?.id;
+  const id = data?.usenetdownload_id ?? data?.usenet_id ?? data?.id;
   return id !== undefined ? String(id) : undefined;
 }
 
@@ -367,23 +355,15 @@ export async function webDownloadLink(
   link: string,
   timeoutMs = 75_000,
 ): Promise<ResolvedLink | undefined> {
-  const form = new FormData();
-  form.append("link", link);
+  // TorBox documents this endpoint as application/x-www-form-urlencoded.
+  const form = new URLSearchParams({ link });
   await pace(`tb:${ctx.key}`, 160);
-  const created = await ctx.http.json<TorboxEnvelope<{ webdownload_id?: number; web_id?: number; id?: number }>>(
-    `${BASE}/webdl/createwebdownload`,
-    {
-      method: "POST",
-      headers: headers(ctx.key),
-      body: form,
-      timeoutMs: 40_000,
-      signal: ctx.signal,
-    },
+  const created = await request<{ webdownload_id?: number; web_id?: number; id?: number }>(
+    ctx,
+    "/webdl/createwebdownload",
+    { method: "POST", body: form, timeoutMs: 40_000 },
   );
-  if (created.success === false) {
-    throw new Error(`TorBox web download: ${created.detail ?? created.error ?? "create failed"}`);
-  }
-  const rawId = created.data?.webdownload_id ?? created.data?.web_id ?? created.data?.id;
+  const rawId = created?.webdownload_id ?? created?.web_id ?? created?.id;
   if (rawId === undefined) throw new Error("TorBox did not return a web download id");
   const id = String(rawId);
   const deadline = Date.now() + Math.max(20_000, timeoutMs);
@@ -431,7 +411,7 @@ export const torboxProvider: DebridProvider = {
       return;
     }
     if (candidate.protocol !== "torrent") return;
-    const hash = candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "");
+    const hash = (candidate.infoHash ?? extractHashFromMagnet(candidate.magnet ?? "") ?? "").toLowerCase();
     const magnet =
       candidate.magnet ?? (hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(candidate.title)}` : undefined);
     if (!hash || !magnet) return;
@@ -451,15 +431,11 @@ export const torboxProvider: DebridProvider = {
       const batch = hashes.slice(i, i + 50);
       try {
         await pace(`tb:${ctx.key}`, 140);
-        const envelope = await ctx.http.json<
-          TorboxEnvelope<Array<{ hash?: string; files?: TorboxFile[] }> | Record<string, { files?: TorboxFile[] }>>
-        >(`${BASE}/torrents/checkcached?hash=${encodeURIComponent(batch.join(","))}&format=list&list_files=true`, {
-          headers: headers(ctx.key),
+        const data = await request<
+          Array<{ hash?: string; files?: TorboxFile[] }> | Record<string, { files?: TorboxFile[] } | null> | null
+        >(ctx, `/torrents/checkcached?hash=${encodeURIComponent(batch.join(","))}&format=list&list_files=true`, {
           timeoutMs: 9_000,
-          signal: ctx.signal,
         });
-        if (envelope.success === false) continue;
-        const data = envelope.data;
         if (Array.isArray(data)) {
           for (const item of data) {
             if (!item.hash) continue;
@@ -472,11 +448,12 @@ export const torboxProvider: DebridProvider = {
           }
         } else if (data && typeof data === "object") {
           for (const [rawHash, value] of Object.entries(data)) {
+            if (!value || typeof value !== "object") continue;
             const hash = rawHash.toLowerCase();
-            if (value?.files?.length) cachedFiles.set(hash, value.files);
+            if (value.files?.length) cachedFiles.set(hash, value.files);
             out.set(hash, {
               cached: true,
-              ...(value?.files?.length ? { files: value.files.map(toCachedFile) } : {}),
+              ...(value.files?.length ? { files: value.files.map(toCachedFile) } : {}),
             });
           }
         }
