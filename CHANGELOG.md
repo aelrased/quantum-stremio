@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **File-search typo fallback speed:** the fuzzy fallback now uses an allocation-free
+  within-one-edit check instead of allocating Levenshtein arrays for every token of every entry,
+  cutting the 100k-entry cold no-match search from seconds to sub-second locally.
+
 ## [1.13.2] - 2026-12-17
 
 ### Fixed
