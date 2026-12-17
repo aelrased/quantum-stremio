@@ -514,6 +514,79 @@ test("home rows proxy posters and only add adult file rows in 18+ mode", async (
   }
 });
 
+test("home file rows classify episode files as series and carry one release label", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "quantum-home-types-"));
+  const path = join(dir, "index.json");
+  const now = Date.now();
+  writeFileSync(
+    path,
+    JSON.stringify({
+      v: 1,
+      updatedAt: now,
+      entries: [
+        {
+          url: "https://filejoker.net/episode001/Show.Name.S01E02.1080p.WEB-DL.mkv",
+          title: "Show.Name.S01E02.1080p.WEB-DL.mkv",
+          hoster: "filejoker",
+          source: "RlsBB TV",
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/movie0001/Film.Name.2024.1080p.BluRay.mkv",
+          title: "Film.Name.2024.1080p.BluRay.mkv",
+          hoster: "filejoker",
+          source: "RlsBB Movies",
+          addedAt: now - 1,
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const previous = process.env.FILE_INDEX_FILE;
+  process.env.FILE_INDEX_FILE = path;
+  const app = buildServer({
+    http: fakeHttp(() => ({})),
+    logger,
+    envConfig: normalizeConfig({ anime: { enabled: false } }),
+  });
+  try {
+    const res = await app.inject({ url: "/api/app/home" });
+    assert.equal(res.statusCode, 200);
+    const row = res.json().rows.find((entry: { id: string }) => entry.id === "new-files");
+    assert.ok(row, "new files row missing");
+    const episode = row.items.find((item: { name: string }) => item.name.includes("Show.Name"));
+    const film = row.items.find((item: { name: string }) => item.name.includes("Film.Name"));
+    assert.equal(episode?.type, "series");
+    assert.equal(film?.type, "movie");
+    assert.equal(film?.year, "2024");
+    assert.equal(film?.releaseInfo, "1080p");
+    const js = await app.inject({ url: "/assets/app.js" });
+    assert.match(js.body, /releaseInfo.*!==.*item\.year/, "home cards suppress duplicate year · year labels");
+  } finally {
+    await app.close();
+    if (previous === undefined) delete process.env.FILE_INDEX_FILE;
+    else process.env.FILE_INDEX_FILE = previous;
+  }
+});
+
+test("PWA poster fallbacks stay behind loaded images and adult badges", async () => {
+  const app = buildServer({
+    http: fakeHttp(() => ({})),
+    logger,
+    envConfig: normalizeConfig({ anime: { enabled: false } }),
+  });
+  try {
+    const css = await app.inject({ url: "/assets/app.css" });
+    assert.equal(css.statusCode, 200);
+    assert.match(css.body, /\.media-poster img \{[^}]*z-index: 1/);
+    assert.match(css.body, /\.poster-wrap \.result-poster-img \{[^}]*z-index: 1/);
+    assert.match(css.body, /\.media-poster \.poster-fallback \{[^}]*z-index: 0/);
+    assert.match(css.body, /\.blur-badge \{[^}]*z-index: 2/);
+  } finally {
+    await app.close();
+  }
+});
+
 test("FileJoker browser cookie counts as a host login", () => {
   const config = normalizeConfig({ files: { hosters: { filejoker: { cookie: "xfss=abc" } } } });
   assert.equal(hosterHasLogin("filejoker", config), true);

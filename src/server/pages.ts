@@ -1009,7 +1009,6 @@ export function filesPage(
     ${hoster ? `<input type="hidden" name="h" value="${esc(hoster)}"/>` : ""}
     ${quality ? `<input type="hidden" name="quality" value="${esc(quality)}"/>` : ""}
     ${kind ? `<input type="hidden" name="type" value="${esc(kind)}"/>` : ""}
-  ${lang ? `<input type="hidden" name="lang" value="${esc(lang)}"/>` : ""}
     ${lang ? `<input type="hidden" name="lang" value="${esc(lang)}"/>` : ""}
     <label class="hint m0" for="sort">Sort</label>
     <select id="sort" name="sort" data-autosubmit>
@@ -1043,7 +1042,7 @@ export function filesPage(
 </form>
 <div class="recent-searches" id="recent-searches" aria-live="polite"></div>
 ${modeBar}
-<nav class="chips" aria-label="Filter by host">${chips}</nav>
+<nav class="chips hosts" aria-label="Filter by host">${chips}</nav>
 <nav class="chips filters" aria-label="Filter by quality and type">
   ${[
     ["", "Any quality"],

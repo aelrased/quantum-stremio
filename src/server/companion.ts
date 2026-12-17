@@ -871,7 +871,7 @@ function entryHomeItem(base: string, entry: FileIndexEntry, adult: boolean): Com
   return {
     id: shortHash(entry.url, 12),
     name,
-    type: "movie",
+    type: parsed.season !== undefined || parsed.episode !== undefined ? "series" : "movie",
     ...(poster ? { poster } : {}),
     ...(parsed.year ? { year: String(parsed.year) } : {}),
     ...(parsed.quality ? { releaseInfo: parsed.quality } : {}),

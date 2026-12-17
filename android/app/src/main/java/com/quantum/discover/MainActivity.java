@@ -30,9 +30,11 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
@@ -44,6 +46,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Serializable;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -89,9 +92,13 @@ public class MainActivity extends Activity {
     private EditText baseInput;
     private EditText installInput;
     private CheckBox adultBox;
+    private RadioButton mediaRadio;
+    private RadioButton filesRadio;
     private Button searchButton;
     private TextView statusView;
     private TextView emptyView;
+    private ProgressBar progressBar;
+    private int searchSeq = 0;
     private LinearLayout setupPanel;
     private ResultAdapter adapter;
     private ListView listView;
@@ -107,8 +114,60 @@ public class MainActivity extends Activity {
         installLink = prefs.getString("install", "");
         adultConfirmed = prefs.getBoolean("adult-confirmed", false);
         setContentView(buildUi());
-        // Start with something useful instead of an empty screen.
-        search();
+        if (state != null) {
+            restoreUi(state);
+        } else {
+            // Start with something useful instead of an empty screen.
+            search();
+        }
+    }
+
+    private void restoreUi(Bundle state) {
+        String query = state.getString("query", "");
+        searchInput.setText(query);
+        boolean files = state.getBoolean("files", false);
+        filesMode = files;
+        if (files) filesRadio.setChecked(true);
+        else mediaRadio.setChecked(true);
+        adultBox.setChecked(state.getBoolean("adult", false));
+        boolean searched = state.getBoolean("searched", false);
+        @SuppressWarnings("deprecation")
+        Serializable saved = state.getSerializable("results");
+        if (searched && saved instanceof ArrayList<?>) {
+            @SuppressWarnings("unchecked")
+            ArrayList<Result> restored = (ArrayList<Result>) saved;
+            results = restored;
+        }
+        if (searched && !results.isEmpty()) {
+            render(new ArrayList<>(results), query, filesMode, adultBox.isChecked());
+        } else if (searched) {
+            render(new ArrayList<>(), query, filesMode, adultBox.isChecked());
+        } else {
+            search();
+        }
+        int index = state.getInt("scrollIndex", 0);
+        int top = state.getInt("scrollTop", 0);
+        listView.post(() -> listView.setSelectionFromTop(index, top));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("query", searchInput == null ? "" : searchInput.getText().toString());
+        outState.putBoolean("files", filesMode);
+        outState.putBoolean("adult", adultBox != null && adultBox.isChecked());
+        String status = statusView == null ? "" : statusView.getText().toString();
+        boolean hasResults = !status.startsWith("Ready")
+                && !status.startsWith("Searching")
+                && !status.startsWith("Could not");
+        outState.putBoolean("searched", hasResults);
+        if (hasResults) {
+            outState.putSerializable("results", new ArrayList<>(results));
+        }
+        if (listView != null && listView.getChildCount() > 0) {
+            outState.putInt("scrollIndex", listView.getFirstVisiblePosition());
+            outState.putInt("scrollTop", listView.getChildAt(0).getTop());
+        }
     }
 
     @Override
@@ -139,6 +198,11 @@ public class MainActivity extends Activity {
         return drawable;
     }
 
+    private int gutterPx() {
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        return dp(widthDp >= 720 ? Math.min(48, Math.max(16, (widthDp - 640) / 2)) : 16);
+    }
+
     private EditText input(String hint) {
         EditText input = new EditText(this);
         input.setHint(hint);
@@ -146,8 +210,10 @@ public class MainActivity extends Activity {
         input.setTextColor(TEXT);
         input.setTextSize(15);
         input.setSingleLine(true);
-        input.setPadding(0, dp(7), 0, dp(7));
-        input.setBackgroundTintList(ColorStateList.valueOf(LINE));
+        input.setGravity(Gravity.CENTER_VERTICAL);
+        input.setPadding(dp(12), 0, dp(12), 0);
+        input.setMinHeight(dp(48));
+        input.setBackground(rounded(CARD, 12, LINE));
         return input;
     }
 
@@ -158,7 +224,7 @@ public class MainActivity extends Activity {
         button.setTextSize(14);
         button.setTextColor(primary ? BG : TEXT);
         button.setTypeface(Typeface.DEFAULT_BOLD);
-        button.setMinHeight(dp(42));
+        button.setMinHeight(dp(48));
         button.setPadding(dp(16), 0, dp(16), 0);
         button.setBackground(rounded(primary ? ACCENT : CARD, 12, primary ? 0 : LINE));
         return button;
@@ -168,12 +234,14 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(16), dp(12), dp(16), dp(10));
+        int gutter = gutterPx();
+        root.setPadding(gutter, dp(12), gutter, dp(10));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                view.setPadding(dp(16), bars.top + dp(12), dp(16), bars.bottom + dp(10));
+                int side = gutterPx();
+                view.setPadding(side, bars.top + dp(12), side, bars.bottom + dp(10));
                 return insets;
             });
         } else {
@@ -187,7 +255,7 @@ public class MainActivity extends Activity {
         titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button settings = button("Setup", false);
         settings.setOnClickListener((v) -> toggleSetup());
-        titleRow.addView(settings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        titleRow.addView(settings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         root.addView(titleRow);
         TextView subtitle = text("Find films, series, files and 18+ content.", 13, MUTED, false);
         subtitle.setPadding(0, dp(1), 0, dp(10));
@@ -220,21 +288,21 @@ public class MainActivity extends Activity {
         modeRow.setPadding(0, dp(4), 0, dp(2));
         RadioGroup modes = new RadioGroup(this);
         modes.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton media = new RadioButton(this);
-        media.setText("Movies & TV");
-        media.setTextColor(TEXT);
-        media.setTextSize(13);
-        media.setId(View.generateViewId());
-        media.setChecked(true);
-        RadioButton files = new RadioButton(this);
-        files.setText("Files");
-        files.setTextColor(TEXT);
-        files.setTextSize(13);
-        files.setId(View.generateViewId());
-        modes.addView(media);
-        modes.addView(files);
+        mediaRadio = new RadioButton(this);
+        mediaRadio.setText("Movies & TV");
+        mediaRadio.setTextColor(TEXT);
+        mediaRadio.setTextSize(13);
+        mediaRadio.setId(View.generateViewId());
+        mediaRadio.setChecked(true);
+        filesRadio = new RadioButton(this);
+        filesRadio.setText("Files");
+        filesRadio.setTextColor(TEXT);
+        filesRadio.setTextSize(13);
+        filesRadio.setId(View.generateViewId());
+        modes.addView(mediaRadio);
+        modes.addView(filesRadio);
         modes.setOnCheckedChangeListener((group, checked) -> {
-            filesMode = checked == files.getId();
+            filesMode = checked == filesRadio.getId();
             searchInput.setHint(filesMode ? "Release name, performer, studio or filename" : "Film or series title");
         });
         modeRow.addView(modes, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -244,6 +312,7 @@ public class MainActivity extends Activity {
         adultBox.setTextColor(WARN);
         adultBox.setTextSize(13);
         adultBox.setButtonTintList(ColorStateList.valueOf(WARN));
+        adultBox.setMinHeight(dp(48));
         adultBox.setOnCheckedChangeListener((button, checked) -> {
             if (adjustingAdult) return;
             if (checked && !adultConfirmed) {
@@ -263,16 +332,27 @@ public class MainActivity extends Activity {
         setupPanel.setVisibility(View.GONE);
         root.addView(setupPanel);
 
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setPadding(0, dp(5), 0, dp(5));
         statusView = text("Ready", 12, MUTED, false);
-        statusView.setPadding(0, dp(5), 0, dp(5));
-        root.addView(statusView);
+        statusView.setPadding(0, 0, dp(8), 0);
+        statusRow.addView(statusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        progressBar.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+        progressBar.setVisibility(View.GONE);
+        statusRow.addView(progressBar, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        root.addView(statusRow);
 
+        FrameLayout content = new FrameLayout(this);
         listView = new ListView(this);
         listView.setDivider(null);
         listView.setDividerHeight(0);
         listView.setSelector(android.R.color.transparent);
         listView.setBackgroundColor(BG);
         listView.setPadding(0, 0, 0, 0);
+        listView.setClipToPadding(false);
         adapter = new ResultAdapter();
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((parent, view, position, id) -> openResult(results.get(position)));
@@ -280,26 +360,28 @@ public class MainActivity extends Activity {
             copy(results.get(position).title);
             return true;
         });
-        root.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        content.addView(listView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         emptyView = text("Search for a title, a studio, a performer or a file name.", 13, MUTED, false);
         emptyView.setGravity(Gravity.CENTER);
-        emptyView.setPadding(dp(24), dp(30), dp(24), dp(20));
+        emptyView.setPadding(dp(24), dp(30), dp(24), dp(30));
         emptyView.setVisibility(View.GONE);
-        root.addView(emptyView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(emptyView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         listView.setEmptyView(emptyView);
+        root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setPadding(0, dp(6), 0, 0);
+        footer.setPadding(0, dp(8), 0, 0);
         Button configure = button("Configure", false);
         configure.setOnClickListener((v) -> openUrl(baseUrl + "/configure"));
         Button install = button("Install in Stremio", false);
         install.setOnClickListener((v) -> installInStremio());
-        LinearLayout.LayoutParams footerButton = new LinearLayout.LayoutParams(0, dp(42), 1);
+        LinearLayout.LayoutParams footerButton = new LinearLayout.LayoutParams(0, dp(48), 1);
         footer.addView(configure, footerButton);
-        LinearLayout.LayoutParams installParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        LinearLayout.LayoutParams installParams = new LinearLayout.LayoutParams(0, dp(48), 1);
         installParams.leftMargin = dp(8);
         footer.addView(install, installParams);
         root.addView(footer);
@@ -337,9 +419,9 @@ public class MainActivity extends Activity {
         save.setOnClickListener((v) -> saveSettings());
         Button configure = button("Configure on web", false);
         configure.setOnClickListener((v) -> openUrl(normalizeBase(baseInput.getText().toString()) + "/configure"));
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(48), 1);
         actions.addView(save, half);
-        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(48), 1);
         half2.leftMargin = dp(8);
         actions.addView(configure, half2);
         panel.addView(actions);
@@ -409,14 +491,19 @@ public class MainActivity extends Activity {
         String query = searchInput.getText().toString().trim();
         boolean files = filesMode;
         boolean adult = adultBox.isChecked();
+        final int seq = ++searchSeq;
         hideKeyboard();
         setLoading(true);
         pool.execute(() -> {
             try {
                 List<Result> found = files ? searchFiles(query, adult) : searchMedia(query);
-                main.post(() -> render(found, query, files, adult));
+                main.post(() -> {
+                    if (seq != searchSeq) return;
+                    render(found, query, files, adult);
+                });
             } catch (Exception error) {
                 main.post(() -> {
+                    if (seq != searchSeq) return;
                     setLoading(false);
                     statusView.setText("Could not search: " + shortError(error));
                     toast("Search failed");
@@ -590,11 +677,17 @@ public class MainActivity extends Activity {
             if (query.isEmpty()) label = "Trending " + label;
         }
         statusView.setText(label + " · " + (baseUrl.replace("https://", "").replace("http://", "")));
+        if (found.isEmpty() && !query.isEmpty()) {
+            emptyView.setText("No results for \"" + query + "\".");
+        } else {
+            emptyView.setText("Search for a title, a studio, a performer or a file name.");
+        }
     }
 
     private void setLoading(boolean loading) {
         searchButton.setEnabled(!loading);
         searchButton.setText(loading ? "…" : "Search");
+        if (progressBar != null) progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
         if (loading) statusView.setText(filesMode ? "Searching the index…" : "Searching Cinemeta…");
     }
 
@@ -664,6 +757,22 @@ public class MainActivity extends Activity {
         return message.length() > 120 ? message.substring(0, 120) : message;
     }
 
+    private static final class ResultHolder {
+        final LinearLayout row;
+        final ImageView image;
+        final TextView title;
+        final TextView subtitle;
+        final TextView hint;
+
+        ResultHolder(LinearLayout row, ImageView image, TextView title, TextView subtitle, TextView hint) {
+            this.row = row;
+            this.image = image;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.hint = hint;
+        }
+    }
+
     private final class ResultAdapter extends BaseAdapter {
         @Override
         public int getCount() {
@@ -683,51 +792,67 @@ public class MainActivity extends Activity {
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             Result result = results.get(position);
-            LinearLayout row = new LinearLayout(MainActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(9), dp(10), dp(9));
-            row.setBackground(rounded(CARD, 14, LINE));
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowParams.bottomMargin = dp(7);
-            row.setLayoutParams(rowParams);
+            ResultHolder holder;
+            if (convertView instanceof LinearLayout && convertView.getTag() instanceof ResultHolder) {
+                holder = (ResultHolder) convertView.getTag();
+            } else {
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(9), dp(10), dp(9));
+                row.setBackground(rounded(CARD, 14, LINE));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowParams.bottomMargin = dp(7);
+                row.setLayoutParams(rowParams);
 
-            ImageView image = new ImageView(MainActivity.this);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setBackgroundColor(Color.rgb(28, 33, 42));
-            image.setClipToOutline(true);
-            image.setContentDescription(result.title);
-            row.addView(image, new LinearLayout.LayoutParams(dp(58), dp(82)));
+                ImageView image = new ImageView(MainActivity.this);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setBackground(rounded(Color.rgb(28, 33, 42), 11, 0));
+                image.setClipToOutline(true);
+                row.addView(image, new LinearLayout.LayoutParams(dp(62), dp(92)));
 
-            LinearLayout copy = new LinearLayout(MainActivity.this);
-            copy.setOrientation(LinearLayout.VERTICAL);
-            copy.setPadding(dp(11), 0, 0, 0);
-            row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                LinearLayout copy = new LinearLayout(MainActivity.this);
+                copy.setOrientation(LinearLayout.VERTICAL);
+                copy.setPadding(dp(12), 0, 0, 0);
+                row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-            TextView title = text(result.title, 14, TEXT, true);
-            title.setMaxLines(2);
-            copy.addView(title);
-            if (result.subtitle != null && !result.subtitle.isEmpty()) {
-                TextView subtitle = text(result.subtitle, 11.5f, MUTED, false);
+                TextView title = text("", 14.5f, TEXT, true);
+                title.setMaxLines(2);
+                copy.addView(title);
+                TextView subtitle = text("", 11.5f, MUTED, false);
                 subtitle.setMaxLines(2);
                 subtitle.setPadding(0, dp(3), 0, 0);
                 copy.addView(subtitle);
-            }
-            if (result.file && result.action != null && !result.action.isEmpty()) {
-                TextView hint = text(result.action, 11, ACCENT, true);
+                TextView hint = text("", 11, ACCENT, true);
                 hint.setPadding(0, dp(4), 0, 0);
                 copy.addView(hint);
-            } else if (!result.file) {
-                TextView hint = text("Open in Stremio", 11, ACCENT, true);
-                hint.setPadding(0, dp(4), 0, 0);
-                copy.addView(hint);
+
+                holder = new ResultHolder(row, image, title, subtitle, hint);
+                row.setTag(holder);
+                convertView = row;
             }
 
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = dp(7);
+            holder.row.setLayoutParams(rowParams);
+            holder.title.setText(result.title);
+            boolean hasSubtitle = result.subtitle != null && !result.subtitle.isEmpty();
+            holder.subtitle.setText(hasSubtitle ? result.subtitle : "");
+            holder.subtitle.setVisibility(hasSubtitle ? View.VISIBLE : View.GONE);
+            String action = result.file
+                    ? (result.action != null ? result.action : "")
+                    : "Open in Stremio";
+            holder.hint.setText(action);
+            holder.hint.setVisibility(action.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.image.setContentDescription(result.title);
+            holder.image.setImageDrawable(null);
+            holder.image.setTag(result.poster);
             if (result.poster != null && !result.poster.isEmpty()) {
-                loadImage(result.poster, image);
+                loadImage(result.poster, holder.image);
             }
-            return row;
+            return holder.row;
         }
     }
 
@@ -759,7 +884,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private static final class Result {
+    private static final class Result implements Serializable {
         final String title;
         final String subtitle;
         final String poster;
