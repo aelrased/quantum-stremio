@@ -768,6 +768,88 @@ async function filejokerCookieResolve(
   return undefined;
 }
 
+export interface FileJokerLoginResult {
+  ok: boolean;
+  captcha: boolean;
+  status: number;
+  cookieHeader?: string;
+  location?: string;
+  dataStatus?: string;
+}
+
+/**
+ * XFileSharing/FileJoker login. The AJAX login answers with `data-status="ok"` / `data-captcha`
+ * markers (or a redirect to the target page) rather than a plain 200; use the login form's own
+ * action and hidden fields, and send `X-Requested-With: XMLHttpRequest` like the web client.
+ */
+export async function filejokerLogin(
+  ctx: { http: HttpClient; signal?: AbortSignal },
+  user: string,
+  password: string,
+  redirectUrl = "https://filejoker.net/",
+): Promise<FileJokerLoginResult> {
+  const jar = cookieJar();
+  const requestText = async (url: string, opts: Parameters<HttpClient["text"]>[1]) => {
+    if (typeof ctx.http.raw === "function") {
+      const response = await ctx.http.raw(url, opts);
+      return { status: response.status, headers: response.headers, body: await response.text().catch(() => "") };
+    }
+    return ctx.http.text(url, opts);
+  };
+  const loginPageResponse = await requestText("https://filejoker.net/login", {
+    headers: { accept: "text/html,application/xhtml+xml" },
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+  });
+  jar.absorb(loginPageResponse.headers);
+  const form = parseDownloadForm(loginPageResponse.body, "https://filejoker.net/login");
+  const fields: Record<string, string> = {
+    ...(form?.fields ?? { op: "login" }),
+    op: "login",
+    redirect: redirectUrl,
+    email: user,
+    login: user,
+    password,
+    recaptcha_response_field: form?.fields.recaptcha_response_field ?? "",
+  };
+  const response = await requestText(form?.action ?? "https://filejoker.net/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "text/html,application/xhtml+xml,application/json",
+      referer: "https://filejoker.net/login",
+      "x-requested-with": "XMLHttpRequest",
+      ...(jar.header() ? { cookie: jar.header() as string } : {}),
+    },
+    body: new URLSearchParams(fields).toString(),
+    timeoutMs: 20_000,
+    signal: ctx.signal,
+    throwOnError: false,
+    redirect: "manual",
+  });
+  jar.absorb(response.headers);
+  const body = response.body;
+  const statusMatch = body.match(/data-status\s*=\s*["']([^"']+)["']/i);
+  const dataStatus = statusMatch?.[1]?.toLowerCase();
+  const location = response.headers.get("location") ?? "";
+  const captcha =
+    /data-captcha\s*=\s*["']?yes/i.test(body) ||
+    /captcha/i.test(location) ||
+    (dataStatus === "bad" && /captcha/i.test(body));
+  const redirectOk = response.status >= 300 && response.status < 400 && !/login|captcha/i.test(location);
+  const xfssSet = /(?:^|,\s*)xfss=[^;,\s]+/i.test(response.headers.get("set-cookie") ?? "");
+  const ok = dataStatus === "ok" || redirectOk || (xfssSet && !captcha && dataStatus !== "bad");
+  return {
+    ok,
+    captcha,
+    status: response.status,
+    ...(jar.header() ? { cookieHeader: jar.header() } : {}),
+    ...(location ? { location } : {}),
+    ...(dataStatus ? { dataStatus } : {}),
+  };
+}
+
 /**
  * FileJoker is an XFileSharing host: a normal account login is enough. There is no API key to copy
  * from the account page, which is why most users have only an email and a password.
@@ -779,59 +861,40 @@ async function filejokerAccountResolve(
   password: string,
 ): Promise<HosterResolved | undefined> {
   const pageUrl = url.toString();
-  const jar = cookieJar();
   const log = ctx.logger;
+  const login = await filejokerLogin(
+    { http: ctx.http, ...(ctx.signal ? { signal: ctx.signal } : {}) },
+    user,
+    password,
+    pageUrl,
+  );
+  const cookieHeader = login.cookieHeader;
   const linkHeaders = (): Record<string, string> => ({
     referer: "https://filejoker.net/",
     origin: "https://filejoker.net",
-    ...(jar.header() ? { cookie: jar.header() as string } : {}),
+    ...(cookieHeader ? { cookie: cookieHeader } : {}),
   });
-  const loginPage = await ctx.http.text("https://filejoker.net/login", {
-    headers: { accept: "text/html,application/xhtml+xml" },
-    timeoutMs: 20_000,
-    signal: ctx.signal,
-    throwOnError: false,
-  });
-  jar.absorb(loginPage.headers);
-  // Use the login form's own fields (it posts `email`, not `login`), and point it back at the page.
-  const form = parseDownloadForm(loginPage.body, "https://filejoker.net/login");
-  const loginFormFound = Boolean(form);
-  const fields: Record<string, string> = {
-    ...(form?.fields ?? { op: "login" }),
-    op: "login",
-    redirect: pageUrl,
-    email: user,
-    login: user,
-    password,
-  };
-  const login = await ctx.http.text(form?.action ?? "https://filejoker.net/login", {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      accept: "text/html,application/xhtml+xml",
-      referer: "https://filejoker.net/login",
-      ...(jar.header() ? { cookie: jar.header() as string } : {}),
-    },
-    body: new URLSearchParams(fields).toString(),
-    timeoutMs: 20_000,
-    signal: ctx.signal,
-    throwOnError: false,
-    redirect: "manual",
-  });
-  jar.absorb(login.headers);
-  const loginCookie = /xfss=/i.test(jar.header() ?? "");
-  const loginLocation = login.headers.get("location") ?? "";
-
+  if (login.captcha) {
+    log?.warn(
+      {
+        hoster: "filejoker",
+        loginStatus: login.status,
+        loginDataStatus: login.dataStatus,
+        loginCaptcha: true,
+      },
+      "filejoker login blocked by captcha — paste a browser session cookie instead",
+    );
+    return undefined;
+  }
   const filePage = await ctx.http.text(pageUrl, {
     headers: {
       accept: "text/html,application/xhtml+xml",
-      ...(jar.header() ? { cookie: jar.header() as string } : {}),
+      ...(cookieHeader ? { cookie: cookieHeader } : {}),
     },
     timeoutMs: 20_000,
     signal: ctx.signal,
     throwOnError: false,
   });
-  jar.absorb(filePage.headers);
   const direct = directDownloadLink(filePage.body, pageUrl);
   if (direct) return { url: direct, headers: linkHeaders() };
 
@@ -845,19 +908,18 @@ async function filejokerAccountResolve(
     attempts += 1;
     // Prefer a form that already names download2; otherwise submit download1 on the first pass.
     const op = step === 0 && form.fields.op === "download1" ? "download1" : "download2";
-    html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, jar.header(), ctx);
+    html = await filejokerForm(pageUrl, form.action, { ...form.fields, op, method_premium: "1" }, cookieHeader, ctx);
     const link = directDownloadLink(html, form.action || pageUrl);
     if (link) return { url: link, headers: linkHeaders() };
   }
   log?.warn(
     {
       hoster: "filejoker",
-      loginPageStatus: loginPage.status,
-      loginFormFound,
       loginStatus: login.status,
-      loginCookie,
-      loginRedirect: loginLocation.replace(/^https?:\/\/[^/]+/i, "").slice(0, 80),
-      loginCaptcha: /captcha/i.test(loginLocation),
+      loginDataStatus: login.dataStatus,
+      loginCookie: Boolean(cookieHeader && /xfss=/i.test(cookieHeader)),
+      loginRedirect: (login.location ?? "").replace(/^https?:\/\/[^/]+/i, "").slice(0, 80),
+      loginCaptcha: login.captcha,
       filePageStatus: filePage.status,
       filePageLength: filePage.body.length,
       hasLoginMarker: /op["']?\s*[:=]\s*["']?login/i.test(filePage.body),

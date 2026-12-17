@@ -1,5 +1,6 @@
 import type { HttpClient } from "../core/http.js";
 import type { DebridId } from "../core/types.js";
+import { filejokerLogin } from "../sources/hosters/index.js";
 
 /**
  * "Check my keys": ask each debrid service whether a key works and whether the account is premium.
@@ -262,38 +263,22 @@ export async function checkOtherAccounts(
     jobs.push({
       label: "FileJoker",
       run: async () => {
-        // XFileSharing login: a good session answers with a redirect and an `xfss` cookie, while a
-        // rejected one comes back as the login page itself.
-        const response = await http.raw("https://filejoker.net/login", {
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            accept: "text/html,application/xhtml+xml",
-            referer: "https://filejoker.net/login",
-          },
-          body: new URLSearchParams({
-            op: "login",
-            email: user,
-            login: user,
-            password,
-            redirect: "https://filejoker.net/",
-          }).toString(),
-          timeoutMs: TIMEOUT,
-          redirect: "manual",
-          throwOnError: false,
-          retries: 0,
-          signal,
-        });
-        await response.body?.cancel().catch(() => undefined);
-        const cookies = response.headers.get("set-cookie") ?? "";
-        const location = response.headers.get("location") ?? "";
-        const redirected = response.status >= 300 && response.status < 400 && !/login/i.test(location);
-        if (/xfss=/i.test(cookies) || redirected) return { ok: true };
-        if (/captcha/i.test(location)) {
+        const login = await filejokerLogin({ http, ...(signal ? { signal } : {}) }, user, password);
+        if (login.ok) return { ok: true };
+        if (login.captcha) {
           return { ok: false, error: "Login blocked by a captcha — paste a browser session cookie instead" };
         }
-        return rejected(response.status >= 400 ? response.status : 401);
+        return rejected(login.status >= 400 ? login.status : 401);
       },
+    });
+  } else if (hosters.filejoker?.apiKey) {
+    jobs.push({
+      label: "FileJoker",
+      run: async () => ({
+        ok: false,
+        error:
+          "FileJoker website accounts have no API key — enter your email and password, or a browser session cookie",
+      }),
     });
   }
   if (hosters.keep2share?.user && hosters.keep2share.password) {

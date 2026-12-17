@@ -1821,6 +1821,72 @@ test("FileJoker opens with a normal account login, because website accounts have
   assert.equal(resolved?.url, "https://s12.filejoker.net/a1/Scene.1080p.mp4");
 });
 
+test("FileJoker login posts the AJAX form with X-Requested-With and accepts data-status ok", async () => {
+  let loginPost: { headers?: Record<string, string>; body?: string } | undefined;
+  const http = {
+    raw: async (url: string, opts?: { method?: string; headers?: Record<string, string>; body?: string }) =>
+      url === "https://filejoker.net/login"
+        ? opts?.method === "POST"
+          ? ((loginPost = { headers: opts.headers, body: opts.body }),
+            new Response('<div data-status="ok"></div>', { status: 200 }))
+          : new Response(
+              '<form method="post" action="/login"><input name="op" value="login"><input name="rand" value="abc"></form>',
+              { status: 200 },
+            )
+        : new Response("", { status: 200 }),
+    text: async (url: string) => ({
+      status: 200,
+      headers: new Headers(),
+      body: url.includes("filejoker.net")
+        ? '<html><body><a id="downloadbtn" href="https://s12.filejoker.net/a1/Scene.1080p.mp4">Download File</a></body></html>'
+        : "",
+      url,
+    }),
+    json: async () => ({}),
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+  } as unknown as HttpClient;
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+  });
+  const resolved = await resolveHoster("https://filejoker.net/login-test-ajax/Scene.1080p.mp4", {
+    http,
+    config,
+    logger,
+  });
+  assert.equal(resolved?.url, "https://s12.filejoker.net/a1/Scene.1080p.mp4");
+  assert.equal(loginPost?.headers?.["x-requested-with"], "XMLHttpRequest");
+  assert.match(loginPost?.body ?? "", /email=me%40example\.com/);
+  assert.match(loginPost?.body ?? "", /rand=abc/);
+});
+
+test("the account checker explains FileJoker login/captcha and that website accounts have no API key", async () => {
+  const { checkOtherAccounts } = await import("../src/debrid/account.js");
+  const config = normalizeConfig({ files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } } });
+  const ajaxHttp = (postBody: string) =>
+    ({
+      raw: async (url: string, opts?: { method?: string }) =>
+        url === "https://filejoker.net/login"
+          ? opts?.method === "POST"
+            ? new Response(postBody, { status: 200 })
+            : new Response('<form method="post" action="/login"><input name="op" value="login"></form>', {
+                status: 200,
+              })
+          : new Response("", { status: 200 }),
+    }) as unknown as HttpClient;
+  const good = await checkOtherAccounts(config, ajaxHttp('<div data-status="ok"></div>'));
+  assert.equal(good.find((check) => check.label === "FileJoker")?.ok, true);
+  const captcha = await checkOtherAccounts(config, ajaxHttp('<div data-status="bad" data-captcha="yes"></div>'));
+  const captchaCheck = captcha.find((check) => check.label === "FileJoker");
+  assert.equal(captchaCheck?.ok, false);
+  assert.match(captchaCheck?.error ?? "", /captcha/i);
+
+  const keyOnly = normalizeConfig({ files: { hosters: { filejoker: { apiKey: "reseller-key" } } } });
+  const keyChecks = await checkOtherAccounts(keyOnly, ajaxHttp(""));
+  const keyCheck = keyChecks.find((check) => check.label === "FileJoker");
+  assert.equal(keyCheck?.ok, false);
+  assert.match(keyCheck?.error ?? "", /no API key/i);
+});
+
 test("premium host links are paired with the account that can open them", () => {
   const none = normalizeConfig({});
   const withDebrid = normalizeConfig({ debrid: { realdebrid: "RD" } });
