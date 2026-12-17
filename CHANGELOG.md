@@ -7,11 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.3] - 2026-12-17
+
 ### Fixed
 
-- **File-search typo fallback speed:** the fuzzy fallback now uses an allocation-free
+- **File-search typo fallback speed (#10):** the fuzzy fallback now uses an allocation-free
   within-one-edit check instead of allocating Levenshtein arrays for every token of every entry,
-  cutting the 100k-entry cold no-match search from seconds to sub-second locally.
+  cutting the 100k-entry cold no-match search from seconds to sub-second locally (and keeping the
+  mtime-aware index cache from v1.13.2).
 
 ## [1.13.2] - 2026-12-17
 
@@ -910,7 +913,8 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.2...HEAD
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.3...HEAD
+[1.13.3]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.2...v1.13.3
 [1.13.2]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.12.0...v1.13.0
