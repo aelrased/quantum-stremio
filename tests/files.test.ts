@@ -2364,6 +2364,53 @@ test("the files API suggests titles and pages search results", async () => {
   }
 });
 
+test("the file index reloads when the index file changes, not on every cache window", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { buildServer } = await import("../src/server/app.js");
+  const { utimes } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const appPath = join(tmpdir(), `quantum-mtime-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = appPath;
+  const entry = (slug: string, title: string) => ({
+    url: `https://filejoker.net/${slug}/${title}.mkv`,
+    title: `${title}.mkv`,
+    hoster: "filejoker",
+    source: "RlsBB Movies",
+    addedAt: Date.now(),
+  });
+  await saveFileIndex({ entries: [entry("alpha1", "Quiet.Harbor.2025.1080p")], updatedAt: Date.now() }, appPath);
+  resetIndexEntriesCache();
+  const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
+  const realNow = Date.now;
+  try {
+    const first = await app.inject({ url: "/api/files?q=quiet" });
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.json().results[0]?.title, "Quiet.Harbor.2025.1080p.mkv");
+
+    Date.now = () => realNow() + 31_000;
+    // Same mtime/content after the 30 s window: still answers from the cached state.
+    const cached = await app.inject({ url: "/api/files?q=quiet" });
+    assert.equal(cached.json().results[0]?.title, "Quiet.Harbor.2025.1080p.mkv");
+
+    // A changed index file is reloaded even though the window just expired.
+    await saveFileIndex({ entries: [entry("beta2", "New.Film.2026.1080p")], updatedAt: Date.now() }, appPath);
+    const later = new Date(Date.now() + 5_000);
+    await utimes(appPath, later, later);
+    Date.now = () => realNow() + 65_000;
+    const refreshed = await app.inject({ url: "/api/files?q=new" });
+    assert.equal(refreshed.statusCode, 200);
+    assert.equal(refreshed.json().results[0]?.title, "New.Film.2026.1080p.mkv");
+  } finally {
+    Date.now = realNow;
+    await app.close();
+    delete process.env.FILE_INDEX_FILE;
+    await rm(appPath, { force: true });
+  }
+});
+
 test("browse rows filter by resolution and by film/TV", async () => {
   const { saveFileIndex } = await import("../src/sources/files/index-store.js");
   const { indexedRecent, resetIndexEntriesCache } = await import("../src/sources/files/index.js");
