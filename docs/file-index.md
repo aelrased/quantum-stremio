@@ -195,7 +195,7 @@ Each link goes through these checks before it is stored:
    more times on the page are skipped. Only the image's address is stored, never the picture.
 
 On merge, entries are deduplicated by normalised URL: the longer title wins, the earliest
-`addedAt` is kept, source labels are combined and the first preview found is kept. The index keeps the newest 100,000 entries.
+`addedAt` is kept, source labels are combined and the first preview found is kept. The index keeps the newest 1,000,000 entries (with 30% of the cap reserved for safe/mainstream releases).
 
 ## File format (`v: 1`)
 

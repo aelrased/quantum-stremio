@@ -1,5 +1,10 @@
 import { normalizeText, parseReleaseName } from "../core/title.js";
-import { mergeFileIndex, searchFileIndex, type FileIndexEntry } from "../sources/files/index-store.js";
+import {
+  FILE_INDEX_MAX_ENTRIES,
+  mergeFileIndex,
+  searchFileIndex,
+  type FileIndexEntry,
+} from "../sources/files/index-store.js";
 
 /**
  * Local benchmark for Quantum's hot paths. Run with `npm run benchmark`.
@@ -87,7 +92,7 @@ timed("index search language filter", () => searchFileIndex(entries, "Matrix", {
 const pool = entries.filter((_, index) => index % 2 === 0);
 timed("filtered pool search cold", () => searchFileIndex(pool, "OnlyFans VR", { limit: 30 }));
 timed("filtered pool search warm", () => searchFileIndex(pool, "OnlyFans VR", { limit: 30 }));
-timed("merge existing + 5k incoming", () => mergeFileIndex(entries, seededEntries(5_000), 100_000));
+timed("merge existing + 5k incoming", () => mergeFileIndex(entries, seededEntries(5_000), FILE_INDEX_MAX_ENTRIES));
 timed("normalize 50k titles", () => {
   for (let i = 0; i < Math.min(50_000, entries.length); i++) normalizeText(entries[i]?.title ?? "");
 });
