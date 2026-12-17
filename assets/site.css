@@ -1423,6 +1423,25 @@ textarea {
   :root {
     --header-h: 56px;
   }
+  /* Filter rows stay one swipeable line on phones so the index results aren't pushed
+     several screens down by long host lists. */
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px 0 6px;
+  }
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .chips > .chip {
+    flex: 0 0 auto;
+  }
+  .chips.filters .divider {
+    flex: 0 0 auto;
+  }
   main {
     padding-top: 24px;
   }
@@ -1432,11 +1451,24 @@ textarea {
   .nav-ext {
     display: none;
   }
-  .nav {
-    justify-content: flex-end;
-  }
-  .brand span {
+  /* Hide the logo on phones so all four sections fit on one line with comfortable touch targets. */
+  .brand {
     display: none;
+  }
+  .site-header .container {
+    gap: 0;
+  }
+  .nav {
+    justify-content: space-between;
+    gap: 2px;
+    overflow-x: auto;
+  }
+  .nav a:not(.nav-ext) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 9px;
+    font-size: 13.5px;
   }
   .fields-2,
   .fields-3,

@@ -345,6 +345,8 @@ test("HTML pages ship a strict CSP and load versioned, cacheable assets", async 
     assert.equal(asset.statusCode, 200);
     assert.match(String(asset.headers["content-type"]), /text\/css/);
     assert.match(String(asset.headers["cache-control"]), /immutable/);
+    assert.match(asset.body, /\.nav a:not\(\.nav-ext\)/, "mobile header styles every visible nav link");
+    assert.match(asset.body, /\.chips \{[^}]*flex-wrap: nowrap/, "mobile filter chips stay on one swipeable row");
     const js = await app.inject({ url: "/assets/configure.js" });
     assert.equal(js.statusCode, 200);
     assert.match(String(js.headers["content-type"]), /javascript/);

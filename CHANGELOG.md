@@ -7,6 +7,25 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Companion PWA polish:** loaded posters are no longer covered by the placeholder film icon
+  (the fallback now sits behind images and adult badges), home cards stop repeating the year
+  (`2026 · 2026`), episode files in the new-files row open as series, and the phone search
+  placeholder no longer truncates.
+- **Mobile site UX:** the phone header shows all four navigation sections without clipping, the
+  file-search host/quality filters stay on one swipeable row so results sit above the fold, and
+  the Configure page no longer emits a duplicate hidden language field.
+- **Phone companion layout:** home stats and quick actions stay one swipeable line so the first
+  poster row and its titles clear the fixed tab bar.
+
+### Changed
+
+- **Quantum Discover 1.1.0 (Android):** 48 dp touch targets, outlined rounded inputs, a loading
+  spinner, stale-response protection, recycled result rows, tablet/landscape gutters, saved
+  query/mode/results across rotation, and a query-specific empty state. The served debug APK and
+  README screenshot were refreshed.
+
 ## [1.13.7] - 2026-12-17
 
 ### Fixed

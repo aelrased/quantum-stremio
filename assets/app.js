@@ -1132,7 +1132,7 @@
         <form class="hero-search" id="homeForm" role="search">
           <span class="search-icon" aria-hidden="true">${icon("search")}</span>
           <label class="sr-only" for="homeInput">Search everything</label>
-          <input id="homeInput" type="search" placeholder="Search films, series, performers, release names…" autocomplete="off" enterkeyhint="search"/>
+          <input id="homeInput" type="search" placeholder="Search films, shows, files…" autocomplete="off" enterkeyhint="search"/>
           <button class="btn primary" type="submit">${icon("search")}<span>Search</span></button>
         </form>
         <div class="hero-stats">${stats.join("")}</div>
@@ -1255,11 +1255,17 @@
           .slice(0, 18)
           .map((item) => {
             const poster = `<div class="media-poster${item.adult ? " adult" : ""}">${posterForMeta(item)}</div>`;
+            const meta = [
+              item.year ? String(item.year) : "",
+              item.releaseInfo && String(item.releaseInfo) !== String(item.year) ? String(item.releaseInfo) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return `<div class="media-wrap">
               <button class="media-card" type="button" data-open-media data-name="${esc(item.name)}" data-type="${esc(item.type || "movie")}" data-adult="${item.adult ? "1" : "0"}">
                 ${poster}
                 <span class="media-title">${esc(item.name)}</span>
-                <span class="media-sub">${esc([item.year, item.releaseInfo].filter(Boolean).join(" · "))}</span>
+                <span class="media-sub">${esc(meta)}</span>
               </button>
               <button class="media-add" type="button" data-watch-home data-name="${esc(item.name)}" data-type="${esc(item.type || "movie")}" data-poster="${esc(item.poster || "")}" data-adult="${item.adult ? "1" : "0"}" aria-label="Add ${esc(item.name)} to watchlist" title="Watchlist">${icon("plus")}</button>
             </div>`;

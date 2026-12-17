@@ -755,14 +755,19 @@ input[type="checkbox"] {
     border-color 0.16s ease;
 }
 .media-poster img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
+/* The fallback is a sibling that sits behind a loaded image; it only shows if the image is
+   missing or fails (the error handler removes broken images). */
 .media-poster .poster-fallback {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1077,6 +1082,8 @@ html.unblur .continue-poster.adult img {
   flex: none;
 }
 .poster-wrap .result-poster-img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1088,6 +1095,7 @@ html.unblur .continue-poster.adult img {
 .poster-wrap .poster-fallback {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1111,6 +1119,7 @@ html.unblur .poster-wrap.adult .result-poster-img {
 .blur-badge {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1729,6 +1738,34 @@ html.unblur .watch-poster.adult img {
     gap: 6px;
     padding: 8px 16px;
     font-size: 12px;
+  }
+}
+@media (max-width: 680px) {
+  /* Keep the fold tight on phones: stats and quick actions stay one swipeable line so the first
+     media row and its titles are not pushed behind the fixed tab bar. */
+  .hero {
+    gap: 10px;
+    padding: 4px 0 10px;
+  }
+  .hero-stats,
+  .quick-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+  .hero-stats::-webkit-scrollbar,
+  .quick-actions::-webkit-scrollbar {
+    display: none;
+  }
+  .hero-stats > *,
+  .quick-actions > * {
+    flex: 0 0 auto;
+  }
+  .row-section {
+    margin-top: 18px;
   }
 }
 @media (max-width: 480px) {
