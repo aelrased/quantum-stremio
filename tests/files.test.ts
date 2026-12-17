@@ -1824,16 +1824,17 @@ test("FileJoker opens with a normal account login, because website accounts have
 test("FileJoker login posts the AJAX form with X-Requested-With and accepts data-status ok", async () => {
   let loginPost: { headers?: Record<string, string>; body?: string } | undefined;
   const http = {
-    raw: async (url: string, opts?: { method?: string; headers?: Record<string, string>; body?: string }) =>
-      url === "https://filejoker.net/login"
-        ? opts?.method === "POST"
-          ? ((loginPost = { headers: opts.headers, body: opts.body }),
-            new Response('<div data-status="ok"></div>', { status: 200 }))
-          : new Response(
-              '<form method="post" action="/login"><input name="op" value="login"><input name="rand" value="abc"></form>',
-              { status: 200 },
-            )
-        : new Response("", { status: 200 }),
+    raw: async (url: string, opts?: { method?: string; headers?: Record<string, string>; body?: string }) => {
+      if (url !== "https://filejoker.net/login") return new Response("", { status: 200 });
+      if (opts?.method === "POST") {
+        loginPost = { headers: opts.headers, body: opts.body };
+        return new Response('<div data-status="ok"></div>', { status: 200 });
+      }
+      return new Response(
+        '<form method="post" action="/login"><input name="op" value="login"><input name="rand" value="abc"></form>',
+        { status: 200 },
+      );
+    },
     text: async (url: string) => ({
       status: 200,
       headers: new Headers(),
