@@ -57,14 +57,15 @@ function headers(key: string): Record<string, string> {
 
 function describeError(error: unknown): unknown {
   if (!(error instanceof HttpError)) return error;
-  let apiError: string | undefined;
+  let parsed: { error?: unknown; message?: unknown; detail?: unknown };
   try {
-    const parsed = JSON.parse(error.body) as { error?: unknown; message?: unknown; detail?: unknown };
-    const value = parsed.error ?? parsed.detail ?? parsed.message;
-    if (typeof value === "string" && value.trim()) apiError = value.trim().slice(0, 120);
+    parsed = JSON.parse(error.body) as { error?: unknown; message?: unknown; detail?: unknown };
   } catch {
-    // Not JSON; keep the HTTP status message.
+    // Non-JSON error bodies keep the HTTP status message.
+    return error;
   }
+  const value = parsed.error ?? parsed.detail ?? parsed.message;
+  const apiError = typeof value === "string" && value.trim() ? value.trim().slice(0, 120) : undefined;
   if (!apiError) return error;
   const hint = error.status === 401 ? "key rejected or expired — check or renew your Real-Debrid key" : apiError;
   return new HttpError(
