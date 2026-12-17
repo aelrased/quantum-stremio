@@ -55,19 +55,61 @@ function headers(key: string): Record<string, string> {
   };
 }
 
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  let apiError: string | undefined;
+  try {
+    const parsed = JSON.parse(error.body) as { error?: unknown; message?: unknown; detail?: unknown };
+    const value = parsed.error ?? parsed.detail ?? parsed.message;
+    if (typeof value === "string" && value.trim()) apiError = value.trim().slice(0, 120);
+  } catch {
+    // Not JSON; keep the HTTP status message.
+  }
+  if (!apiError) return error;
+  const hint = error.status === 401 ? "key rejected or expired — check or renew your Real-Debrid key" : apiError;
+  return new HttpError(
+    `Real-Debrid: ${hint} (HTTP ${error.status})`,
+    error.status,
+    error.body,
+    error.url,
+    error.headers,
+  );
+}
+
 async function request<T>(
   ctx: DebridContext,
   path: string,
   init: { method?: string; body?: BodyInit; timeoutMs?: number } = {},
 ): Promise<T> {
+  const url = `${BASE}${path}`;
+  const send = () => {
+    const options = {
+      method: init.method ?? "GET",
+      headers: headers(ctx.key),
+      ...(init.body ? { body: init.body } : {}),
+      timeoutMs: init.timeoutMs ?? 20_000,
+      signal: ctx.signal,
+    };
+    return ctx.http.json<T>(url, options);
+  };
   await pace(`rd:${ctx.key}`, 120);
-  return ctx.http.json<T>(`${BASE}${path}`, {
-    method: init.method ?? "GET",
-    headers: headers(ctx.key),
-    ...(init.body ? { body: init.body } : {}),
-    timeoutMs: init.timeoutMs ?? 20_000,
-    signal: ctx.signal,
-  });
+  let failure: unknown;
+  try {
+    return await send();
+  } catch (error) {
+    failure = error;
+  }
+  if (failure instanceof HttpError && (failure.status === 429 || failure.status === 503) && !ctx.signal?.aborted) {
+    const retry = failure.retryAfterMs();
+    await sleep(Math.min(2_000, retry ?? 400), ctx.signal);
+    await pace(`rd:${ctx.key}`, 120);
+    try {
+      return await send();
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw describeError(failure);
 }
 
 async function formRequest<T>(
@@ -124,7 +166,16 @@ async function ensureTorrent(ctx: DebridContext, hash: string, magnet: string, _
   const cached = materialCache.get(cacheKey(["rd-mat", ctx.key, hash]));
   if (cached) return cached.id;
 
-  const existing = (await listTorrents(ctx).catch(() => [])).find((torrent) => torrent.hash?.toLowerCase() === hash);
+  let listed: RdTorrent[];
+  try {
+    listed = await listTorrents(ctx);
+  } catch (error) {
+    // A timeout/429 while reading the account must not turn into a blind add that can create a
+    // duplicate torrent; surface the failure and let the caller retry later.
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Real-Debrid could not read your torrent list (nothing was added): ${message}`);
+  }
+  const existing = listed.find((torrent) => torrent.hash?.toLowerCase() === hash);
   if (existing?.id) {
     materialCache.set(cacheKey(["rd-mat", ctx.key, hash]), { id: existing.id });
     return existing.id;
@@ -207,16 +258,17 @@ export const realDebridProvider: DebridProvider = {
       if (ctx.signal?.aborted) break;
       const batch = hashes.slice(i, i + 40);
       try {
-        await pace(`rd:${ctx.key}`, 120);
-        const data = await ctx.http.json<Record<string, { rd?: Array<Record<string, RdAvailabilityFile>> }>>(
-          `${BASE}/torrents/instantAvailability/${batch.join("/")}`,
-          {
-            headers: headers(ctx.key),
-            timeoutMs: 7_000,
-            signal: ctx.signal,
-          },
+        const data = await request<Record<string, { rd?: Array<Record<string, RdAvailabilityFile>> }>>(
+          ctx,
+          `/torrents/instantAvailability/${batch.join("/")}`,
+          { timeoutMs: 7_000 },
         );
-        const entries = new Map(Object.entries(data ?? {}).map(([key, value]) => [key.toLowerCase(), value]));
+        const entries = new Map(
+          Object.entries(data && typeof data === "object" ? data : {}).map(([key, value]) => [
+            key.toLowerCase(),
+            value,
+          ]),
+        );
         for (const hash of batch) {
           const entry = entries.get(hash.toLowerCase());
           const rd = entry?.rd;
