@@ -58,6 +58,25 @@ normalize 50k titles                           63.2 ms
 parseReleaseName 20k titles                   232.5 ms
 ```
 
+### Q1.4 index-scale watch (1× / 5× / 20× live 100k index cap)
+
+`npm run benchmark -- --entries=100000|500000|2000000` (benchmark clamp raised to 2M so the
+20× run is real rather than silently capped at 300k):
+
+| Benchmark line | 100k (1×) | 500k (5×) | 2M (20×) | Growth check |
+| --- | ---: | ---: | ---: | --- |
+| index search cold (Lena Paul) | 698.1 ms | 1,507.7 ms | 7,010.8 ms | sub-linear (10.0× time for 20× entries) |
+| index search warm new query | 44.5 ms | 80.8 ms | 365.0 ms | 8.2× time for 20× entries |
+| index search language filter | 310.8 ms | 720.9 ms | 2,999.8 ms | 9.7× time for 20× entries |
+| filtered pool search cold | 21.6 ms | 41.7 ms | 210.7 ms | 9.8× time for 20× entries |
+| merge existing + 5k incoming | 907.2 ms | 2,153.9 ms | 8,843.0 ms | 9.7× time for 20× entries |
+| normalize 50k titles | 63.2 ms | 39.2 ms | 42.5 ms | flat (fixed 50k sample) |
+| parseReleaseName 20k titles | 232.5 ms | 129.6 ms | 134.6 ms | flat (fixed 20k sample) |
+
+No super-linear blow-up in the printed lines at 20× the current index cap; cold search time is
+the main budget pressure if the index cap grows 5–20× (7 s at 2M entries), so raising the cap
+needs a cold-search optimization (precomputed token index) first.
+
 Notes / unverified:
 
 - PWA TTI and player-start numbers are deterministic HTTP/byte proxies implemented in
