@@ -3,14 +3,14 @@
 Append entries at the top. Every entry records the observable symptom, measurement, cause, fix
 and current status.
 
-## 2026-12-17 — File search cold-request p95 above 2 s budget (open, issue #)
+## 2026-12-17 — File search cold-request p95 above 2 s budget (open, issue #10)
 
 - **Observed:** live `/status` showed File search median 20 ms, **p95 11.8 s** (61 requests);
   one direct cold `GET /files?q=matrix` took 8.58 s while subsequent requests took 0.17–0.23 s;
   the deep-smoke page-render check took 11.86 s on one run. Budget: file search ≤ 2 s.
 - **Likely cause:** cold live-source fan-out / request during the 100k-entry file-index refresh
   competing for CPU; warm index searches are far below budget. Not a confirmed root cause yet.
-- **Status:** open regression candidate (issue #); captured in `speed-log.md`; needs a dedicated cold
+- **Status:** open regression candidate (issue #10); captured in `speed-log.md`; needs a dedicated cold
   profile/reproduction before changing behavior. Warm smoke budget check remains green.
 
 ## 2026-12-17 — TorBox integration contract gaps (fixed v1.13.1, PR #7)

@@ -32,7 +32,7 @@ Fresh smoke measurements (same run):
   Stremio streams p95 **2.0 s** vs ≤ 12 s budget.
 - File search (`/files?q=matrix` warm): **171 ms**; `/files?q=inception` **189 ms**; `/files`
   **38 ms**; `/files` cold outlier earlier 8.58 s and `/status` p95 11.8 s are recorded as a
-  regression candidate (issue #, see `incident-log.md`).
+  regression candidate (issue #10, see `incident-log.md`).
 - Configure page + assets: **180,940 bytes** vs ≤ 200,000 bytes budget.
 - PWA `/app` initial weight (HTML + referenced CSS/JS/icons, lazy `hls.min.js` excluded):
   **228,165 bytes** (HTML 5,332 + critical 164,654 + icons 63,511) vs ≤ 250,000 bytes budget.

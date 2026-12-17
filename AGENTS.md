@@ -103,7 +103,7 @@ the same change.
     other-title query 1.29 s);
   - warm (cached) stream ≤ 2 s (measured 0.38 s);
   - file search ≤ 2 s (warm measured 0.17 s; live `/status` p95 outlier 11.8 s tracked in
-    `docs/qa/incident-log.md` (issue #));
+    `docs/qa/incident-log.md` (issue #10));
   - Configure page with its assets ≤ 200 KB (measured 180,940 bytes);
   - index refresh every 2 h, budget ≤ 10 min (historical run ≈ 100 s; live index 100k entries);
   - PWA `/app` initial page weight ≤ 250 KB (measured 228,165 bytes; lazy `hls.min.js` excluded);
