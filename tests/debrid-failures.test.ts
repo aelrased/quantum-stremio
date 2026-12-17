@@ -5,6 +5,7 @@ import { HttpError } from "../src/core/http.js";
 import { parseReleaseName } from "../src/core/title.js";
 import { checkDebridKeys } from "../src/debrid/account.js";
 import { realDebridProvider, resetRealDebridCachesForTests } from "../src/debrid/realdebrid.js";
+import { resetTorboxCachesForTests, torboxProvider } from "../src/debrid/torbox.js";
 import type { Candidate } from "../src/core/types.js";
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
@@ -260,5 +261,146 @@ test("Real-Debrid: empty cache results are reported uncached and empty hash chec
   assert.equal(empty.size, 0);
   const hash = "cd".repeat(20);
   const map = await realDebridProvider.checkCached([hash], ctx(http, ["empty", "key"].join("-")));
+  assert.deepEqual(map.get(hash), { cached: false });
+});
+
+test("TorBox: expired/invalid key fails clearly before any torrent add", async () => {
+  resetTorboxCachesForTests();
+  const http = jsonHttp((url) => {
+    throw new HttpError(
+      "HTTP 401",
+      401,
+      JSON.stringify({ success: false, error: "AUTH_ERROR", detail: "Invalid API key" }),
+      url,
+      new Headers(),
+    );
+  });
+  const key = ["expired", "tb"].join("-");
+  await assert.rejects(
+    torboxProvider.resolve(candidate(), { type: "movie", title: "The Matrix" }, ctx(http, key), {
+      timeoutMs: 10_000,
+    }),
+    /TorBox: key rejected or expired.*Invalid API key/,
+  );
+  assert.ok(!http.calls.some((call) => call.url.includes("createtorrent")), "no blind add on a bad key");
+});
+
+test("TorBox: list timeout mid-flow does not blind-add a duplicate torrent", async () => {
+  resetTorboxCachesForTests();
+  const http = jsonHttp((url) => {
+    if (url.includes("/torrents/mylist")) throw new Error("The operation was aborted due to timeout");
+    return {};
+  });
+  await assert.rejects(
+    torboxProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(http, ["timeout", "tb"].join("-")),
+      {
+        timeoutMs: 10_000,
+      },
+    ),
+    /TorBox could not read your torrent list \(nothing was added\).*timeout/,
+  );
+  assert.ok(!http.calls.some((call) => call.url.includes("createtorrent")));
+});
+
+test("TorBox: 429 on createtorrent retries once and resolves without duplicate adds", async () => {
+  resetTorboxCachesForTests();
+  let createCalls = 0;
+  let successfulAdds = 0;
+  const hash = "a".repeat(40);
+  const http = jsonHttp((url) => {
+    if (url.includes("/torrents/checkcached")) return { success: true, data: [] };
+    if (url.includes("/torrents/mylist") && url.includes("id=7")) {
+      return {
+        success: true,
+        data: {
+          id: 7,
+          hash,
+          download_state: "cached",
+          download_present: true,
+          files: [{ id: 3, name: "Scene.1080p.mkv", size: 4321 }],
+        },
+      };
+    }
+    if (url.includes("/torrents/mylist")) return { success: true, data: [] };
+    if (url.includes("/torrents/createtorrent")) {
+      createCalls += 1;
+      if (createCalls === 1) {
+        throw new HttpError(
+          "HTTP 429",
+          429,
+          JSON.stringify({ success: false, error: "RATE_LIMIT" }),
+          url,
+          new Headers({ "retry-after": "0" }),
+        );
+      }
+      successfulAdds += 1;
+      return { success: true, data: { torrent_id: 7 } };
+    }
+    if (url.includes("/torrents/requestdl"))
+      return { success: true, data: "https://cdn.torbox.example/Scene.1080p.mkv" };
+    return {};
+  });
+  const resolved = await torboxProvider.resolve(
+    candidate(),
+    { type: "movie", title: "The Matrix" },
+    ctx(http, ["retry", "tb"].join("-")),
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.torbox.example/Scene.1080p.mkv");
+  assert.equal(createCalls, 2, "one 429 + one retry");
+  assert.equal(successfulAdds, 1, "one torrent is actually created");
+  assert.ok(http.calls.some((call) => call.url.includes("/torrents/requestdl") && call.url.includes("token=")));
+});
+
+test("TorBox: malformed responses and empty cache/files fail cleanly", async () => {
+  resetTorboxCachesForTests();
+  const badJson = jsonHttp((url) => {
+    throw new HttpError("Invalid JSON from api.torbox.app/v1/api/torrents/mylist", 200, "<html>", url, new Headers());
+  });
+  await assert.rejects(
+    torboxProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(badJson, ["badjson", "tb"].join("-")),
+      {
+        timeoutMs: 10_000,
+      },
+    ),
+    /TorBox could not read your torrent list.*Invalid JSON/,
+  );
+
+  resetTorboxCachesForTests();
+  const noFiles = jsonHttp((url) => {
+    if (url.includes("/torrents/mylist") && url.includes("id=9")) {
+      return {
+        success: true,
+        data: { id: 9, hash: "a".repeat(40), download_state: "cached", download_present: true, files: [] },
+      };
+    }
+    if (url.includes("/torrents/mylist")) return { success: true, data: [] };
+    if (url.includes("/torrents/createtorrent")) return { success: true, data: { torrent_id: 9 } };
+    return {};
+  });
+  await assert.rejects(
+    torboxProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(noFiles, ["nofiles", "tb"].join("-")),
+      {
+        timeoutMs: 10_000,
+      },
+    ),
+    /TorBox torrent contains no video files/,
+  );
+
+  resetTorboxCachesForTests();
+  const emptyHttp = jsonHttp(() => ({ success: true, data: [] }));
+  const empty = await torboxProvider.checkCached([], ctx(emptyHttp, ["empty", "tb"].join("-")));
+  assert.equal(empty.size, 0);
+  const hash = "ef".repeat(20);
+  const map = await torboxProvider.checkCached([hash], ctx(emptyHttp, ["empty", "tb"].join("-")));
   assert.deepEqual(map.get(hash), { cached: false });
 });
