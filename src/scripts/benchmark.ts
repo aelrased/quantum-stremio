@@ -76,7 +76,8 @@ function timed(label: string, run: () => unknown): number {
 }
 
 const countArg = process.argv.find((arg) => arg.startsWith("--entries="));
-const count = Math.max(1_000, Math.min(300_000, Number(countArg?.split("=")[1] ?? 100_000) || 100_000));
+// Allow the QA spec's 20x current-index-size run (100k live cap -> 2M synthetic entries).
+const count = Math.max(1_000, Math.min(2_000_000, Number(countArg?.split("=")[1] ?? 100_000) || 100_000));
 console.log(`Quantum benchmark — ${count.toLocaleString()} synthetic index entries`);
 const entries = seededEntries(count);
 timed("index search cold (Lena Paul)", () => searchFileIndex(entries, "Lena Paul", { limit: 30 }));
