@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Real-Debrid failure paths:** API errors are reported with the provider's reason (`bad_token` /
+  key rejected, 429/503 retried once honoring `Retry-After`), account-list timeouts no longer fall
+  through to a blind `addMagnet` that could duplicate a torrent, and cache checks retry rate limits
+  before falling back to on-demand resolution. Added a Real-Debrid failure-path test matrix
+  (invalid/expired key, 429 with `Retry-After`, timeout mid-list, malformed response, empty
+  results/files/links, no duplicate add).
+
 ## [1.13.3] - 2026-12-17
 
 ### Fixed
