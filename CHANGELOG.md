@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-17
+
 ### Fixed
 
 - **FileJoker login and key check:** the account login now posts the AJAX login form with
@@ -886,7 +888,8 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/amiriteorg/quantum-stremio/compare/v1.11.0...v1.11.1
