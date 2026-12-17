@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **QA instrumentation:** deep smoke now enforces PWA budgets (`/app` initial weight ≤ 250 KB,
+  first-interactive proxy ≤ 2 s, player-start proxy ≤ 2.5 s); refreshed performance budgets and
+  test count in `AGENTS.md`; added versioned QA evidence in `docs/qa/` (speed log, release QA,
+  incident log).
+
 ## [1.13.1] - 2026-12-17
 
 ### Fixed

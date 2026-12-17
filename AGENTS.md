@@ -95,12 +95,24 @@ the same change.
 ## Quality budgets
 
 - Test matrix: CI on Ubuntu with Node 20.x, 22.x and 24.x plus a Docker build; local macOS
-  (Node 24); production image on Node 25. 111 tests plus a smoke test as of `v1.11.0`.
-- Performance budgets (baseline measured on qntm.sh, 2026-12-13): cold stream search p50 ≈ 4.6 s,
-  max ≈ 11 s across all public sources — budget p95 ≤ 12 s; warm (cached) stream ≤ 2 s (measured
-  0.34 s); file search ≤ 2 s (measured 0.09 s); Configure page with its assets ≤ 200 KB; index
-  refresh ≈ 100 s every 2 h — budget ≤ 10 min. `npm run smoke -- <url> --deep` enforces the warm
-  stream, file search and page-weight budgets; `/status` shows live medians and p95s.
+  (Node 24); production image on Node 25. **233 tests** plus the smoke test as of `v1.13.1`
+  (2026-12-17). QA evidence lives in [`docs/qa/`](docs/qa/README.md).
+- Performance budgets (baseline refreshed on qntm.sh 2026-12-17 on `v1.13.1`; see
+  `docs/qa/speed-log.md`):
+  - cold stream search p95 ≤ 12 s (live `/status` Stremio streams p50 625 ms / p95 2.0 s; fresh
+    other-title query 1.29 s);
+  - warm (cached) stream ≤ 2 s (measured 0.38 s);
+  - file search ≤ 2 s (warm measured 0.17 s; live `/status` p95 outlier 11.8 s tracked in
+    `docs/qa/incident-log.md` (issue #));
+  - Configure page with its assets ≤ 200 KB (measured 180,940 bytes);
+  - index refresh every 2 h, budget ≤ 10 min (historical run ≈ 100 s; live index 100k entries);
+  - PWA `/app` initial page weight ≤ 250 KB (measured 228,165 bytes; lazy `hls.min.js` excluded);
+  - PWA first-interactive proxy ≤ 2 s (measured 973 ms: 150 ms RTT + critical bytes at
+    simulated 1.6 Mbit/s mid-range link);
+  - PWA player start-to-first-frame proxy ≤ 2.5 s (measured 973 ms: throttled shell + bootstrap
+    + first index search; HTTP-level proxy, not browser paint).
+  `npm run smoke -- <url> --deep` enforces the warm stream, file search, Configure, PWA page
+  weight/TTI/player proxies; `/status` shows live medians and p95s.
 - Accessibility/i18n: semantic HTML, focus-visible states and responsive breakpoints are in place;
   no formal audit. UI copy is English only.
 
@@ -119,7 +131,7 @@ the same change.
 ## Release and operations
 
 - Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks the tag
-  against `package.json`, pushes `ghcr.io/wckdboy/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
+  against `package.json`, pushes the public `ghcr.io/amiriteorg/quantum-stremio` (`X.Y.Z`, `X.Y`, `latest`) and
   creates a GitHub release from `CHANGELOG.md`. The addon version lives in `package.json` and
   `src/version.ts` (keep them equal) and is surfaced in the manifest. The live deployment still
   builds `quantum-stremio:latest` locally. Signing: **TBD**.
