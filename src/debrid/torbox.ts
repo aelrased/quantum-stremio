@@ -50,35 +50,65 @@ async function request<T>(
   path: string,
   init: { method?: string; body?: BodyInit; timeoutMs?: number } = {},
 ): Promise<T> {
-  await pace(`tb:${ctx.key}`, 140);
-  let envelope: TorboxEnvelope<T>;
-  try {
-    envelope = await ctx.http.json<TorboxEnvelope<T>>(`${BASE}${path}`, {
+  const url = `${BASE}${path}`;
+  const send = () =>
+    ctx.http.json<TorboxEnvelope<T>>(url, {
       method: init.method ?? "GET",
       headers: headers(ctx.key),
       ...(init.body ? { body: init.body } : {}),
       timeoutMs: init.timeoutMs ?? 22_000,
       signal: ctx.signal,
     });
+  await pace(`tb:${ctx.key}`, 140);
+  let envelope: TorboxEnvelope<T>;
+  try {
+    envelope = await send();
   } catch (error) {
     // TorBox answers 429/503 with `Retry-After`; one short retry keeps a search from failing.
     const retry = error instanceof HttpError ? error.retryAfterMs() : undefined;
     const retriable = error instanceof HttpError && (error.status === 429 || error.status === 503);
-    if (!retriable || ctx.signal?.aborted) throw error;
+    if (!retriable || ctx.signal?.aborted) throw describeError(error);
     await sleep(Math.min(2_000, retry ?? 400), ctx.signal);
     await pace(`tb:${ctx.key}`, 140);
-    envelope = await ctx.http.json<TorboxEnvelope<T>>(`${BASE}${path}`, {
-      method: init.method ?? "GET",
-      headers: headers(ctx.key),
-      ...(init.body ? { body: init.body } : {}),
-      timeoutMs: init.timeoutMs ?? 22_000,
-      signal: ctx.signal,
-    });
+    try {
+      envelope = await send();
+    } catch (retryError) {
+      throw describeError(retryError);
+    }
   }
   if (envelope.success === false) {
     throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "request failed"}`);
   }
   return (envelope.data ?? envelope) as T;
+}
+
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  let parsed: { error?: unknown; detail?: unknown; message?: unknown };
+  try {
+    parsed = JSON.parse(error.body) as { error?: unknown; detail?: unknown; message?: unknown };
+  } catch {
+    return error;
+  }
+  const value = parsed.detail ?? parsed.error ?? parsed.message;
+  const apiError = typeof value === "string" && value.trim() ? value.trim().slice(0, 120) : undefined;
+  if (error.status === 401) {
+    return new HttpError(
+      `TorBox: key rejected or expired — check or renew your TorBox API key${apiError ? ` (${apiError})` : ""}`,
+      error.status,
+      error.body,
+      error.url,
+      error.headers,
+    );
+  }
+  if (!apiError) return error;
+  return new HttpError(
+    `TorBox: ${apiError} (HTTP ${error.status})`,
+    error.status,
+    error.body,
+    error.url,
+    error.headers,
+  );
 }
 
 async function myList(ctx: DebridContext, id?: string): Promise<TorboxItem[]> {
@@ -193,23 +223,17 @@ async function requestDownload(
   fileId: string,
   appendName: boolean,
 ): Promise<string> {
-  const url = new URL(`${BASE}/${basePath}/requestdl`);
-  url.searchParams.set("token", ctx.key);
-  url.searchParams.set(basePath === "torrents" ? "torrent_id" : "usenet_id", id);
-  url.searchParams.set("file_id", fileId);
-  url.searchParams.set("redirect", "false");
-  if (appendName) url.searchParams.set("append_name", "true");
-  if (ctx.clientIp) url.searchParams.set("user_ip", ctx.clientIp);
-  await pace(`tb:${ctx.key}`, 140);
-  const envelope = await ctx.http.json<TorboxEnvelope<string | { url?: string }>>(url.toString(), {
-    headers: headers(ctx.key),
-    timeoutMs: 25_000,
-    signal: ctx.signal,
+  const query = new URLSearchParams({
+    token: ctx.key,
+    [basePath === "torrents" ? "torrent_id" : "usenet_id"]: id,
+    file_id: fileId,
+    redirect: "false",
+    ...(appendName ? { append_name: "true" } : {}),
+    ...(ctx.clientIp ? { user_ip: ctx.clientIp } : {}),
   });
-  if (envelope.success === false) {
-    throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "download link failed"}`);
-  }
-  const data = envelope.data;
+  const data = await request<string | { url?: string }>(ctx, `/${basePath}/requestdl?${query.toString()}`, {
+    timeoutMs: 25_000,
+  });
   if (typeof data === "string") return data;
   if (data?.url) return data.url;
   throw new Error("TorBox returned no download URL");
@@ -230,7 +254,17 @@ async function resolveTorrent(
   if (cached) return cached;
 
   const deadline = Date.now() + Math.max(12_000, opts.timeoutMs);
-  const known = (await myList(ctx).catch(() => [])).find((entry) => entry.hash?.toLowerCase() === hash);
+  let known: TorboxItem | undefined;
+  try {
+    known = (await myList(ctx)).find((entry) => entry.hash?.toLowerCase() === hash);
+  } catch (error) {
+    // Do not fall through to a blind add when the account list could not be read: that can
+    // create duplicate torrents. Only a cached material id from this process may continue.
+    if (!materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`TorBox could not read your torrent list (nothing was added): ${message}`);
+    }
+  }
   let id = known?.id !== undefined ? String(known.id) : materialCache.get(cacheKey(["tb-mat", ctx.key, hash]))?.id;
   if (!id) {
     id = await addTorrent(ctx, magnet);
@@ -327,23 +361,17 @@ async function resolveUsenet(
 }
 
 async function requestWebDownload(ctx: DebridContext, id: string, fileId: string): Promise<string> {
-  const url = new URL(`${BASE}/webdl/requestdl`);
-  url.searchParams.set("token", ctx.key);
-  url.searchParams.set("web_id", id);
-  url.searchParams.set("file_id", fileId);
-  url.searchParams.set("redirect", "false");
-  url.searchParams.set("append_name", "true");
-  if (ctx.clientIp) url.searchParams.set("user_ip", ctx.clientIp);
-  await pace(`tb:${ctx.key}`, 140);
-  const envelope = await ctx.http.json<TorboxEnvelope<string | { url?: string }>>(url.toString(), {
-    headers: headers(ctx.key),
-    timeoutMs: 25_000,
-    signal: ctx.signal,
+  const query = new URLSearchParams({
+    token: ctx.key,
+    web_id: id,
+    file_id: fileId,
+    redirect: "false",
+    append_name: "true",
+    ...(ctx.clientIp ? { user_ip: ctx.clientIp } : {}),
   });
-  if (envelope.success === false) {
-    throw new Error(`TorBox: ${envelope.detail ?? envelope.error ?? "web download link failed"}`);
-  }
-  const data = envelope.data;
+  const data = await request<string | { url?: string }>(ctx, `/webdl/requestdl?${query.toString()}`, {
+    timeoutMs: 25_000,
+  });
   if (typeof data === "string") return data;
   if (data?.url) return data.url;
   throw new Error("TorBox returned no web download URL");

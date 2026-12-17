@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **TorBox failure paths:** API 401s report a rejected/expired key with the TorBox reason,
+  429/503 responses retry once honoring `Retry-After` across torrent/usenet/web download and
+  cache-check requests, account-list timeouts no longer fall through to a duplicate torrent add,
+  and malformed/empty responses fail cleanly. Added TorBox failure-matrix tests alongside
+  Real-Debrid (invalid key, timeout mid-list, 429 retry without duplicate adds, malformed JSON,
+  empty files/cache).
+
 ## [1.13.6] - 2026-12-17
 
 ### Changed
