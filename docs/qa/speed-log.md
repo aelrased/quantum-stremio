@@ -1,0 +1,67 @@
+# Speed log
+
+All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
+
+## 2026-12-17 — v1.13.1 baseline refresh (Q1.1 / Q1.4 / Q6.2)
+
+Environment: v1.13.1 (`611b6c2`), production image Node 25, deployed `ultra`; local checks on macOS
+Node 24.22. Test suite: **233 tests, 0 failures** (`npm test`; CI also runs Node 20/22/24 + Docker).
+
+Gates:
+
+- `./.agents/bin/eng verify --profile full` on `611b6c2`: **PASS** (build/typecheck/lint/test +
+  gitleaks/semgrep/osv/actionlint).
+- `npm run smoke -- https://qntm.sh --deep` with the new Q6.1 PWA checks: **12/12 checks passed**.
+
+Live `/status` route stats at baseline (0 server errors):
+
+| Route | Requests | Median | p95 | Budget | Verdict |
+| --- | ---: | ---: | ---: | --- | --- |
+| Play links | 372 | 0 ms | 1 ms | — | ok |
+| File search | 61 | 20 ms | 11.8 s | ≤ 2 s | **breach outlier** (one cold request; warm re-measure 171 ms) |
+| File previews | 46 | 28 ms | 528 ms | — | ok |
+| Stremio streams | 5 | 625 ms | 2.0 s | warm ≤ 2 s; p95 ≤ 12 s | ok |
+| Pages | 22 | 1 ms | 1 ms | — | ok |
+| Posters & images | 13 | 27 ms | 101 ms | — | ok |
+| API | 7 | 1.7 s | 11.7 s | — | cold source fan-out (not a budgeted route) |
+
+Fresh smoke measurements (same run):
+
+- Warm stream (`/stream/movie/tt0133093.json` after warm-up): **384 ms** vs ≤ 2 s budget.
+- Cold other-title stream (`/stream/movie/tt0111161.json`): **1,286 ms** (32 streams); `/status`
+  Stremio streams p95 **2.0 s** vs ≤ 12 s budget.
+- File search (`/files?q=matrix` warm): **171 ms**; `/files?q=inception` **189 ms**; `/files`
+  **38 ms**; `/files` cold outlier earlier 8.58 s and `/status` p95 11.8 s are recorded as a
+  regression candidate (issue #10, see `incident-log.md`).
+- Configure page + assets: **180,940 bytes** vs ≤ 200,000 bytes budget.
+- PWA `/app` initial weight (HTML + referenced CSS/JS/icons, lazy `hls.min.js` excluded):
+  **228,165 bytes** (HTML 5,332 + critical 164,654 + icons 63,511) vs ≤ 250,000 bytes budget.
+- PWA first-interactive proxy: **973 ms** (150 ms RTT + 164,654 critical bytes / 200,000 B/s;
+  simulated mid-range 1.6 Mbit/s link, no browser JS execution) vs ≤ 2,000 ms budget.
+- PWA player start-to-first-frame proxy: **973 ms** (throttled shell + `/api/app/bootstrap` +
+  first index search; deep smoke measured 122 ms wall time on the live origin) vs ≤ 2,500 ms budget.
+- Index refresh: scheduled every 2 h; last run reported 100,000 entries, 0 new links, 6 failed
+  sources (historical run ≈ 100 s ≈ 1 min 40 s, budget ≤ 10 min).
+
+Index benchmark (Q1.4, `npm run benchmark -- --entries=100000`, 100,000 synthetic entries = 1×
+current live index size):
+
+```text
+index search cold (Lena Paul)                 698.1 ms (30)
+index search warm same query                    0.0 ms (30)
+index search warm new query                    44.5 ms (30)
+index search language filter                  310.8 ms (0)
+filtered pool search cold                      21.6 ms (30)
+filtered pool search warm                       0.1 ms (30)
+merge existing + 5k incoming                  907.2 ms (48750)
+normalize 50k titles                           63.2 ms
+parseReleaseName 20k titles                   232.5 ms
+```
+
+Notes / unverified:
+
+- PWA TTI and player-start numbers are deterministic HTTP/byte proxies implemented in
+  `src/scripts/smoke.ts` (Q6.1); real browser paint timing on a mid-range phone is not measured
+  yet (would need a headless browser in CI).
+- The file-search p95 outlier occurred on a cold request during/after an index refresh; warm
+  requests are well under budget. Tracked as a regression candidate rather than ignored.

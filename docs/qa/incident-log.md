@@ -1,0 +1,41 @@
+# Incident / regression log
+
+Append entries at the top. Every entry records the observable symptom, measurement, cause, fix
+and current status.
+
+## 2026-12-17 — File search cold-request p95 above 2 s budget (open, issue #10)
+
+- **Observed:** live `/status` showed File search median 20 ms, **p95 11.8 s** (61 requests);
+  one direct cold `GET /files?q=matrix` took 8.58 s while subsequent requests took 0.17–0.23 s;
+  the deep-smoke page-render check took 11.86 s on one run. Budget: file search ≤ 2 s.
+- **Likely cause:** cold live-source fan-out / request during the 100k-entry file-index refresh
+  competing for CPU; warm index searches are far below budget. Not a confirmed root cause yet.
+- **Status:** open regression candidate (issue #10); captured in `speed-log.md`; needs a dedicated cold
+  profile/reproduction before changing behavior. Warm smoke budget check remains green.
+
+## 2026-12-17 — TorBox integration contract gaps (fixed v1.13.1, PR #7)
+
+- **Symptom:** cached TorBox releases could be missed on 429/503; cached-only add retried as a
+  duplicate normal add on auth errors; web-download create sent multipart instead of documented
+  form-urlencoded; readiness relied on the unreliable `completed` state.
+- **Fix:** shared request retry path for cache checks, only fall back on 404/`DOWNLOAD_NOT_CACHED`,
+  urlencoded webdl form, lower-case hash keys, presence/finished readiness flags + tests.
+- **Evidence:** PR #7 merged `efd7588`; local full verify + CI/agent-verify/Alchemi green.
+
+## 2026-12-17 — FileJoker login / API-key confusion (fixed v1.13.1, PR #8)
+
+- **Symptom:** FileJoker website accounts have no API key; "Check my keys" silently skipped a
+  reseller-key-only config; AJAX login did not send `X-Requested-With` and did not recognise
+  `data-status="ok"`/captcha responses.
+- **Fix:** shared `filejokerLogin` helper with AJAX form/header/cookie/captcha handling; check
+  keys explains missing API key and uses the helper; tests added.
+- **Evidence:** PR #8 merged `df18b38`; local full verify + CI/agent-verify/Alchemi green.
+
+## 2026-12-17 — GHCR package visibility locked by org policy (fixed)
+
+- **Symptom:** release workflow could not push to the legacy personal namespace; copied org
+  package stayed private and GitHub UI showed "Setting is disabled by organization
+  administrators".
+- **Fix:** published image to `ghcr.io/amiriteorg/quantum-stremio`; enabled org Packages → Package
+  creation → Public and set package visibility public; anonymous pull verified. Workflow cleanup
+  in `b754899`; release v1.13.1 published publicly.

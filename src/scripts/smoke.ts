@@ -17,6 +17,15 @@ const deep = args.includes("--deep");
 const versionIndex = args.indexOf("--version");
 const expectedVersion = versionIndex >= 0 ? args[versionIndex + 1] : undefined;
 
+// Q6.1 PWA budgets (measured on qntm.sh v1.13.1, 2026-12-17). The TTI and player-start
+// values are deterministic protocol-level proxies, not browser paint timings: a simulated
+// mid-range mobile link is modelled as 1.6 Mbit/s downlink with a 150 ms RTT.
+const PWA_PAGE_WEIGHT_BUDGET = 250_000;
+const PWA_TTI_PROXY_BUDGET_MS = 2_000;
+const PWA_PLAYER_PROXY_BUDGET_MS = 2_500;
+const THROTTLE_BYTES_PER_SEC = 200_000;
+const THROTTLE_RTT_MS = 150;
+
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -199,6 +208,54 @@ if (deep) {
         );
         for (const asset of assets) bytes += (await (await get(asset)).arrayBuffer()).byteLength;
         assert(bytes <= 200_000, `Configure weighs ${Math.round(bytes / 1000)} KB`);
+      },
+    },
+    {
+      name: "PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s)",
+      run: async () => {
+        const started = Date.now();
+        const page = await get("/app");
+        assert(page.status === 200, `/app → ${page.status}`);
+        const html = await page.text();
+        const htmlBytes = Buffer.byteLength(html);
+        const assets = [
+          ...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((match) => match[1] as string)),
+        ];
+        const sizes = await Promise.all(
+          assets.map(async (asset) => {
+            const res = await get(asset);
+            assert(res.status === 200, `${asset} → ${res.status}`);
+            return [asset, (await res.arrayBuffer()).byteLength] as const;
+          }),
+        );
+        const criticalBytes =
+          htmlBytes +
+          sizes
+            .filter(([asset]) => /\/(?:app\.(?:js|css))(?:\?|$)/.test(asset))
+            .reduce((total, [, bytes]) => total + bytes, 0);
+        const pageWeight = htmlBytes + sizes.reduce((total, [, bytes]) => total + bytes, 0);
+        const ttiProxyMs = Math.round(THROTTLE_RTT_MS + (criticalBytes / THROTTLE_BYTES_PER_SEC) * 1000);
+        const boot = await Promise.all([
+          get("/api/app/bootstrap").then(async (res) => {
+            assert(res.status === 200, `/api/app/bootstrap → ${res.status}`);
+            await res.arrayBuffer();
+          }),
+          get("/api/app/search?q=matrix&indexOnly=1&limit=3").then(async (res) => {
+            assert(res.status === 200, `/api/app/search → ${res.status}`);
+            await res.arrayBuffer();
+          }),
+        ]);
+        void boot;
+        const playerStartProxyMs = Math.max(ttiProxyMs, Date.now() - started);
+        assert(
+          pageWeight <= PWA_PAGE_WEIGHT_BUDGET,
+          `/app weighs ${pageWeight} bytes (budget ${PWA_PAGE_WEIGHT_BUDGET})`,
+        );
+        assert(ttiProxyMs <= PWA_TTI_PROXY_BUDGET_MS, `TTI proxy ${ttiProxyMs} ms (budget ${PWA_TTI_PROXY_BUDGET_MS})`);
+        assert(
+          playerStartProxyMs <= PWA_PLAYER_PROXY_BUDGET_MS,
+          `player start proxy ${playerStartProxyMs} ms (budget ${PWA_PLAYER_PROXY_BUDGET_MS})`,
+        );
       },
     },
     {
