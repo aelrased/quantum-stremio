@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **FileJoker login and key check:** the account login now posts the AJAX login form with
+  `X-Requested-With: XMLHttpRequest` and accepts FileJoker's `data-status="ok"` / `xfss` responses,
+  detects captcha blocks with a clear message, and "Check my keys" explains that website accounts
+  have no API key (use email/password or a browser session cookie) instead of silently doing
+  nothing for a reseller key.
 - **TorBox integration:** cache checks now retry `429`/`503` with `Retry-After` (so cached TorBox
   releases are not missed during rate limits), cached-only adds only fall through on
   `DOWNLOAD_NOT_CACHED` instead of duplicating requests on auth/other errors, web-download
