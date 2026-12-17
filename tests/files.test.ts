@@ -668,6 +668,12 @@ test("the safety classifier keeps safe mode clean", async () => {
   }
   assert.ok(isAdultText("anything", "SMG forum 155"));
   assert.ok(!isAdultText("Analysis.of.Everything.2020.1080p"), "word boundaries avoid false positives");
+  const longPathological = `${"A_".repeat(300)}1080p`;
+  assert.equal(
+    isSafeIndexEntry({ title: longPathological, source: "Dork", url: "https://filejoker.net/x/y.mkv" }),
+    false,
+    "long pathological titles classify without regex backtracking",
+  );
   assert.equal(modeFromCookie(undefined), "safe");
   assert.equal(modeFromCookie("a=1; qntm_mode=adult"), "adult");
   assert.equal(modeFromCookie("qntm_mode=whatever"), "safe");

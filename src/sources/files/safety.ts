@@ -45,16 +45,20 @@ const ADULT_TITLE: RegExp[] = [
  * Positive signals that a title is an ordinary film, TV or anime release name. Only structured
  * release names count; free-text titles ("Name - Clip (1080p)") never qualify on their own.
  */
+// Keep every pattern linear-time: a nested quantifier class shared between token and separator
+// characters caused catastrophic backtracking on long index titles (27 s to filter 100k entries).
+// Token classes here exclude `.` and `_`, so the separators are unambiguous and the repeat counts
+// are bounded.
 const MAINSTREAM: RegExp[] = [
   // Scene style: Title.Words.2019.1080p… A bare "Name.2025.11.07" is a clip date, not a release.
-  /^[\w'&!+-]+(?:[._][\w'&!+-]+)*[._](?:19[2-9]\d|20[0-4]\d)[._ ](?:[\w.+-]+[._ ]){0,3}?(?:480p|720p|1080p|2160p|WEB(?:-?DL|Rip)?|BluRay|BDRip|BRRip|HDTV|DVDRip|HDRip|REMUX)\b/i,
+  /^[A-Za-z0-9'&!+-]+(?:[._][A-Za-z0-9'&!+-]+){0,24}[._](?:19[2-9]\d|20[0-4]\d)[._ ](?:[A-Za-z0-9'&!+-]+[._ ]){0,3}(?:480p|720p|1080p|2160p|WEB(?:-?DL|Rip)?|BluRay|BDRip|BRRip|HDTV|DVDRip|HDRip|REMUX)\b/i,
   // Episodes and season packs: Show.S01E02, Show S03 Complete
   /[._ ]S\d{1,2}E\d{1,3}(?:[._ ]|$)/i,
   /[._ ]S\d{1,2}[._ ](?:complete|480p|720p|1080p|2160p)/i,
   // Fansub style: [Group] Title - 01 (1080p)
   /^\[[^\]]{2,40}\][ ._]?.+[ ._]-[ ._]\d{1,4}\b/,
   // Space-separated release titles: Get Away 2024 1080p Blu-ray Remux
-  /^[^()[\]]{1,80}? (19[2-9]\d|20[0-4]\d) (?:[\w.+-]+ ){0,3}?(?:480|720|1080|2160)p\b/i,
+  /^[^()[\]]{1,80} (19[2-9]\d|20[0-4]\d) (?:[\w.+-]+ ){0,3}(?:480|720|1080|2160)p\b/i,
   // Title (2019) [1080p] / Title (2019) 1080p
   /^[^()[\]]{2,80} \((19[2-9]\d|20[0-4]\d)\) \[?(?:480|720|1080|2160)p/,
 ];

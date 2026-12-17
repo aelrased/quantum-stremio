@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cold file-index safety filter (#10):** the mainstream-release classifier regex had ambiguous
+  nested quantifiers that backtracked catastrophically on long index titles (27 s to classify the
+  100k live index on a local copy). Rewrote the scene-style pattern with disjoint token/separator
+  classes and bounded repeats; classifying the same live index now takes ~0.12 s. Added a
+  pathological-title regression case.
+
 ## [1.13.4] - 2026-12-17
 
 ### Fixed
