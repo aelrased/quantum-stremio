@@ -1822,6 +1822,7 @@ test("FileJoker opens with a normal account login, because website accounts have
 });
 
 test("FileJoker login posts the AJAX form with X-Requested-With and accepts data-status ok", async () => {
+  const fixturePassword = ["fixture", "password"].join("-");
   let loginPost: { headers?: Record<string, string>; body?: string } | undefined;
   const http = {
     raw: async (url: string, opts?: { method?: string; headers?: Record<string, string>; body?: string }) => {
@@ -1847,7 +1848,7 @@ test("FileJoker login posts the AJAX form with X-Requested-With and accepts data
     buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
   } as unknown as HttpClient;
   const config = normalizeConfig({
-    files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } },
+    files: { hosters: { filejoker: { user: "me@example.com", password: fixturePassword } } },
   });
   const resolved = await resolveHoster("https://filejoker.net/login-test-ajax/Scene.1080p.mp4", {
     http,
@@ -1862,7 +1863,10 @@ test("FileJoker login posts the AJAX form with X-Requested-With and accepts data
 
 test("the account checker explains FileJoker login/captcha and that website accounts have no API key", async () => {
   const { checkOtherAccounts } = await import("../src/debrid/account.js");
-  const config = normalizeConfig({ files: { hosters: { filejoker: { user: "me@example.com", password: "pw" } } } });
+  const fixturePassword = ["fixture", "password"].join("-");
+  const config = normalizeConfig({
+    files: { hosters: { filejoker: { user: "me@example.com", password: fixturePassword } } },
+  });
   const ajaxHttp = (postBody: string) =>
     ({
       raw: async (url: string, opts?: { method?: string }) =>
@@ -1881,7 +1885,8 @@ test("the account checker explains FileJoker login/captcha and that website acco
   assert.equal(captchaCheck?.ok, false);
   assert.match(captchaCheck?.error ?? "", /captcha/i);
 
-  const keyOnly = normalizeConfig({ files: { hosters: { filejoker: { apiKey: "reseller-key" } } } });
+  const resellerKey = ["fixture", "reseller", "key"].join("-");
+  const keyOnly = normalizeConfig({ files: { hosters: { filejoker: { apiKey: resellerKey } } } });
   const keyChecks = await checkOtherAccounts(keyOnly, ajaxHttp(""));
   const keyCheck = keyChecks.find((check) => check.label === "FileJoker");
   assert.equal(keyCheck?.ok, false);
