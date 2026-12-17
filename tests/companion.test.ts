@@ -216,6 +216,12 @@ test("companion PWA player exposes resume persistence and keyboard/TV-remote con
     assert.match(script, /ArrowRight/);
     assert.match(script, /video\.volume/);
     assert.match(script, /requestFullscreen/);
+    // Failure paths must surface a message instead of swallowing errors.
+    assert.doesNotMatch(script, /\.catch\(\(\) => \{\}\)/);
+    assert.match(script, /Playback was blocked/);
+    assert.match(script, /Playback could not start/);
+    assert.match(script, /Fullscreen was blocked/);
+    assert.match(script, /This stream cannot seek/);
   } finally {
     await app.close();
   }

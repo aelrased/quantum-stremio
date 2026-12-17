@@ -851,12 +851,16 @@
       }
       state.playerCleanup = null;
     }
+    function reportPlayFailure(error) {
+      toast(error?.name === "NotAllowedError" ? "Playback was blocked — press play again" : "Playback could not start");
+    }
+    function playVideo() {
+      const promise = video.play();
+      if (promise && typeof promise.catch === "function") promise.catch(reportPlayFailure);
+    }
     function togglePlay() {
-      if (video.paused) {
-        video.play().catch(() => {});
-      } else {
-        video.pause();
-      }
+      if (video.paused) playVideo();
+      else video.pause();
     }
     function changeVolume(delta) {
       const next = Math.max(0, Math.min(1, (Number(video.volume) || 0) + delta));
@@ -867,10 +871,16 @@
     function toggleFullscreen() {
       const box = root.querySelector(".player-box") || video;
       if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
-      } else {
-        box.requestFullscreen?.().catch(() => {});
+        const exit = document.exitFullscreen?.();
+        if (exit && typeof exit.catch === "function") exit.catch(() => toast("Could not exit fullscreen"));
+        return;
       }
+      if (typeof box.requestFullscreen !== "function") {
+        toast("Fullscreen is not available in this browser");
+        return;
+      }
+      const request = box.requestFullscreen();
+      if (request && typeof request.catch === "function") request.catch(() => toast("Fullscreen was blocked"));
     }
     function onKeydown(event) {
       const target = event.target;
@@ -894,7 +904,7 @@
       }
       if (key === "MediaPlay") {
         event.preventDefault();
-        video.play().catch(() => {});
+        playVideo();
         return;
       }
       if (key === "MediaPause") {
@@ -914,7 +924,7 @@
           video.currentTime = next;
           if (!event.repeat) toast(`Seek ${formatDuration(next)}`);
         } catch {
-          // Some streams are not seekable.
+          toast("This stream cannot seek");
         }
         return;
       }
