@@ -3,7 +3,7 @@
 Append entries at the top. Every entry records the observable symptom, measurement, cause, fix
 and current status.
 
-## 2026-12-17 — File search cold-request p95 above 2 s budget (open, issue #10)
+## 2026-12-17 — File search cold-request p95 above 2 s budget (resolved v1.13.5, issue #10)
 
 - **Observed:** live `/status` showed File search median 20 ms, **p95 11.8 s** (61 requests);
   one direct cold `GET /files?q=matrix` took 8.58 s while subsequent requests took 0.17–0.23 s;
@@ -17,6 +17,13 @@ and current status.
   still appeared in the first seconds after container start (median 30 ms, 8 requests), so issue
   #10 remains open for a clean deployed observation window.
 - **Status:** open regression candidate (issue #10); profile any remaining slow `/files` query.
+
+**Resolution (v1.13.5):** root cause was catastrophic backtracking in the safe-mode
+`MAINSTREAM` classifier regex (ambiguous nested quantifiers on long titles), costing 27 s to
+classify a local live-index copy and ~11 s per cold `/files` page. Rewrote with disjoint
+token/separator classes and bounded repeats (safety classification ~0.12 s), released v1.13.5
+(`3dd27f3`) and verified live: deep smoke 12/12, `/health` files p95 522 ms, page render 932 ms.
+Issue #10 closed.
 
 ## 2026-12-17 — TorBox integration contract gaps (fixed v1.13.1, PR #7)
 

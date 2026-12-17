@@ -2,6 +2,16 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-17 — v1.13.5 post-fix verification (issue #10 closed)
+
+- Deployed v1.13.5 (`3dd27f3`), live health/manifest v1.13.5; public GHCR `1.13.5`/`1.13`/`latest`.
+- `npm run smoke -- https://qntm.sh --deep`: **12/12 passed**; file-search/status/privacy page
+  render check **932 ms** (was ~11.7 s cold on v1.13.4).
+- `/health` files route immediately after smoke: 6 requests, median **56 ms**, p95 **522 ms**
+  (budget ≤ 2 s; issue #10 closed).
+- Local live-index copy safe classification **~27 s -> 0.12 s**; cold no-match search 388 ms.
+- Release QA notes: `releases/v1.13.4.md`, `releases/v1.13.5.md`.
+
 ## 2026-12-17 — v1.13.3 post-fix re-measure (Q1.1 follow-up, issue #10)
 
 - Deployed v1.13.3 (`c4b8f7c`); live health/manifest version 1.13.3; public GHCR tags verified.
