@@ -45,7 +45,7 @@ export interface FileIndexFile extends FileIndexState {
 }
 
 export const FILE_INDEX_VERSION = 1;
-export const FILE_INDEX_MAX_ENTRIES = 100_000;
+export const FILE_INDEX_MAX_ENTRIES = 1_000_000;
 /** Share of the index cap reserved for safe/mainstream releases. */
 const SAFE_INDEX_SHARE = 0.3;
 

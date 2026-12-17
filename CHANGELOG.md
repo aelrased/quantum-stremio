@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **File-host index cap raised from 100,000 to 1,000,000 entries** (`FILE_INDEX_MAX_ENTRIES`),
+  keeping the existing 30% safe/mainstream reservation; merge benchmark uses the shared cap
+  constant. Docs updated.
+
 ## [1.13.5] - 2026-12-17
 
 ### Fixed
