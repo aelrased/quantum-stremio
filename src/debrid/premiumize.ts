@@ -1,5 +1,5 @@
 import { createCache, cacheKey } from "../core/cache.js";
-import { formBody } from "../core/http.js";
+import { HttpError, formBody } from "../core/http.js";
 import { pace } from "../core/pacer.js";
 import { extractHashFromMagnet, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
@@ -37,9 +37,58 @@ interface PmTransfer {
   progress?: number;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  if (error.status === 401 || error.status === 403) {
+    return new HttpError(
+      `Premiumize: key rejected or expired — check or renew your Premiumize key (HTTP ${error.status})`,
+      error.status,
+      error.body,
+      error.url,
+      error.headers,
+    );
+  }
+  return error;
+}
+
 function check<T extends PmEnvelope>(data: T): T {
-  if (data?.status === "error") throw new Error(`Premiumize: ${data.message ?? "error"}`);
+  if (data?.status === "error") {
+    const message = data.message ?? "error";
+    if (/invalid.*key|apikey|expired|unauthor|not.*valid/i.test(message)) {
+      throw new Error(`Premiumize: key rejected or expired — check or renew your Premiumize key (${message})`);
+    }
+    throw new Error(`Premiumize: ${message}`);
+  }
   return data;
+}
+
+function isAuthError(error: unknown): boolean {
+  if (error instanceof HttpError && (error.status === 401 || error.status === 403)) return true;
+  return error instanceof Error && /key rejected or expired/i.test(error.message);
+}
+
+async function sendWithRetry<T extends PmEnvelope>(ctx: DebridContext, send: () => Promise<T>): Promise<T> {
+  await pace(`pm:${ctx.key}`, 120);
+  let data: T;
+  try {
+    data = await send();
+  } catch (error) {
+    const retriable =
+      error instanceof HttpError && (error.status === 429 || error.status === 503) && !ctx.signal?.aborted;
+    if (!retriable) throw describeError(error);
+    await sleep(Math.min(2_000, error.retryAfterMs() ?? 400), ctx.signal);
+    await pace(`pm:${ctx.key}`, 120);
+    try {
+      data = await send();
+    } catch (retryError) {
+      throw describeError(retryError);
+    }
+  }
+  return check(data);
 }
 
 async function get<T extends PmEnvelope>(
@@ -48,13 +97,12 @@ async function get<T extends PmEnvelope>(
   params: Record<string, string | string[]> = {},
   timeoutMs = 15_000,
 ): Promise<T> {
-  await pace(`pm:${ctx.key}`, 120);
   const url = new URL(`${BASE}${path}`);
   url.searchParams.set("apikey", ctx.key);
   for (const [key, value] of Object.entries(params)) {
     for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(key, item);
   }
-  return check(await ctx.http.json<T>(url.toString(), { timeoutMs, signal: ctx.signal }));
+  return sendWithRetry(ctx, () => ctx.http.json<T>(url.toString(), { timeoutMs, signal: ctx.signal }));
 }
 
 async function post<T extends PmEnvelope>(
@@ -63,9 +111,8 @@ async function post<T extends PmEnvelope>(
   fields: Record<string, string>,
   timeoutMs = 30_000,
 ): Promise<T> {
-  await pace(`pm:${ctx.key}`, 120);
-  return check(
-    await ctx.http.json<T>(`${BASE}${path}`, {
+  return sendWithRetry(ctx, () =>
+    ctx.http.json<T>(`${BASE}${path}`, {
       method: "POST",
       body: formBody({ apikey: ctx.key, ...fields }),
       timeoutMs,
@@ -188,13 +235,37 @@ export const premiumizeProvider: DebridProvider = {
     const known = linkCache.get(cacheId);
     if (known) return known;
 
-    let content = await directDownload(ctx, magnet).catch(() => [] as PmContent[]);
+    let content: PmContent[] = [];
+    try {
+      content = await directDownload(ctx, magnet);
+    } catch (error) {
+      // directdl answers "not cached" for uncached magnets; auth failures must surface instead of
+      // falling through to a transfer that will also be rejected.
+      if (isAuthError(error)) throw error;
+      ctx.logger.debug({ err: errorMessage(error) }, "Premiumize directdl unavailable; trying transfer");
+    }
     if (!content.length) {
-      // Not cached: start a transfer and wait for it, then ask again.
+      // Not cached: reuse an existing transfer for this hash or start one, wait, then ask again.
+      // A failed transfer-list read must not create a duplicate transfer.
       const deadline = Date.now() + Math.max(10_000, opts.timeoutMs);
-      const created = await post<PmEnvelope & { id?: string }>(ctx, "/transfer/create", { src: magnet });
-      if (!created.id) throw new Error("Premiumize did not return a transfer id");
-      await waitFinished(ctx, created.id, deadline);
+      let transfers: PmTransfer[];
+      try {
+        const data = await get<PmEnvelope & { transfers?: PmTransfer[] }>(ctx, "/transfer/list");
+        transfers = Array.isArray(data.transfers) ? data.transfers : [];
+      } catch (error) {
+        throw new Error(`Premiumize could not read your transfers (nothing was added): ${errorMessage(error)}`);
+      }
+      const lowerHash = hash.toLowerCase();
+      let transferId = transfers.find((transfer) => {
+        const src = (transfer.src ?? "").toLowerCase();
+        return Boolean(transfer.id) && (src.includes(lowerHash) || src === magnet.toLowerCase());
+      })?.id;
+      if (!transferId) {
+        const created = await post<PmEnvelope & { id?: string }>(ctx, "/transfer/create", { src: magnet });
+        transferId = created.id;
+        if (!transferId) throw new Error("Premiumize did not return a transfer id");
+      }
+      await waitFinished(ctx, transferId, deadline);
       content = await directDownload(ctx, magnet);
     }
     const item = pick(content, query, opts.fileHint);

@@ -1,4 +1,5 @@
 import { createCache, cacheKey } from "../core/cache.js";
+import { HttpError } from "../core/http.js";
 import { pace } from "../core/pacer.js";
 import { basename, extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedResult, ResolvedLink, SearchQuery } from "../core/types.js";
@@ -59,12 +60,29 @@ function formBody(values: Record<string, string | string[]>): string {
  * Offcloud's API takes POST variables (form-encoded), not a JSON body. `json` remains only for
  * the undocumented `/cache/info` fallback; every documented call uses `form`.
  */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  if (error.status === 401 || error.status === 403) {
+    return new HttpError(
+      `Offcloud: key rejected or expired — check or renew your Offcloud key (HTTP ${error.status})`,
+      error.status,
+      error.body,
+      error.url,
+      error.headers,
+    );
+  }
+  return error;
+}
+
 async function request<T>(
   ctx: DebridContext,
   path: string,
   init: { method?: string; form?: Record<string, string | string[]>; json?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
-  await pace(`oc:${ctx.key}`, 150);
   const contentType =
     init.form !== undefined
       ? "application/x-www-form-urlencoded"
@@ -73,16 +91,43 @@ async function request<T>(
         : undefined;
   const body =
     init.form !== undefined ? formBody(init.form) : init.json !== undefined ? JSON.stringify(init.json) : undefined;
-  return ctx.http.json<T>(withKey(ctx.key, path), {
-    method: init.method ?? (body !== undefined ? "POST" : "GET"),
-    headers: {
-      ...headers(ctx.key),
-      ...(contentType ? { "content-type": contentType } : {}),
-    },
-    ...(body !== undefined ? { body } : {}),
-    timeoutMs: init.timeoutMs ?? 20_000,
-    signal: ctx.signal,
-  });
+  const send = () =>
+    ctx.http.json<T>(withKey(ctx.key, path), {
+      method: init.method ?? (body !== undefined ? "POST" : "GET"),
+      headers: {
+        ...headers(ctx.key),
+        ...(contentType ? { "content-type": contentType } : {}),
+      },
+      ...(body !== undefined ? { body } : {}),
+      timeoutMs: init.timeoutMs ?? 20_000,
+      signal: ctx.signal,
+    });
+  await pace(`oc:${ctx.key}`, 150);
+  let data: T;
+  try {
+    data = await send();
+  } catch (error) {
+    const retriable =
+      error instanceof HttpError && (error.status === 429 || error.status === 503) && !ctx.signal?.aborted;
+    if (!retriable) throw describeError(error);
+    await sleep(Math.min(2_000, error.retryAfterMs() ?? 400), ctx.signal);
+    await pace(`oc:${ctx.key}`, 150);
+    try {
+      data = await send();
+    } catch (retryError) {
+      throw describeError(retryError);
+    }
+  }
+  const apiError =
+    data && typeof data === "object" && "error" in data ? (data as { error?: unknown }).error : undefined;
+  if (typeof apiError === "string" && apiError.trim()) {
+    const message = apiError.trim();
+    if (/auth|key|token|expired|invalid|unauthor/i.test(message)) {
+      throw new Error(`Offcloud: key rejected or expired — check or renew your Offcloud key (${message})`);
+    }
+    throw new Error(`Offcloud: ${message}`);
+  }
+  return data;
 }
 
 function hashFromUrl(url: string | undefined): string | undefined {
@@ -357,7 +402,14 @@ export const offcloudProvider: DebridProvider = {
     const deadline = Date.now() + Math.max(15_000, opts.timeoutMs);
     let requestId: string | undefined;
     if (hash) {
-      const existing = (await history(ctx).catch(() => [])).find(
+      let items: OcHistoryItem[];
+      try {
+        items = await history(ctx);
+      } catch (error) {
+        // A failed history read must not fall through to a second cloud request for the same hash.
+        throw new Error(`Offcloud could not read your cloud history (nothing was added): ${errorMessage(error)}`);
+      }
+      const existing = items.find(
         (item) => hashFromUrl(item.originalLink) === hash && /downloaded/i.test(item.status ?? ""),
       );
       requestId = existing?.requestId;

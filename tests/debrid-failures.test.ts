@@ -4,6 +4,10 @@ import type { HttpClient, HttpOptions } from "../src/core/http.js";
 import { HttpError } from "../src/core/http.js";
 import { parseReleaseName } from "../src/core/title.js";
 import { checkDebridKeys } from "../src/debrid/account.js";
+import { allDebridProvider, resetAllDebridCachesForTests } from "../src/debrid/alldebrid.js";
+import { debridLinkProvider, resetDebridLinkCachesForTests } from "../src/debrid/debridlink.js";
+import { offcloudProvider, resetOffcloudCachesForTests } from "../src/debrid/offcloud.js";
+import { premiumizeProvider, premiumizeWebLink, resetPremiumizeCachesForTests } from "../src/debrid/premiumize.js";
 import { realDebridProvider, resetRealDebridCachesForTests } from "../src/debrid/realdebrid.js";
 import { resetTorboxCachesForTests, torboxProvider } from "../src/debrid/torbox.js";
 import type { Candidate } from "../src/core/types.js";
@@ -403,4 +407,410 @@ test("TorBox: malformed responses and empty cache/files fail cleanly", async () 
   const hash = "ef".repeat(20);
   const map = await torboxProvider.checkCached([hash], ctx(emptyHttp, ["empty", "tb"].join("-")));
   assert.deepEqual(map.get(hash), { cached: false });
+});
+
+test("AllDebrid: bad key, list timeout and malformed upload fail without duplicate adds", async () => {
+  resetAllDebridCachesForTests();
+  const badKey = jsonHttp((url) => {
+    throw new HttpError("HTTP 401", 401, JSON.stringify({ error: { code: "AUTH_BAD_APIKEY" } }), url, new Headers());
+  });
+  await assert.rejects(
+    allDebridProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(badKey, ["bad", "ad"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /AllDebrid: key rejected or expired.*HTTP 401/,
+  );
+  assert.ok(!badKey.calls.some((call) => call.url.includes("/magnet/upload")), "no upload on a bad key");
+
+  resetAllDebridCachesForTests();
+  const timeout = jsonHttp((url) => {
+    if (url.includes("/magnet/status")) throw new Error("The operation was aborted due to timeout");
+    return {};
+  });
+  await assert.rejects(
+    allDebridProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(timeout, ["timeout", "ad"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /AllDebrid could not read your magnet list \(nothing was added\).*timeout/,
+  );
+  assert.ok(!timeout.calls.some((call) => call.url.includes("/magnet/upload")));
+
+  resetAllDebridCachesForTests();
+  const malformed = jsonHttp((url) => {
+    if (url.includes("/magnet/status")) return { status: "success", data: { magnets: [] } };
+    if (url.includes("/magnet/upload")) return { status: "success", data: { magnets: [] } };
+    return {};
+  });
+  await assert.rejects(
+    allDebridProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(malformed, ["malformed", "ad"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /AllDebrid did not return a magnet id/,
+  );
+});
+
+test("AllDebrid: 429 on upload retries once and resolves without duplicate adds", async () => {
+  resetAllDebridCachesForTests();
+  const hash = "a".repeat(40);
+  let uploadCalls = 0;
+  let successfulUploads = 0;
+  const http = jsonHttp((url) => {
+    if (url.includes(`/magnet/status?id=555`)) {
+      return {
+        status: "success",
+        data: {
+          magnets: {
+            id: 555,
+            hash,
+            statusCode: 4,
+            links: [{ link: "https://ad.example/link", filename: "Scene.1080p.mkv", size: 1234 }],
+          },
+        },
+      };
+    }
+    if (url.includes("/magnet/status")) return { status: "success", data: { magnets: [] } };
+    if (url.includes("/magnet/upload")) {
+      uploadCalls += 1;
+      if (uploadCalls === 1) {
+        throw new HttpError("HTTP 429", 429, "", url, new Headers({ "retry-after": "0" }));
+      }
+      successfulUploads += 1;
+      return { status: "success", data: { magnets: [{ id: 555, hash }] } };
+    }
+    if (url.includes("/link/unlock")) {
+      return {
+        status: "success",
+        data: { link: "https://cdn.ad.example/Scene.1080p.mkv", filename: "Scene.1080p.mkv", filesize: 1234 },
+      };
+    }
+    return {};
+  });
+  const resolved = await allDebridProvider.resolve(
+    candidate(),
+    { type: "movie", title: "The Matrix" },
+    ctx(http, ["retry", "ad"].join("-")),
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.ad.example/Scene.1080p.mkv");
+  assert.equal(uploadCalls, 2, "one 429 + one retry");
+  assert.equal(successfulUploads, 1, "only one magnet is actually uploaded");
+});
+
+test("Debrid-Link: bad key and list timeout fail before any seedbox add", async () => {
+  resetDebridLinkCachesForTests();
+  const badKey = jsonHttp((url) => {
+    throw new HttpError("HTTP 401", 401, JSON.stringify({ success: false, error: "badToken" }), url, new Headers());
+  });
+  await assert.rejects(
+    debridLinkProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(badKey, ["bad", "dl"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Debrid-Link: key rejected or expired.*HTTP 401/,
+  );
+  assert.ok(!badKey.calls.some((call) => call.url.includes("/seedbox/add")), "no add on a bad key");
+
+  resetDebridLinkCachesForTests();
+  const timeout = jsonHttp((url) => {
+    if (url.includes("/seedbox/list")) throw new Error("The operation was aborted due to timeout");
+    return {};
+  });
+  await assert.rejects(
+    debridLinkProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(timeout, ["timeout", "dl"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Debrid-Link could not read your torrent list \(nothing was added\).*timeout/,
+  );
+  assert.ok(!timeout.calls.some((call) => call.url.includes("/seedbox/add")));
+});
+
+test("Debrid-Link: 429 on seedbox add retries once and malformed adds fail cleanly", async () => {
+  resetDebridLinkCachesForTests();
+  const hash = "a".repeat(40);
+  let addCalls = 0;
+  let successfulAdds = 0;
+  const http = jsonHttp((url) => {
+    if (url.includes("/seedbox/list?ids=DL1")) {
+      return {
+        success: true,
+        value: {
+          id: "DL1",
+          hashString: hash,
+          status: 100,
+          files: [
+            {
+              name: "Scene.1080p.mkv",
+              size: 1234,
+              downloadUrl: "https://cdn.dl.example/Scene.1080p.mkv",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("/seedbox/list")) return { success: true, value: [] };
+    if (url.includes("/seedbox/add")) {
+      addCalls += 1;
+      if (addCalls === 1) {
+        throw new HttpError("HTTP 429", 429, "", url, new Headers({ "retry-after": "0" }));
+      }
+      successfulAdds += 1;
+      return { success: true, value: { id: "DL1" } };
+    }
+    return { success: true, value: {} };
+  });
+  const resolved = await debridLinkProvider.resolve(
+    candidate(),
+    { type: "movie", title: "The Matrix" },
+    ctx(http, ["retry", "dl"].join("-")),
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.dl.example/Scene.1080p.mkv");
+  assert.equal(addCalls, 2, "one 429 + one retry");
+  assert.equal(successfulAdds, 1, "one torrent is actually added");
+
+  resetDebridLinkCachesForTests();
+  const malformed = jsonHttp((url) => {
+    if (url.includes("/seedbox/list")) return { success: true, value: [] };
+    if (url.includes("/seedbox/add")) return { success: true, value: {} };
+    return { success: true, value: {} };
+  });
+  await assert.rejects(
+    debridLinkProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(malformed, ["malformed", "dl"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Debrid-Link did not return a torrent id/,
+  );
+});
+
+test("Premiumize: bad key fails clearly before any transfer is created", async () => {
+  resetPremiumizeCachesForTests();
+  const badKey = jsonHttp((url) => {
+    throw new HttpError(
+      "HTTP 401",
+      401,
+      JSON.stringify({ status: "error", message: "Invalid apikey" }),
+      url,
+      new Headers(),
+    );
+  });
+  await assert.rejects(
+    premiumizeProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(badKey, ["bad", "pm"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Premiumize: key rejected or expired.*HTTP 401/,
+  );
+  assert.ok(!badKey.calls.some((call) => call.url.includes("/transfer/create")), "no transfer created");
+
+  const envelope = jsonHttp(() => ({ status: "error", message: "Invalid apikey" }));
+  await assert.rejects(
+    premiumizeProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(envelope, ["bad2", "pm"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Premiumize: key rejected or expired.*Invalid apikey/,
+  );
+  assert.ok(!envelope.calls.some((call) => call.url.includes("/transfer/create")));
+});
+
+test("Premiumize: transfer list timeout does not create duplicates and existing transfers are reused", async () => {
+  resetPremiumizeCachesForTests();
+  let createCalls = 0;
+  const timeout = jsonHttp((url) => {
+    if (url.includes("/transfer/directdl")) return { status: "error", message: "not cached" };
+    if (url.includes("/transfer/list")) throw new Error("The operation was aborted due to timeout");
+    if (url.includes("/transfer/create")) {
+      createCalls += 1;
+      return { status: "success", id: "T1" };
+    }
+    return {};
+  });
+  await assert.rejects(
+    premiumizeProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(timeout, ["timeout", "pm"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Premiumize could not read your transfers \(nothing was added\).*timeout/,
+  );
+  assert.equal(createCalls, 0, "nothing is created when the transfer list cannot be read");
+
+  resetPremiumizeCachesForTests();
+  const hash = "a".repeat(40);
+  let listCalls = 0;
+  const reuse = jsonHttp((url) => {
+    if (url.includes("/transfer/list")) {
+      listCalls += 1;
+      return {
+        status: "success",
+        transfers: [{ id: "T9", status: "finished", src: `magnet:?xt=urn:btih:${hash}` }],
+      };
+    }
+    if (url.includes("/transfer/directdl")) {
+      if (listCalls === 0) return { status: "error", message: "not cached" };
+      return {
+        status: "success",
+        content: [{ path: "Movie/Scene.1080p.mkv", size: 1234, link: "https://cdn.pm.example/Scene.1080p.mkv" }],
+      };
+    }
+    if (url.includes("/transfer/create")) {
+      createCalls += 1;
+      return { status: "success", id: "NEW" };
+    }
+    return {};
+  });
+  const resolved = await premiumizeProvider.resolve(
+    candidate(),
+    { type: "movie", title: "The Matrix" },
+    ctx(reuse, ["reuse", "pm"].join("-")),
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.pm.example/Scene.1080p.mkv");
+  assert.equal(createCalls, 0, "an existing transfer is reused instead of creating a duplicate");
+});
+
+test("Premiumize: 429 on POST retries once and malformed transfers fail cleanly", async () => {
+  resetPremiumizeCachesForTests();
+  let calls = 0;
+  const http = jsonHttp((url) => {
+    if (url.includes("/transfer/directdl")) {
+      calls += 1;
+      if (calls === 1) {
+        throw new HttpError("HTTP 429", 429, "", url, new Headers({ "retry-after": "0" }));
+      }
+      return {
+        status: "success",
+        content: [{ path: "Movie/Scene.1080p.mkv", size: 1234, link: "https://cdn.pm.example/Scene.1080p.mkv" }],
+      };
+    }
+    return {};
+  });
+  const web = await premiumizeWebLink(ctx(http, ["retry", "pm"].join("-")), "https://rapidgator.net/file/abc");
+  assert.equal(web?.url, "https://cdn.pm.example/Scene.1080p.mkv");
+  assert.equal(calls, 2, "one 429 + one retry");
+
+  resetPremiumizeCachesForTests();
+  const malformed = jsonHttp((url) => {
+    if (url.includes("/transfer/directdl")) return { status: "error", message: "not cached" };
+    if (url.includes("/transfer/list")) return { status: "success", transfers: [] };
+    if (url.includes("/transfer/create")) return { status: "success" };
+    return {};
+  });
+  await assert.rejects(
+    premiumizeProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(malformed, ["malformed", "pm"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Premiumize did not return a transfer id/,
+  );
+});
+
+test("Offcloud: bad key and history timeout fail before adding a cloud request", async () => {
+  resetOffcloudCachesForTests();
+  const badKey = jsonHttp((url) => {
+    throw new HttpError("HTTP 401", 401, JSON.stringify({ error: "Invalid API key" }), url, new Headers());
+  });
+  await assert.rejects(
+    offcloudProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(badKey, ["bad", "oc"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Offcloud: key rejected or expired.*HTTP 401/,
+  );
+  assert.ok(
+    !badKey.calls.some((call) => new URL(call.url).pathname === "/api/cloud" && call.opts?.method === "POST"),
+    "no cloud add on a bad key",
+  );
+
+  resetOffcloudCachesForTests();
+  const timeout = jsonHttp((url) => {
+    if (url.includes("/cloud/history")) throw new Error("The operation was aborted due to timeout");
+    return {};
+  });
+  await assert.rejects(
+    offcloudProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(timeout, ["timeout", "oc"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Offcloud could not read your cloud history \(nothing was added\).*timeout/,
+  );
+  assert.ok(!timeout.calls.some((call) => new URL(call.url).pathname === "/api/cloud" && call.opts?.method === "POST"));
+});
+
+test("Offcloud: 429 on cloud add retries once and malformed add fails cleanly", async () => {
+  resetOffcloudCachesForTests();
+  let addCalls = 0;
+  let successfulAdds = 0;
+  const http = jsonHttp((url) => {
+    if (url.includes("/cloud/history")) return [];
+    if (url.includes("/cloud/status")) {
+      return {
+        status: "downloaded",
+        requestId: "r1",
+        files: [{ name: "Scene.1080p.mkv", size: 1234, url: "https://cdn.oc.example/Scene.1080p.mkv" }],
+      };
+    }
+    if (new URL(url).pathname === "/api/cloud") {
+      addCalls += 1;
+      if (addCalls === 1) {
+        throw new HttpError("HTTP 429", 429, "", url, new Headers({ "retry-after": "0" }));
+      }
+      successfulAdds += 1;
+      return { requestId: "r1", status: "downloaded" };
+    }
+    return {};
+  });
+  const resolved = await offcloudProvider.resolve(
+    candidate(),
+    { type: "movie", title: "The Matrix" },
+    ctx(http, ["retry", "oc"].join("-")),
+    { timeoutMs: 10_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.oc.example/Scene.1080p.mkv");
+  assert.equal(addCalls, 2, "one 429 + one retry");
+  assert.equal(successfulAdds, 1, "only one cloud request is created");
+
+  resetOffcloudCachesForTests();
+  const malformed = jsonHttp((url) => {
+    if (url.includes("/cloud/history")) return [];
+    if (new URL(url).pathname === "/api/cloud") return { status: "created" };
+    return {};
+  });
+  await assert.rejects(
+    offcloudProvider.resolve(
+      candidate(),
+      { type: "movie", title: "The Matrix" },
+      ctx(malformed, ["malformed", "oc"].join("-")),
+      { timeoutMs: 10_000 },
+    ),
+    /Offcloud did not return a request id/,
+  );
 });
