@@ -76,6 +76,24 @@ test("apibay source maps rows and filters adult", async () => {
   assert.equal(rows[0]?.parsed.quality, "1080p");
 });
 
+test("apibay searches movies by title without the year and does not double-timeout", async () => {
+  const queries: string[] = [];
+  const timeouts: number[] = [];
+  const retries: Array<number | undefined> = [];
+  const http = fakeHttp((url, opts) => {
+    queries.push(new URL(url).searchParams.get("q") ?? "");
+    timeouts.push(opts?.timeoutMs ?? 0);
+    retries.push(opts?.retries);
+    return { json: [] };
+  });
+  await apibaySource.search({ type: "movie", title: "The Matrix", year: 1999 }, ctx(http), 5);
+  assert.equal(queries[0], "The Matrix", "the year token is not sent to apibay");
+  assert.equal(timeouts[0], 6_000);
+  assert.equal(retries[0], 0, "a stalled apibay attempt is not retried inside the search");
+  await apibaySource.search({ type: "series", title: "Breaking Bad", season: 1, episode: 2 }, ctx(http), 5);
+  assert.equal(queries[1], "Breaking Bad S01E02", "series keep the episode marker");
+});
+
 test("knaben source builds candidates from its POST response", async () => {
   let body: unknown;
   const http = fakeHttp((_url, opts) => {

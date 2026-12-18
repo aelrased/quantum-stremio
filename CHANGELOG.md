@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **TPB source latency:** The Pirate Bay movie searches no longer append the year (common year
+  tokens such as `1999` stall apibay's search backend); series keep `SxxExx`, and a stalled
+  request is a single 6 s attempt instead of an 18 s double-timeout inside stream searches.
+
 ## [1.13.9] - 2026-12-18
 
 ### Fixed
