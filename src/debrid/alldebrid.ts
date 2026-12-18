@@ -52,21 +52,62 @@ function agentUrl(path: string): string {
   return url.toString();
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  if (error.status === 401 || error.status === 403) {
+    return new HttpError(
+      `AllDebrid: key rejected or expired — check or renew your AllDebrid key (HTTP ${error.status})`,
+      error.status,
+      error.body,
+      error.url,
+      error.headers,
+    );
+  }
+  return error;
+}
+
 async function request<T>(
   ctx: DebridContext,
   path: string,
   init: { method?: string; body?: BodyInit; timeoutMs?: number } = {},
 ): Promise<T> {
+  const send = () =>
+    ctx.http.json<AdEnvelope<T>>(agentUrl(path), {
+      method: init.method ?? "GET",
+      headers: headers(ctx.key),
+      ...(init.body ? { body: init.body } : {}),
+      timeoutMs: init.timeoutMs ?? 20_000,
+      signal: ctx.signal,
+    });
   await pace(`ad:${ctx.key}`, 150);
-  const envelope = await ctx.http.json<AdEnvelope<T>>(agentUrl(path), {
-    method: init.method ?? "GET",
-    headers: headers(ctx.key),
-    ...(init.body ? { body: init.body } : {}),
-    timeoutMs: init.timeoutMs ?? 20_000,
-    signal: ctx.signal,
-  });
+  let envelope: AdEnvelope<T>;
+  try {
+    envelope = await send();
+  } catch (error) {
+    const retriable =
+      error instanceof HttpError && (error.status === 429 || error.status === 503) && !ctx.signal?.aborted;
+    if (!retriable) throw describeError(error);
+    await sleep(Math.min(2_000, error.retryAfterMs() ?? 400), ctx.signal);
+    await pace(`ad:${ctx.key}`, 150);
+    try {
+      envelope = await send();
+    } catch (retryError) {
+      throw describeError(retryError);
+    }
+  }
   if (envelope.status === "error" || envelope.error) {
-    throw new Error(`AllDebrid: ${envelope.error?.code ?? "error"} ${envelope.error?.message ?? ""}`.trim());
+    const code = envelope.error?.code ?? "error";
+    const message = envelope.error?.message ?? "";
+    if (/auth|apikey|bad.*key|expired/i.test(code) || /invalid.*key|expired|key rejected/i.test(message)) {
+      throw new Error(
+        `AllDebrid: key rejected or expired — check or renew your AllDebrid key${message ? ` (${message})` : ""}`,
+      );
+    }
+    throw new Error(`AllDebrid: ${code} ${message}`.trim());
   }
   return envelope.data as T;
 }
@@ -206,7 +247,13 @@ export const allDebridProvider: DebridProvider = {
     if (cached) return cached;
 
     const deadline = Date.now() + Math.max(10_000, opts.timeoutMs);
-    let magnetEntry = (await listMagnets(ctx).catch(() => [])).find((m) => m.hash?.toLowerCase() === hash);
+    let magnetEntry: AdMagnet | undefined;
+    try {
+      magnetEntry = (await listMagnets(ctx)).find((m) => m.hash?.toLowerCase() === hash);
+    } catch (error) {
+      // A failed list read must not fall through to an upload that can duplicate the magnet.
+      throw new Error(`AllDebrid could not read your magnet list (nothing was added): ${errorMessage(error)}`);
+    }
     if (!magnetEntry?.id) {
       try {
         magnetEntry = await upload(ctx, magnet);

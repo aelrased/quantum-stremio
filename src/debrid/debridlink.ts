@@ -1,4 +1,5 @@
 import { createCache, cacheKey } from "../core/cache.js";
+import { HttpError } from "../core/http.js";
 import { pace } from "../core/pacer.js";
 import { extractHashFromMagnet, isVideoFile, pickVideoFile, sleep } from "../core/util.js";
 import type { CachedResult, Candidate, ResolvedLink, SearchQuery } from "../core/types.js";
@@ -39,24 +40,62 @@ function headers(key: string): Record<string, string> {
   return { authorization: `Bearer ${key}`, accept: "application/json" };
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function describeError(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error;
+  if (error.status === 401 || error.status === 403) {
+    return new HttpError(
+      `Debrid-Link: key rejected or expired — check or renew your Debrid-Link key (HTTP ${error.status})`,
+      error.status,
+      error.body,
+      error.url,
+      error.headers,
+    );
+  }
+  return error;
+}
+
 async function request<T>(
   ctx: DebridContext,
   path: string,
   init: { method?: string; json?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
+  const send = () =>
+    ctx.http.json<DlEnvelope<T>>(`${BASE}${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        ...headers(ctx.key),
+        ...(init.json !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+      timeoutMs: init.timeoutMs ?? 22_000,
+      signal: ctx.signal,
+    });
   await pace(`dl:${ctx.key}`, 180);
-  const envelope = await ctx.http.json<DlEnvelope<T>>(`${BASE}${path}`, {
-    method: init.method ?? "GET",
-    headers: {
-      ...headers(ctx.key),
-      ...(init.json !== undefined ? { "content-type": "application/json" } : {}),
-    },
-    ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
-    timeoutMs: init.timeoutMs ?? 22_000,
-    signal: ctx.signal,
-  });
+  let envelope: DlEnvelope<T>;
+  try {
+    envelope = await send();
+  } catch (error) {
+    const retriable =
+      error instanceof HttpError && (error.status === 429 || error.status === 503) && !ctx.signal?.aborted;
+    if (!retriable) throw describeError(error);
+    await sleep(Math.min(2_000, error.retryAfterMs() ?? 400), ctx.signal);
+    await pace(`dl:${ctx.key}`, 180);
+    try {
+      envelope = await send();
+    } catch (retryError) {
+      throw describeError(retryError);
+    }
+  }
   if (envelope.success === false) {
-    throw new Error(`Debrid-Link: ${envelope.error_description ?? envelope.error ?? "request failed"}`);
+    const message = envelope.error_description ?? envelope.error ?? "request failed";
+    if (/auth|token|key|expired|unauthor/i.test(`${envelope.error ?? ""} ${message}`)) {
+      throw new Error(`Debrid-Link: key rejected or expired — check or renew your Debrid-Link key (${message})`);
+    }
+    throw new Error(`Debrid-Link: ${message}`);
   }
   return envelope.value as T;
 }
@@ -210,9 +249,13 @@ export const debridLinkProvider: DebridProvider = {
     const deadline = Date.now() + Math.max(10_000, opts.timeoutMs);
     let id = materialCache.get(cacheKey(["dl-mat", ctx.key, hash]))?.id;
     if (!id) {
-      const existing = (await listTorrents(ctx).catch(() => [])).find(
-        (torrent) => torrent.hashString?.toLowerCase() === hash,
-      );
+      let existing: DlTorrent | undefined;
+      try {
+        existing = (await listTorrents(ctx)).find((torrent) => torrent.hashString?.toLowerCase() === hash);
+      } catch (error) {
+        // A failed list read must not fall through to an add that can duplicate the torrent.
+        throw new Error(`Debrid-Link could not read your torrent list (nothing was added): ${errorMessage(error)}`);
+      }
       id = existing?.id;
       if (id) materialCache.set(cacheKey(["dl-mat", ctx.key, hash]), { id });
     }
