@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.9] - 2026-12-18
+
 ### Fixed
 
 - **File-index crawling:** thread discovery scans the whole listing and skips already-harvested
@@ -18,6 +20,11 @@ All notable changes to this project are documented here. The format is based on
   mainstream titles (`Happy Feet`, `Teen Titans`, `Teen Wolf`, `A Trans Story`) as adult; bare
   `WEB`, `HDRip`, spaced `H.264`/`H.265`, `DDP.5.1` audio and `EP04` markers are recognised;
   file-index language filters read the filename when the stored title is a generic heading.
+- **Debrid provider failure paths:** AllDebrid, Debrid-Link, Premiumize and Offcloud now report
+  401/403 keys as rejected/expired with the provider name, retry 429/503 once honoring
+  `Retry-After` on every request method, refuse to blind-add a magnet/transfer/cloud request when
+  their list/history read fails, reuse an existing Premiumize transfer by hash, and fail cleanly
+  on malformed or empty responses. Added a failure matrix across the four providers.
 
 ## [1.13.8] - 2026-12-17
 
@@ -986,7 +993,8 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.8...HEAD
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.9...HEAD
+[1.13.9]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.8...v1.13.9
 [1.13.8]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.7...v1.13.8
 [1.13.7]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.6...v1.13.7
 [1.13.6]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.5...v1.13.6
