@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.11] - 2026-12-18
+
 ### Fixed
 
 - **K2S/file search quality:** technical tokens (`1080p`, year, codec) no longer inflate title
@@ -1012,7 +1014,8 @@ Fixes from a second audit of everything added since 1.7.0:
 - AES-256-GCM play tokens, web/HLS proxy and P2P fallback without debrid.
 - Configuration carried in the addon URL, `/configure` page, Docker image and docs.
 
-[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.10...HEAD
+[Unreleased]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.11...HEAD
+[1.13.11]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.10...v1.13.11
 [1.13.10]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.9...v1.13.10
 [1.13.9]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.8...v1.13.9
 [1.13.8]: https://github.com/amiriteorg/quantum-stremio/compare/v1.13.7...v1.13.8
