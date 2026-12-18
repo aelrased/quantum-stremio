@@ -43,6 +43,22 @@ function firstString(value: unknown): string | undefined {
   return undefined;
 }
 
+/** Pick the readable link: Atom entries can list self, enclosure and alternate links. */
+function entryLink(value: unknown): string | undefined {
+  const candidates = asArray(value as unknown)
+    .map((entry) => {
+      if (typeof entry === "string") return { href: entry.trim(), rel: "" };
+      if (!entry || typeof entry !== "object") return undefined;
+      const record = entry as Record<string, unknown>;
+      const href = firstString(record["@_href"]) ?? firstString(record.href) ?? firstString(record["#text"]);
+      const rel = firstString(record["@_rel"]) ?? firstString(record.rel) ?? "";
+      return href ? { href, rel } : undefined;
+    })
+    .filter((entry): entry is { href: string; rel: string } => Boolean(entry?.href));
+  const alternate = candidates.find((entry) => !entry.rel || /^alternate$/i.test(entry.rel));
+  return (alternate ?? candidates[0])?.href;
+}
+
 /** Parse an RSS/Atom document into normalized items. */
 export function parseFeed(xml: string): FeedItem[] {
   let parsed: Record<string, unknown>;
@@ -78,7 +94,7 @@ export function parseFeed(xml: string): FeedItem[] {
       firstString(entry.description) ??
       firstString(entry.summary) ??
       firstString(entry.content);
-    const link = firstString(entry.link) ?? firstString(entry.guid);
+    const link = entryLink(entry.link) ?? firstString(entry.guid);
     const image = mediaUrl && /\.(?:jpe?g|png|webp|gif)/i.test(mediaUrl) ? mediaUrl : undefined;
     out.push({
       title,

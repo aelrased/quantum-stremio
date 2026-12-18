@@ -11,7 +11,7 @@ import {
   configuredDebrids,
   adultSites,
 } from "../src/core/config.js";
-import { parseReleaseName, normalizeText, looksAdult } from "../src/core/title.js";
+import { parseReleaseName, normalizeText, looksAdult, hasEpisodeMarker } from "../src/core/title.js";
 import { rankCandidates, scoreCandidate } from "../src/core/scoring.js";
 import { seal, open, packId, unpackId } from "../src/core/tokens.js";
 import {
@@ -82,6 +82,35 @@ test("parseReleaseName handles episodes, packs and hyphens", () => {
 test("looksAdult detects common adult markers", () => {
   assert.equal(looksAdult("Mia.Khalifa.XXX.1080p"), true);
   assert.equal(looksAdult("The.Matrix.1999.1080p"), false);
+});
+
+test("looksAdult keeps ambiguous words out of mainstream titles", () => {
+  for (const title of [
+    "Happy.Feet.2006.1080p.BluRay.x264",
+    "Teen.Titans.Go.2019.1080p.WEB-DL",
+    "Teen.Wolf.1985.1080p.BluRay",
+    "A.Trans.Story.2020.1080p.WEB-DL",
+    "Adult.World.2013.1080p.WEB-DL",
+  ]) {
+    assert.equal(looksAdult(title), false, title);
+    assert.equal(parseReleaseName(title).adult, undefined, title);
+  }
+  assert.equal(looksAdult("Ebony.Lesbian.1080p.WEB-DL"), true, "multiple adult markers");
+  assert.equal(looksAdult("Brazzers.Exxtra.25.02.11.Melissa.Stratton.1080p.mp4"), true);
+  assert.equal(looksAdult("Latina.Scene.25.02.11.1080p.mp4"), true, "scene date code plus marker");
+});
+
+test("parseReleaseName tags WEB, HDRip, DDP.5.1 and EP episode markers", () => {
+  const web = parseReleaseName("Film.2024.1080p.WEB.H.264-GRP");
+  assert.equal(web.source, "WEB");
+  assert.equal(web.codec, "x264");
+  const rip = parseReleaseName("Film.2024.720p.HDRip.x264-GRP");
+  assert.equal(rip.source, "HDRip");
+  const audio = parseReleaseName("Film.2024.1080p.WEB-DL.DDP.5.1.H.264-GRP");
+  assert.equal(audio.audio, "DD");
+  assert.equal(audio.source, "WEB-DL");
+  assert.equal(hasEpisodeMarker(normalizeText("Show.EP04.1080p.WEB-DL")), true);
+  assert.equal(hasEpisodeMarker(normalizeText("Happy.Feet.2006.1080p")), false);
 });
 
 test("config encode/decode round-trips and keeps keys private in output", () => {

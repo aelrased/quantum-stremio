@@ -128,6 +128,30 @@ test("newznab source parses RSS items into NZB candidates", async () => {
   assert.equal(rows[0]?.parsed.quality, "720p");
 });
 
+test("torrent sources keep mainstream titles with ambiguous words out of the adult filter", async () => {
+  const { torrentsCsvSource } = await import("../src/sources/torrent/torrentscsv.js");
+  const http = fakeHttp(() => ({
+    json: {
+      torrents: [
+        { infohash: "f".repeat(40), name: "Happy.Feet.2006.1080p.BluRay.x264-GRP", size_bytes: 2e9, seeders: 50 },
+        { infohash: "1".repeat(40), name: "Teen.Wolf.1985.1080p.BluRay.x264-GRP", size_bytes: 2e9, seeders: 20 },
+        {
+          infohash: "2".repeat(40),
+          name: "Brazzers.Exxtra.25.02.11.Scene.1080p.mp4",
+          size_bytes: 2e9,
+          seeders: 10,
+        },
+      ],
+    },
+  }));
+  const rows = await torrentsCsvSource.search({ type: "movie", title: "Happy Feet", year: 2006 }, ctx(http), 10);
+  assert.deepEqual(
+    rows.map((row) => row.title),
+    ["Happy.Feet.2006.1080p.BluRay.x264-GRP", "Teen.Wolf.1985.1080p.BluRay.x264-GRP"],
+  );
+  assert.ok(rows.every((row) => row.adult !== true));
+});
+
 test("pipeline ranks apibay results without a debrid account", async () => {
   const http = fakeHttp((url) => {
     if (url.includes("apibay.org")) {

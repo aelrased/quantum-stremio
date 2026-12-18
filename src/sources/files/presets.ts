@@ -20,9 +20,8 @@ export interface IndexPreset {
 
 export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog", name: "SCNLOG", kind: "rss", url: "https://scnlog.me/feed/" },
-  // HDEncode: daily 1080p/4K encodes on Rapidgator/Nitroflare/DDownload; the feed carries
-  // excerpts, so the indexer follows each article once to reach its hoster links.
-  { id: "hdencode", name: "HDEncode", kind: "rss", url: "https://hdencode.org/feed/" },
+  // HDEncode is intentionally absent: its download links sit behind a CAPTCHA gate, so a
+  // respectful crawler cannot reach them and the preset always yielded 0 links.
   { id: "rlsbb", name: "RlsBB", kind: "rss", url: "https://rlsbb.in/feed/" },
   // Mainstream film and TV release blogs. Posts carry Rapidgator, Nitroflare, DDownload and
   // 1fichier links (playable .mkv/.mp4) that debrid services unlock. Their robots.txt allows "*";

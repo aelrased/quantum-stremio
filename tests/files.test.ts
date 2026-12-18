@@ -1122,6 +1122,7 @@ test("paged sources: offset listings, phpBB threads, paged feeds and a fair thre
   assert.equal(feeds.length, 5);
   assert.equal(feeds[1]?.url, "https://scnlog.me/xxx/feed/?paged=2");
   assert.ok(!INDEX_PRESETS.some((p) => /jav|akiba|idol/i.test(`${p.id} ${p.name} ${p.url}`)), "no JAV or idol sources");
+  assert.ok(!INDEX_PRESETS.some((p) => p.id === "hdencode"), "no CAPTCHA-gated feed preset that can never yield links");
   const pornbb = presetPages(INDEX_PRESETS.filter((p) => p.id === "pornbb-hd"));
   assert.equal(pornbb[0]?.url, "https://www.pornbb.org/xxx-high-definition-videos-f42-{offset}.html");
   assert.equal(pornbb[0]?.step, 50);
@@ -1232,6 +1233,110 @@ test("already-harvested threads are not fetched again on the next refresh", asyn
   }
 });
 
+test("thread crawl skips rules/fragment duplicates and advances to new threads on later runs", async () => {
+  const { refreshFileIndex, clearFollowedMemory } = await import("../src/sources/files/indexer.js");
+  const { clearRobotsCache } = await import("../src/sources/files/robots.js");
+  const { loadFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const fetched: string[] = [];
+  const http: HttpClient = {
+    json: async <T>() => ({}) as T,
+    text: async (url: string) => {
+      fetched.push(url);
+      let body = "";
+      if (url.endsWith("/robots.txt")) body = "User-agent: *\nDisallow:\n";
+      else if (url === "https://forum.example/forum") {
+        body = [
+          '<a href="/xxx-movies-section-special-rules-t1.html">Section special rules</a>',
+          ...Array.from(
+            { length: 30 },
+            (_, i) =>
+              `<a href="/scene-${i}-t${100 + i}.html#post${i}">Scene ${i}</a><a href="/scene-${i}-t${100 + i}.html#new">quote</a>`,
+          ),
+        ].join("");
+      } else if (/-t\d+\.html$/.test(url)) {
+        const id = url.match(/-t(\d+)\.html$/)?.[1] ?? "0";
+        const fileId = `abc${id.padStart(9, "0")}`;
+        body = `<title>Scene ${id}</title><a href="https://filejoker.net/${fileId}/Scene.${id}.2024.1080p.WEB-DL.mkv">Download</a>`;
+      }
+      return { status: url.endsWith("/robots.txt") ? 200 : 200, headers: new Headers(), body, url };
+    },
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async () => new Response(""),
+  };
+  const path = join(tmpdir(), `quantum-threads-${process.pid}.json`);
+  const prevBudget = process.env.FILE_INDEX_THREAD_BUDGET;
+  process.env.FILE_INDEX_THREAD_BUDGET = "10";
+  clearFollowedMemory();
+  clearRobotsCache();
+  try {
+    const config = normalizeConfig({
+      files: { index: { pages: [{ name: "Forum", url: "https://forum.example/forum/", follow: true }] } },
+    });
+    const threadFetches = () => fetched.filter((u) => /-t\d+\.html$/.test(u));
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(threadFetches().length, 10, "the first run spends its budget on ten distinct threads");
+    assert.ok(
+      threadFetches().every((u) => !u.includes("#")),
+      "fragment quote links are canonicalised",
+    );
+    assert.ok(!fetched.some((u) => u.includes("special-rules")), "sticky rules threads are skipped");
+    assert.equal(new Set(threadFetches()).size, 10);
+    fetched.length = 0;
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(threadFetches().length, 10, "the next run advances past already-harvested threads");
+    fetched.length = 0;
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(threadFetches().length, 10, "and reaches the third batch");
+    fetched.length = 0;
+    await refreshFileIndex(config, { http, logger }, path);
+    assert.equal(threadFetches().length, 0, "all thirty threads are now tracked");
+    const state = await loadFileIndex(path);
+    assert.equal(state.entries.length, 30);
+  } finally {
+    if (prevBudget === undefined) delete process.env.FILE_INDEX_THREAD_BUDGET;
+    else process.env.FILE_INDEX_THREAD_BUDGET = prevBudget;
+    await rm(path, { force: true });
+    clearFollowedMemory();
+    clearRobotsCache();
+  }
+});
+
+test("Google dork backend honours the scheduled result page", async () => {
+  const previousKey = process.env.GOOGLE_CSE_KEY;
+  const previousCx = process.env.GOOGLE_CSE_CX;
+  process.env.GOOGLE_CSE_KEY = "test-key";
+  process.env.GOOGLE_CSE_CX = "test-cx";
+  const starts: string[] = [];
+  const http = fakeHttp((url) => {
+    const target = new URL(url);
+    const start = target.searchParams.get("start") ?? "";
+    starts.push(start);
+    return {
+      json: {
+        items: Array.from({ length: 10 }, (_, i) => ({
+          link: `https://example.com/${start}-${i}`,
+          title: `Result ${start}-${i}`,
+        })),
+      },
+    };
+  });
+  try {
+    await runDork("movie 1080p", "google", { http, logger }, 10, 2);
+    assert.deepEqual(starts, ["21"]);
+    starts.length = 0;
+    await runDork("movie 1080p", "google", { http, logger }, 20, 1);
+    assert.deepEqual(starts, ["11", "21"]);
+  } finally {
+    if (previousKey === undefined) delete process.env.GOOGLE_CSE_KEY;
+    else process.env.GOOGLE_CSE_KEY = previousKey;
+    if (previousCx === undefined) delete process.env.GOOGLE_CSE_CX;
+    else process.env.GOOGLE_CSE_CX = previousCx;
+  }
+});
+
 test("index search: prefixes, typo tolerance, phrase ranking and filters", async () => {
   const { searchFileIndex, filterFileIndex } = await import("../src/sources/files/index-store.js");
   const now = Date.now();
@@ -1315,6 +1420,37 @@ test("index search returns defensive copies and computes language filters lazily
   assert.equal(searchFileIndex(entries, "harbor").length, 1, "cached results are returned as copies");
   assert.equal(searchFileIndex(entries, "harbor", { lang: "fr" }).length, 1, "French filter matches");
   assert.equal(searchFileIndex(entries, "harbor", { lang: "de" }).length, 0);
+  const genericTitle = [
+    {
+      url: "https://rapidgator.net/file/ffffffff/Harbor.2024.FRENCH.1080p.mkv",
+      title: "Generic forum thread heading",
+      hoster: "rapidgator" as const,
+      source: "Forum",
+      addedAt: 2,
+    },
+  ];
+  assert.equal(
+    searchFileIndex(genericTitle, "harbor", { lang: "fr" }).length,
+    1,
+    "language filters read the file name when the title is generic",
+  );
+  assert.equal(searchFileIndex(genericTitle, "harbor", { lang: "en" }).length, 0);
+});
+
+test("Atom feeds prefer alternate links over self and enclosure entries", () => {
+  const atom = `<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Show.S01E01.1080p.WEB-DL</title>
+    <link rel="self" href="https://example.com/feed/self"/>
+    <link rel="enclosure" href="https://cdn.example/episode.mp4"/>
+    <link rel="alternate" href="https://example.com/post/episode-1"/>
+    <id>tag:example.com,2026:1</id>
+  </entry>
+</feed>`;
+  const items = parseFeed(atom);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.link, "https://example.com/post/episode-1");
 });
 
 test("search titles show the file name when only it names the query", async () => {

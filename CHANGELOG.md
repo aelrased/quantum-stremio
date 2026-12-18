@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **File-index crawling:** thread discovery scans the whole listing and skips already-harvested
+  and sticky rules threads before spending its budget (PornBB sections had stalled at 0 new links
+  once their first page of threads was remembered), canonicalises `#post` quote links, the Google
+  dork backend honours the scheduled result page, Atom feeds prefer `rel="alternate"` links, and
+  the CAPTCHA-gated HDEncode preset (always 0 links) was removed.
+- **Release tagging:** ambiguous words such as *teen*, *feet* and *trans* no longer mark
+  mainstream titles (`Happy Feet`, `Teen Titans`, `Teen Wolf`, `A Trans Story`) as adult; bare
+  `WEB`, `HDRip`, spaced `H.264`/`H.265`, `DDP.5.1` audio and `EP04` markers are recognised;
+  file-index language filters read the filename when the stored title is a generic heading.
+
 ## [1.13.8] - 2026-12-17
 
 ### Fixed

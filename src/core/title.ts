@@ -15,9 +15,11 @@ const SOURCE_PATTERNS: Array<[RegExp, string]> = [
   [/\bblu-?ray\b/i, "BluRay"],
   [/\bweb-?dl\b/i, "WEB-DL"],
   [/\bweb-?rip\b/i, "WEBRip"],
+  [/\bweb\b/i, "WEB"],
   [/\bhdtv\b/i, "HDTV"],
   [/\bdvd-?rip\b/i, "DVDRip"],
   [/\bbr-?rip\b/i, "BRRip"],
+  [/\bhd-?rip\b/i, "HDRip"],
   [/\bhdcam\b/i, "HDCAM"],
   [/\bcam\b/i, "CAM"],
   [/\btele-?sync\b|\bts\b/i, "TS"],
@@ -27,8 +29,8 @@ const SOURCE_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 const CODEC_PATTERNS: Array<[RegExp, string]> = [
-  [/\b(?:x265|h\.?265|hevc)\b/i, "x265"],
-  [/\b(?:x264|h\.?264|avc)\b/i, "x264"],
+  [/\b(?:x[ .]?265|h[ .]?265|hevc)\b/i, "x265"],
+  [/\b(?:x[ .]?264|h[ .]?264|avc)\b/i, "x264"],
   [/\bav1\b/i, "AV1"],
   [/\bvp9\b/i, "VP9"],
   [/\b(?:xvid|divx)\b/i, "XviD"],
@@ -39,7 +41,7 @@ const AUDIO_PATTERNS: Array<[RegExp, string]> = [
   [/\btrue-?hd\b/i, "TrueHD"],
   [/\bdts-?hd(?:[ .]?ma)?\b/i, "DTS-HD"],
   [/\bdts\b/i, "DTS"],
-  [/\b(?:ddp?5[ .]?1|eac3|ac3|dd\+)\b/i, "DD"],
+  [/\b(?:(?:ddp?|dd\+)[ .]?[257][ .]?[01]|eac3|ac3)\b/i, "DD"],
   [/\baac\b/i, "AAC"],
   [/\bflac\b/i, "FLAC"],
   [/\bmp3\b/i, "MP3"],
@@ -47,8 +49,16 @@ const AUDIO_PATTERNS: Array<[RegExp, string]> = [
   [/\b[257][ .][01]\b/i, "Surround"],
 ];
 
-const ADULT_WORDS =
-  /\b(?:xxx|porn|porno|adult|hentai|jav|uncensored|milf|gilf|anal|creampie|threesome|gangbang|bdsm|fetish|lesbian|squirt|deepthroat|blowjob|handjob|dp|pov|interracial|ebony|latina|stepmom|stepsister|teen|big ?tits|big ?cock|trans|shemale|cumshot|orgy|bondage|latex|feet|footjob|cosplay|brazzers|realitykings|bangbros|naughtyamerica|teamskeet|mofos|evilangel|adulttime|puretaboo|digitalplayground|onlyfans|fansly|fancentro|loyalfans|justforfans|clips4sale|avnstars|chaturbate|stripchat|camsoda|myfreecams|livejasmin|sexlikereal|bellesa|slayed|milfy|manyvids|pornhub|xvideos|xhamster|redtube|youporn|hqporner|spankbang|xnxx|txxx)\b/i;
+/** Unambiguous adult markers (studios, explicit acts/sites). */
+const ADULT_STRONG_WORDS =
+  /\b(?:xxx|porn|porno|hentai|jav|uncensored|milf|gilf|anal|creampie|threesome|gangbang|bdsm|fetish|squirt|deepthroat|blowjob|handjob|footjob|stepmom|stepsister|big ?tits|big ?cock|shemale|cumshot|orgy|bondage|latex|brazzers|realitykings|bangbros|naughtyamerica|teamskeet|mofos|evilangel|adulttime|puretaboo|digitalplayground|onlyfans|fansly|fancentro|loyalfans|justforfans|clips4sale|avnstars|chaturbate|stripchat|camsoda|myfreecams|livejasmin|sexlikereal|bellesa|slayed|milfy|manyvids|pornhub|xvideos|xhamster|redtube|youporn|hqporner|spankbang|xnxx|txxx)\b/i;
+
+/**
+ * Words that appear in adult titles but also in ordinary film names ("Happy Feet", "Teen Titans").
+ * One on its own is not enough; two distinct markers or a scene-style date code are.
+ */
+const ADULT_CONTEXT_WORDS = /\b(?:adult|ebony|latina|lesbian|interracial|teen|trans|feet|cosplay|pov|dp)\b/gi;
+const ADULT_SCENE_DATE = /(?:^|[._ ])\d{2}[._ ]\d{2}[._ ]\d{2}(?:[._ ]|$)/;
 
 const STOPWORDS = new Set([
   "the",
@@ -108,7 +118,9 @@ export function quickQuality(value: string): string | undefined {
 
 /** Season/episode/pack marker only (no full release parse). */
 export function hasEpisodeMarker(text: string): boolean {
-  return /\bs\d{1,2}[ ._-]?e\d{1,3}\b|\b\d{1,2}x\d{1,3}\b|\bseason[ ._-]?\d{1,2}\b|\bs\d{1,2}\b(?!e)/i.test(text);
+  return /\bs\d{1,2}[ ._-]?e\d{1,3}\b|\b\d{1,2}x\d{1,3}\b|\bseason[ ._-]?\d{1,2}\b|\bs\d{1,2}\b(?!e)|\bep[ ._-]?\d{1,3}\b/i.test(
+    text,
+  );
 }
 
 /**
@@ -296,14 +308,17 @@ export function parseReleaseName(rawTitle: string): ParsedRelease {
     group: findGroup(raw),
     ...(languages.length ? { languages } : {}),
     ...(multi ? { multi: true } : {}),
-    ...(ADULT_WORDS.test(spaced) ? { adult: true } : {}),
+    ...(looksAdult(spaced) ? { adult: true } : {}),
     ...(/\b(?:cam|hdcam|ts|tc|pdvd|telecine)\b/i.test(spaced) ? { cam: true } : {}),
     ...(/\b(?:3d|half[- .]?sbs|hsbs)\b/i.test(spaced) ? { threeD: true } : {}),
   };
 }
 
 export function looksAdult(text: string): boolean {
-  return ADULT_WORDS.test(text);
+  if (ADULT_STRONG_WORDS.test(text)) return true;
+  const ambiguous = new Set((text.toLowerCase().match(ADULT_CONTEXT_WORDS) ?? []).map((word) => word));
+  if (!ambiguous.size) return false;
+  return ambiguous.size >= 2 || ADULT_SCENE_DATE.test(text);
 }
 
 export function seasonEpisodeLabel(season?: number, episode?: number): string {

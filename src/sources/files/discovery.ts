@@ -218,19 +218,20 @@ export function extractHosterUrls(text: string): string[] {
   return [...seen];
 }
 
-async function searchGoogle(query: string, ctx: DorkContext, limit: number): Promise<DorkHit[]> {
+async function searchGoogle(query: string, ctx: DorkContext, limit: number, page = 0): Promise<DorkHit[]> {
   const key = process.env.GOOGLE_CSE_KEY;
   const cx = process.env.GOOGLE_CSE_CX;
   if (!key || !cx) throw new Error("GOOGLE_CSE_KEY and GOOGLE_CSE_CX are required for the google backend");
   const hits: DorkHit[] = [];
   const pages = Math.min(3, Math.ceil(limit / 10));
-  for (let page = 0; page < pages; page++) {
+  const startPage = Math.max(0, Math.min(9, Math.trunc(page)));
+  for (let offsetPage = 0; offsetPage < pages && startPage + offsetPage < 10; offsetPage++) {
     const params = new URLSearchParams({
       key,
       cx,
       q: query,
       num: "10",
-      start: String(page * 10 + 1),
+      start: String((startPage + offsetPage) * 10 + 1),
     });
     const data = await ctx.http.json<{ items?: Array<{ link?: string; title?: string }> }>(
       `https://www.googleapis.com/customsearch/v1?${params.toString()}`,
@@ -327,7 +328,7 @@ export async function runDork(
   page = 0,
 ): Promise<DorkHit[]> {
   const max = Math.max(1, Math.min(50, limit));
-  if (provider === "google") return searchGoogle(query, ctx, max);
+  if (provider === "google") return searchGoogle(query, ctx, max, page);
   if (provider === "searx") return searchSearx(query, ctx, max, page);
   if (provider === "brave_api") return searchBraveApi(query, ctx, max, page);
   return searchBrave(query, ctx, max);
