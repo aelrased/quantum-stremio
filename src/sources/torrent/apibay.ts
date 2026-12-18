@@ -1,7 +1,7 @@
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { looksAdult } from "../../core/title.js";
 import type { Source, SourceContext } from "../types.js";
-import { isAdultCategory, isVideoCategory, makeTorrentCandidate, searchPhrase } from "./common.js";
+import { isAdultCategory, isVideoCategory, makeTorrentCandidate, searchPhrase, titleOnly } from "./common.js";
 
 interface ApibayRow {
   id?: string;
@@ -26,9 +26,12 @@ export const apibaySource: Source = {
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     if (ctx.config.torrent?.apibay === false) return [];
-    const q = searchPhrase(query);
+    // TPB's search backend stalls on bare common years ("1999" matches a huge number of releases),
+    // so search movies by title only (scoring filters the year); series keep SxxExx.
+    const q = query.type === "series" ? searchPhrase(query) : titleOnly(query);
     const url = `https://apibay.org/q.php?q=${encodeURIComponent(q)}&cat=0`;
-    const rows = await ctx.http.json<ApibayRow[]>(url, { timeoutMs: 9_000, signal: ctx.signal });
+    // One timed attempt: a stalled public source must not spend 2x the timeout inside a stream search.
+    const rows = await ctx.http.json<ApibayRow[]>(url, { timeoutMs: 6_000, retries: 0, signal: ctx.signal });
     if (!Array.isArray(rows)) return [];
     const out: Candidate[] = [];
     for (const row of rows) {
