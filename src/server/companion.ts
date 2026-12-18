@@ -1280,9 +1280,10 @@ export function registerCompanionApi(app: FastifyInstance, deps: CompanionDeps):
         if (indexItems.length >= need) break;
       }
     } else if (params.title) {
-      const limitIdx = Math.min(200, Math.max(offsetPlus(params) + 40, 120));
+      const limitIdx = Math.min(500, Math.max(offsetPlus(params) + 120, 160));
       const hits = searchFileIndex(visible, params.title, {
         limit: limitIdx,
+        dedupe: true,
         ...(params.hoster ? { hoster: params.hoster } : {}),
         ...(storeQuality ? { quality: storeQuality } : {}),
         ...(kindFilter ? { kind: kindFilter } : {}),

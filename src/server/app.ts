@@ -1562,7 +1562,11 @@ ${items
       };
       // Newest is a global order: rank the recent window, sort it, then take this page.
       const searched = q
-        ? searchFileIndex(visible, q, sort === "newest" ? { ...searchOpts, limit: 200 } : searchOpts)
+        ? searchFileIndex(
+            visible,
+            q,
+            sort === "newest" ? { ...searchOpts, limit: 200, dedupe: true } : { ...searchOpts, dedupe: true },
+          )
         : [];
       if (sort === "newest") searched.sort((a, b) => b.addedAt - a.addedAt);
       const browse = q

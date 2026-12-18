@@ -72,16 +72,17 @@ export const INDEX_PRESETS: IndexPreset[] = [
   { id: "scnlog-xxx", name: "SCNLOG XXX", kind: "rss", url: "https://scnlog.me/xxx/feed/", pages: 5, adult: true },
   ...(
     [
-      ["pornbb-videos", "PornBB XXX Videos", "xxx-videos-f3", 8],
-      ["pornbb-hd", "PornBB HD Videos", "xxx-high-definition-videos-f42", 8],
-      ["pornbb-movies", "PornBB XXX Movies", "xxx-movies-f1", 4],
-      ["pornbb-models", "PornBB Model Videos", "erotic-and-porn-models-videos-f45", 4],
-      ["pornbb-vr", "PornBB VR", "virtual-reality-and-3d-porn-f49", 2],
-      ["pornbb-amateur", "PornBB Amateur", "all-other-amateur-xxx-videos-f22", 4],
-      ["pornbb-movie-mega", "PornBB Movie Mega Threads", "xxx-movie-mega-threads-f46", 4],
-      ["pornbb-video-mega", "PornBB Video Mega Threads", "xxx-video-mega-threads-f2", 4],
-      ["pornbb-webcam", "PornBB Webcam", "webcam-girls-f48", 2],
-      ["pornbb-vintage", "PornBB Vintage", "vintage-videos-movies-f38", 2],
+      // K2S mirrors are richest in these forums; deeper archive pages backfill older releases.
+      ["pornbb-videos", "PornBB XXX Videos", "xxx-videos-f3", 16],
+      ["pornbb-hd", "PornBB HD Videos", "xxx-high-definition-videos-f42", 16],
+      ["pornbb-movies", "PornBB XXX Movies", "xxx-movies-f1", 12],
+      ["pornbb-models", "PornBB Model Videos", "erotic-and-porn-models-videos-f45", 8],
+      ["pornbb-vr", "PornBB VR", "virtual-reality-and-3d-porn-f49", 6],
+      ["pornbb-amateur", "PornBB Amateur", "all-other-amateur-xxx-videos-f22", 8],
+      ["pornbb-movie-mega", "PornBB Movie Mega Threads", "xxx-movie-mega-threads-f46", 12],
+      ["pornbb-video-mega", "PornBB Video Mega Threads", "xxx-video-mega-threads-f2", 12],
+      ["pornbb-webcam", "PornBB Webcam", "webcam-girls-f48", 6],
+      ["pornbb-vintage", "PornBB Vintage", "vintage-videos-movies-f38", 6],
     ] as const
   ).map(
     ([id, name, slug, pages]): IndexPreset => ({

@@ -864,13 +864,34 @@ export function filesPage(
       const languages = g.items.find((i) => i.languages)?.languages;
       const size = g.items.find((i) => i.size)?.size;
       const sources = [...new Set(g.items.map((i) => i.source).filter(Boolean))].slice(0, 2);
-      const hostButtons = g.items
-        .filter((i) => i.playUrl)
-        .map(
-          (i, n) =>
-            `<a class="btn small${n === 0 ? "" : " secondary"}" href="${esc(i.playUrl as string)}" data-open rel="noreferrer" aria-label="Open on ${esc(i.hosterLabel)}">${n === 0 ? icon("play") : ""}${esc(i.hosterLabel)}</a>`,
-        )
-        .join("");
+      // One primary button per hoster; duplicate mirrors on the same host (and any extra hosters)
+      // collapse into a details list instead of a wall of identical "K2S" buttons.
+      const linkItems = g.items.filter((i): i is FileResultView & { playUrl: string } => Boolean(i.playUrl));
+      const byHoster = new Map<string, Array<FileResultView & { playUrl: string }>>();
+      for (const item of linkItems) {
+        const list = byHoster.get(item.hoster);
+        if (list) list.push(item);
+        else byHoster.set(item.hoster, [item]);
+      }
+      const hosterLinks = [...byHoster.values()];
+      const primaryLinks = hosterLinks.slice(0, 4).map((items) => items[0] as FileResultView & { playUrl: string });
+      const extraLinks = hosterLinks.flatMap((items, index) => items.slice(index < 4 ? 1 : 0));
+      const hostButtons =
+        primaryLinks
+          .map(
+            (i, n) =>
+              `<a class="btn small${n === 0 ? "" : " secondary"}" href="${esc(i.playUrl)}" data-open rel="noreferrer" aria-label="Open on ${esc(i.hosterLabel)}">${n === 0 ? icon("play") : ""}${esc(i.hosterLabel)}</a>`,
+          )
+          .join("") +
+        (extraLinks.length
+          ? `<details class="more-hosts"><summary class="btn small ghost">+${extraLinks.length} more link${extraLinks.length === 1 ? "" : "s"}</summary><div class="extra-hosts">${extraLinks
+              .map(
+                (i, n) =>
+                  `<a class="btn small secondary" href="${esc(i.playUrl)}" data-open rel="noreferrer" aria-label="Open on ${esc(i.hosterLabel)} (${n + 2})">${esc(i.hosterLabel)}</a>`,
+              )
+              .join("")}</div></details>`
+          : "");
+      const distinctHosts = new Set(g.items.map((i) => i.hoster));
       const poster = g.items.find((i) => i.poster)?.poster;
       const preview = g.items.find((i) => i.thumb);
       const stremioUrl = g.items.find((i) => i.stremioUrl)?.stremioUrl;
@@ -901,7 +922,13 @@ export function filesPage(
     ${languages ? `<span class="tag" title="Languages tagged in the release name">${esc(languages)}</span>` : ""}
     ${size ? `<span class="tag">${esc(size)}</span>` : ""}
     ${sources.map((src) => `<span class="tag">${esc(src)}</span>`).join("")}
-    ${g.items.length > 1 ? `<span class="tag">${g.items.length} hosts</span>` : ""}
+    ${
+      distinctHosts.size > 1
+        ? `<span class="tag">${distinctHosts.size} hosts</span>`
+        : g.items.length > 1
+          ? `<span class="tag">${g.items.length} files</span>`
+          : ""
+    }
     ${
       unlockers.length
         ? `<span class="tag ok" title="Unlocked through your own debrid account">⇄ ${esc(unlockers.join("+"))}</span>`
