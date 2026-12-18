@@ -261,7 +261,8 @@ function docFor(entry: FileIndexEntry): SearchDoc {
 
 function ensureLanguages(doc: SearchDoc, entry: FileIndexEntry): void {
   if (doc.languages !== undefined) return;
-  const { languages, multi } = detectLanguages(entry.title.replace(/[._]+/g, " "));
+  // Titles on blogs/forums are often generic headings; the file name carries the release tags.
+  const { languages, multi } = detectLanguages(`${entry.title} ${fileIndexFilename(entry.url)}`.replace(/[._]+/g, " "));
   doc.languages = languages;
   doc.multi = multi;
 }

@@ -153,18 +153,29 @@ function threadLinks(html: string, pageUrl: string, limit: number): string[] {
   }
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const match of html.matchAll(/<a\b[^>]+href=["']([^"']+)["']/gi)) {
-    const url = absoluteUrl(match[1] ?? "", pageUrl);
-    if (!url) continue;
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi)) {
+    const absolute = absoluteUrl(match[1] ?? "", pageUrl);
+    if (!absolute) continue;
     let parsed: URL;
     try {
-      parsed = new URL(url);
+      parsed = new URL(absolute);
     } catch {
       continue;
     }
     if (parsed.origin !== origin) continue;
     // XenForo /threads/, phpBB viewtopic / SEO "-t123.html", vBulletin showthread.php.
     if (!/\/(?:threads|topic|viewtopic)\/|showthread\.php|-t\d+\.html$/i.test(parsed.pathname)) continue;
+    // Sticky rules/announcement threads contain no releases and would eat the crawl budget.
+    const anchor = cleanAnchorText(match[2] ?? "");
+    if (
+      /(?:^|[-/])(?:rules|announcements?)-t\d+\.html$/i.test(parsed.pathname) ||
+      /\b(?:section|forum|board|site)\s+(?:special\s+)?rules\b|\bannouncements?\b/i.test(anchor)
+    ) {
+      continue;
+    }
+    // Quote/permalink links add #post anchors to the same thread; canonicalise before dedupe.
+    parsed.hash = "";
+    const url = parsed.toString();
     if (seen.has(url)) continue;
     seen.add(url);
     out.push(url);
@@ -510,7 +521,9 @@ async function crawlPage(
     entries.push(...extractPageEntries(html, url, page.name, now));
 
     if (page.follow !== false && budget.threads > 0) {
-      for (const thread of threadLinks(html, url, 20)) {
+      // Walk the whole listing page and skip already-harvested threads *before* spending budget;
+      // capping the candidate list first left every "found 0" forum stuck on its first 20 threads.
+      for (const thread of threadLinks(html, url, 200)) {
         if (budget.threads <= 0) break;
         if (budget.visited.has(thread) || followed.has(thread)) continue;
         budget.visited.add(thread);
