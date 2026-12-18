@@ -43,6 +43,49 @@ Measured budgets:
 Verdict: **all measured budgets pass, 12/12 deep smoke checks**. Release QA note:
 `releases/v1.13.8.md`.
 
+## 2026-12-18 — v1.13.10 live verification (ingestion/tagging/providers + apibay fix)
+
+Deployed v1.13.9 (`59ef414`) then v1.13.10 (`13785aa`); live health/manifest **1.13.10**;
+public GHCR `1.13.10` / `1.13` / `latest` verified; release workflow green.
+
+Deep smoke after v1.13.10 (`npm run smoke -- https://qntm.sh --deep`), exact output (run after
+the manual live index refresh):
+
+```
+> quantum-stremio@1.13.10 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (103 ms)
+ok    manifest is a valid Stremio manifest (21 ms)
+ok    configure page renders with its scripts under a strict CSP (160 ms)
+ok    file search, status, privacy and OpenSearch pages render (946 ms)
+ok    API endpoints answer and reject bad input (111 ms)
+ok    rate limit headers are present (18 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (269 ms)
+ok    streams for The Matrix (public sources) (428 ms)
+ok    no public source fails every request (625 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (580 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (121 ms)
+ok    a file preview loads (83 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+First smoke after v1.13.9 had failed 2/12: apibay timed out every request (18,219 ms warm
+stream). Cause/fix in `incident-log.md` (issue #25); after v1.13.10 fix `/health` showed apibay
+0% errors avg 136 ms p95 643 ms, streams check 428–1,475 ms, 0 server errors on all routes.
+
+Live index verification: manual container index refresh after deploy indexed **118,460 links
+(+994 new) from 44 sources**; PornBB XXX Movies 460, HD Videos 690, Model Videos 275, VR 1,289,
+Amateur 672, Movie Mega 1,411, Video Mega 557, Webcam 866, Vintage 794 (sections previously at
+0 new links); HDEncode preset absent. `/api/files/status`: 118,460 entries, 63 hosts.
+
+Measured budgets: Configure **181,711 / 200,000 bytes (90.9%)**; PWA `/app`
+**229,297 / 250,000 bytes (91.7%)**; TTI proxy **979 / 2,000 ms**; player start proxy
+**979 / 2,500 ms** — all PASS (issue #18 headroom tracking).
+
+Verdict: **12/12 deep smoke, budgets pass**; release notes `releases/v1.13.9.md`,
+`releases/v1.13.10.md`.
+
 ## 2026-12-17 — nightly budget patrol
 
 Patrol time: `2026-12-17T05:06Z`. Live version: **1.13.7** (`uptimeSeconds 2593` at health fetch,

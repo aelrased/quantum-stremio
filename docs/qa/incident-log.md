@@ -3,6 +3,19 @@
 Append entries at the top. Every entry records the observable symptom, measurement, cause, fix
 and current status.
 
+## 2026-12-18 — apibay year-token queries stalled cold stream searches (fixed v1.13.10, issue #25)
+
+- **Observed:** first deep smoke after the v1.13.9 deploy failed 2/12: `no public source fails
+  every request: failing: apibay` and warm stream budget failure at 18,219 ms. `/health` showed
+  apibay 6 requests, 100% errors, avg 18,181 ms.
+- **Cause:** apibay.org hangs when the query contains a common year token (`The Matrix 1999`,
+  `1999`), while `The Matrix` answers in <0.25 s; the default GET retry doubled the 9 s source
+  timeout to 18 s inside stream searches.
+- **Fix:** PR #26 / v1.13.10 — search apibay movies by title only (series keep `SxxExx`) and use
+  one 6 s attempt with `retries: 0`; regression test covers query and timeout settings.
+- **Verification:** live deep smoke 12/12 before and after manual index refresh; apibay 0%
+  errors avg 136 ms p95 643 ms; streams check 428–1,475 ms. Status: resolved.
+
 ## 2026-12-17 — File search cold-request p95 above 2 s budget (resolved v1.13.5, issue #10)
 
 - **Observed:** live `/status` showed File search median 20 ms, **p95 11.8 s** (61 requests);
