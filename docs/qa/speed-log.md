@@ -2,6 +2,73 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-18 — nightly budget patrol
+
+Patrol time: `2026-12-18T15:06Z`. Live version: **1.13.10** (`uptimeSeconds 45660` at health
+fetch, 0 server errors on all routes; `PRIVATE_URLS=block` unchanged; adult metadata off,
+providers `[]`).
+
+Smoke (`npm run smoke -- https://qntm.sh --deep`), exact output:
+
+```
+> quantum-stremio@1.13.10 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (415 ms)
+ok    manifest is a valid Stremio manifest (21 ms)
+ok    configure page renders with its scripts under a strict CSP (228 ms)
+ok    file search, status, privacy and OpenSearch pages render (939 ms)
+ok    API endpoints answer and reject bad input (131 ms)
+ok    rate limit headers are present (32 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (540 ms)
+ok    streams for The Matrix (public sources) (3515 ms)
+ok    no public source fails every request (735 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (1264 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (320 ms)
+ok    a file preview loads (296 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+`/health` route stats (all 0 server errors):
+
+| Route | Requests | Median | p95 | Budget | Verdict |
+| --- | ---: | ---: | ---: | --- | --- |
+| File search | 7,151 | 20 ms | 27 ms | ≤ 2 s | PASS |
+| Play links | 10,257 | 0 ms | 1 ms | — | ok |
+| Stremio streams | 21 | 1,580 ms | 2,448 ms | cold p95 ≤ 12 s | PASS |
+| Stremio catalogs | 178 | 61 ms | 4,761 ms | — | ok |
+| Posters & images | 918 | 0 ms | 148 ms | — | ok |
+| File previews | 477 | 29 ms | 71 ms | — | ok |
+| Pages | 133 | 0 ms | 3 ms | — | ok |
+| API | 20 | 8 ms | 945 ms | — | ok |
+| Meta | 13 | 27 ms | 220 ms | — | ok |
+| Manifests | 27 | 1 ms | 2 ms | — | ok |
+| Subtitles | 4 | 0 ms | 0 ms | — | ok |
+
+Source health (overall / recent error rate, avg, p95): apibay 33 req 0%/0% 1,001 ms / 1,955 ms;
+archive 26 req 0%/0% 3,922 ms / 8,100 ms; eztv 7 req 0%/0% 498 ms / 1,132 ms; index 33 req
+0%/0% 22 ms / 1,126 ms; knaben 33 req **3% / 5%** 954 ms / 1,845 ms (last error 14:13Z);
+nyaa 7 req 0%/0% 320 ms / 1,146 ms; torrentscsv 33 req **12.1% / 20%** 12 ms / 61 ms (last
+error 14:56Z); yts 26 req 0%/0% 253 ms / 1,115 ms. No source is at the failing threshold
+(`no public source fails every request` passed).
+
+Index: **129,741 links** (35,855 safe) · updated `1797601851783`; last refresh added 867 new
+links from 25 sources with **0 failing sources**, duration **115,159 ms (1.9 min)** vs ≤ 10 min
+budget — PASS; refresh every 2 h (76m ago at patrol).
+
+Measured budgets:
+
+- Configure page + assets: **181,731 / 200,000 bytes (90.9%)** PASS — within 20% of budget;
+  issue #18 updated.
+- PWA `/app`: page weight **229,297 / 250,000 bytes (91.7%)**; TTI proxy **979 / 2,000 ms**;
+  player start proxy **979 / 2,500 ms** — all PASS; page weight within 20% → issue #18 updated.
+- Warm stream / file search / Configure smoke check: **1,264 ms** PASS.
+- File-search page render check: **939 ms**; `/health` files p95 **27 ms** (≤ 2 s) PASS.
+- Stremio streams p95 **2,448 ms** (≤ 12 s) PASS.
+
+Verdict: **all budgets pass, 12/12 deep smoke checks**. Asset headroom remains tracked in
+issue #18 (updated with current numbers).
+
 ## 2026-12-17 — v1.13.8 UI/UX release verification
 
 Deployed v1.13.8 (`fd795c5`); live health/manifest version **1.13.8**; public GHCR tags
