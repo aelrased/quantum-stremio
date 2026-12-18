@@ -426,6 +426,58 @@ test("locked hosters expose a host page and an alternative filename query", asyn
   }
 });
 
+test("K2S companion search returns one card per release and filters Generic spam", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "quantum-k2s-companion-"));
+  const path = join(dir, "index.json");
+  const now = Date.now();
+  const spamTitle = "Porn Video Teen MILF Hardcore Solo - Newly Released 1080p 4k";
+  writeFileSync(
+    path,
+    JSON.stringify({
+      v: 1,
+      updatedAt: now,
+      entries: [
+        ...Array.from({ length: 4 }, (_, i) => ({
+          url: `https://k2s.cc/file/comp${String(i).padStart(8, "0")}`,
+          title: spamTitle,
+          hoster: "keep2share",
+          source: "PornBB HD Videos",
+          addedAt: now - i,
+        })),
+        {
+          url: "https://k2s.cc/file/comp-real-1/Mature.MILF.Teen.1080p.mp4",
+          title: "Mature MILF Teen Hot Moms Action 4K 1080p",
+          hoster: "keep2share",
+          source: "PornBB HD Videos",
+          addedAt: now - 10,
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const previous = process.env.FILE_INDEX_FILE;
+  process.env.FILE_INDEX_FILE = path;
+  const app = buildServer({ http: matrixHttp(), logger, envConfig: normalizeConfig({}) });
+  try {
+    const res = await app.inject({
+      url: "/api/app/search?indexOnly=1&nsfw=1&hoster=keep2share&limit=20&q=mature+milf+1080p",
+    });
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.equal(body.results.length, 1);
+    assert.match(body.results[0].title, /^Mature MILF/);
+    const dupes = await app.inject({
+      url: "/api/app/search?indexOnly=1&nsfw=1&hoster=keep2share&limit=20&q=porn+video",
+    });
+    assert.equal(dupes.statusCode, 200);
+    assert.equal(dupes.json().results.length, 1, "duplicate K2S titles collapse to one card");
+  } finally {
+    await app.close();
+    if (previous === undefined) delete process.env.FILE_INDEX_FILE;
+    else process.env.FILE_INDEX_FILE = previous;
+  }
+});
+
 test("empty-query search browses the index newest-first and respects mode and hoster", async () => {
   const fixture = indexFixture();
   const previous = process.env.FILE_INDEX_FILE;

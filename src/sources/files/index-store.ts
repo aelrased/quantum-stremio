@@ -224,6 +224,8 @@ export interface FileIndexSearchOptions {
   kind?: "movie" | "series";
   /** Only releases in this language (ISO 639-1; untagged counts as English), or "multi". */
   lang?: string;
+  /** Collapse entries with the same hoster and normalized title (duplicate mirrors/spam). */
+  dedupe?: boolean;
 }
 
 interface SearchDoc {
@@ -232,6 +234,8 @@ interface SearchDoc {
   tokenSet: Set<string>;
   quality?: string;
   series: boolean;
+  /** Generic spam/listing title that should rank below a real release name. */
+  spam: boolean;
   /** Fill lazily: most searches do not filter by language. */
   languages?: string[];
   multi?: boolean;
@@ -253,6 +257,7 @@ function docFor(entry: FileIndexEntry): SearchDoc {
       tokenSet: new Set(tokens),
       ...(quality ? { quality } : {}),
       series: hasEpisodeMarker(text),
+      spam: SPAM_TITLE.test(entry.title),
     };
     docCache.set(entry, doc);
   }
@@ -313,6 +318,23 @@ function tokenScore(token: string, doc: SearchDoc, fuzzy: boolean): number {
 
 const QUALITY_BONUS: Record<string, number> = { "2160p": 0.06, "1080p": 0.04, "720p": 0.02 };
 
+/** Resolution/year/codec/source tokens: useful as filters but weak evidence of relevance. */
+const TECHNICAL_QUERY_TOKEN =
+  /^(?:(?:2160|1080|720|576|480|360)p?|4k|uhd|hdr\d*\+?|hdr|sdr|dv|remux|bluray|web|webdl|webrip|dl|rip|hdtv|dvdrip|hdrip|bdrip|brrip|x264|x265|h264|h265|hevc|avc|aac|ac3|eac3|ddp?\d*|dts|flac|mp3|10bit|8bit|mp4|mkv|avi|mov|wmv|webm|(?:19|20)\d{2})$/i;
+
+/** Generic clickbait/listing titles that should not outrank a specific release. */
+const SPAM_TITLE =
+  /\b(?:porn video|newly released|watch online|full video|free porn|sex video|xxx video)\b|\bk2s-release\b.*\bpage\s+\d+\b/i;
+
+/** Identity used to collapse duplicate same-host entries (ignores extension/pagination suffixes). */
+function dedupeKey(entry: FileIndexEntry): string {
+  const title = entry.title
+    .replace(/\.[a-z0-9]{2,4}$/i, "")
+    .replace(/\s*[-–—|]\s*page\s+\d+\s*$/i, "")
+    .trim();
+  return `${entry.hoster}|${normalizeText(title) || entry.url}`;
+}
+
 /** Release language filter: tagged languages, "multi", and untagged names count as English. */
 function languageMatches(doc: SearchDoc, entry: FileIndexEntry, wanted: string | undefined): boolean {
   if (!wanted) return true;
@@ -344,10 +366,17 @@ export function searchFileIndex(
 ): FileIndexEntry[] {
   const tokens = significantTokens(query);
   if (!tokens.length) return [];
-  const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
+  const limit = Math.max(1, Math.min(500, opts.limit ?? 30));
   const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
   const minCoverage = opts.minCoverage ?? 0.6;
   const phrase = normalizeText(query);
+  // Quality/year/codec words still need to match when present, but they are everywhere in a
+  // file index (1080p, 2024, x264). Rank coverage on the title words; technical hits only add a
+  // small bonus. A query made only of technical words keeps the old behaviour.
+  const contentTokens = tokens.filter((token) => !TECHNICAL_QUERY_TOKEN.test(token));
+  const coverageTokens = contentTokens.length ? contentTokens : tokens;
+  const coverageSet = new Set(coverageTokens);
+  const auxTokens = contentTokens.length ? tokens.filter((token) => !coverageSet.has(token)) : [];
   const cacheId = [
     phrase,
     limit,
@@ -357,6 +386,7 @@ export function searchFileIndex(
     opts.quality ?? "",
     opts.kind ?? "",
     opts.lang ?? "",
+    opts.dedupe ? "dedupe" : "",
   ].join("|");
   const cached = searchResultCache.get(entries)?.get(cacheId);
   if (cached) return cached.slice();
@@ -368,17 +398,33 @@ export function searchFileIndex(
       if (opts.kind && (opts.kind === "series") !== doc.series) continue;
       if (!qualityMatches(doc, opts.quality) || !languageMatches(doc, entry, opts.lang)) continue;
       let hits = 0;
-      for (const token of tokens) hits += tokenScore(token, doc, fuzzy);
-      const coverage = hits / tokens.length;
+      for (const token of coverageTokens) hits += tokenScore(token, doc, fuzzy);
+      const coverage = hits / coverageTokens.length;
       if (coverage < minCoverage) continue;
+      let auxHits = 0;
+      for (const token of auxTokens) auxHits += tokenScore(token, doc, fuzzy);
+      const aux = auxTokens.length ? (auxHits / auxTokens.length) * 0.05 : 0;
       const exact = phrase.length >= 3 && doc.text.includes(phrase) ? 0.3 : 0;
-      scored.push({ entry, score: coverage + exact + (QUALITY_BONUS[doc.quality ?? ""] ?? 0) });
+      const spam = doc.spam ? 0.18 : 0;
+      scored.push({
+        entry,
+        score: coverage + aux + exact + (QUALITY_BONUS[doc.quality ?? ""] ?? 0) - spam,
+      });
     }
     scored.sort((a, b) => b.score - a.score || b.entry.addedAt - a.entry.addedAt);
     return scored;
   };
   let scored = run(false);
   if (!scored.length) scored = run(true);
+  if (opts.dedupe) {
+    const seen = new Set<string>();
+    scored = scored.filter(({ entry }) => {
+      const key = dedupeKey(entry);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
   const result = scored.slice(offset, offset + limit).map((hit) => hit.entry);
   let cache = searchResultCache.get(entries);
   if (!cache) {

@@ -1651,6 +1651,23 @@ textarea {
 .result .hosts .btn {
   flex: 1 1 auto;
 }
+.result .hosts details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.result .hosts details summary {
+  list-style: none;
+  cursor: pointer;
+}
+.result .hosts details summary::-webkit-details-marker {
+  display: none;
+}
+.result .hosts .extra-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
 .result .actions {
   margin-top: 0;
   gap: 4px;

@@ -65,8 +65,8 @@ Nothing is enabled by default. `FILE_INDEX_PRESETS=all` or a comma list of ids:
 | `scnlog-movies` / `scnlog-tv` | RSS, 5 feed pages, articles followed | SCNLOG movie / TV feeds (Nitroflare, DDownload) |
 | `scnlog-foreign` | RSS, 3 feed pages, articles followed | SCNLOG foreign-language film and TV |
 | `scnlog-xxx` | RSS, 5 feed pages | SCNLOG XXX studio releases (adult) |
-| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). |
-| `pornbb-amateur`, `pornbb-movie-mega`, `pornbb-video-mega`, `pornbb-webcam`, `pornbb-vintage` | page (`{offset}`, step 50), follow | PornBB amateur, mega-thread, webcam and vintage sections (adult). The JAV and idol sections are left out because their product codes are blocked as minor-coded material. |
+| `pornbb-videos`, `pornbb-hd`, `pornbb-movies`, `pornbb-models`, `pornbb-vr` | page (`{offset}`, step 50), follow | PornBB studio, HD, movie, model and VR sections (adult; FileJoker, K2S, Rapidgator). Archive depth 16/16/12/8/6 pages so K2S mirrors are backfilled beyond the first listing pages. |
+| `pornbb-amateur`, `pornbb-movie-mega`, `pornbb-video-mega`, `pornbb-webcam`, `pornbb-vintage` | page (`{offset}`, step 50), follow | PornBB amateur, mega-thread, webcam and vintage sections (adult; 8–12 page archives). The JAV and idol sections are left out because their product codes are blocked as minor-coded material. |
 
 Paged RSS presets read WordPress feed pages (`?paged=2…`); listing presets use `{page}` (1, 2, 3…)
 or `{offset}` (0, `step`, 2·`step`…, for phpBB-style `f3-50.html` listings) — operators can use
@@ -76,6 +76,11 @@ backfill of the paged presets, raise their depth: `FILE_INDEX_PAGE_DEPTH=40 npm 
 --presets` (max 50).
 
 ### Browsing
+
+Search ranking weights title words over technical tokens (`1080p`, `2024`, `x264`) so generic spam
+titles cannot match a title query on one word plus a quality tag; generic clickbait titles are
+demoted, and duplicate same-host titles (including listing `- Page N` variants) collapse in the
+API/PWA (`dedupe`), while the `/files` page keeps extra mirrors behind a "more links" disclosure. `?h=keep2share` narrows search to K2S.
 
 `/files` pages the newest index entries 60 at a time (`?p=2…`), and a search is paged the same way
 instead of stopping at the first screen. The search box offers typeahead suggestions from the local

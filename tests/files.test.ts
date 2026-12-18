@@ -20,7 +20,7 @@ import { parseSearchPage, pornddSource } from "../src/sources/files/porndd.js";
 import { bestMediaUrl, mediaUrlsFromHtml } from "../src/sources/hosters/scrape.js";
 import { queryMatches } from "../src/core/title.js";
 import { extractPageEntries } from "../src/sources/files/indexer.js";
-import { DEFAULT_DORKS, extractHosterUrls, runDork } from "../src/sources/files/discovery.js";
+import { DEFAULT_DORKS, DORK_POOL, extractHosterUrls, runDork } from "../src/sources/files/discovery.js";
 import {
   isIndexableFileUrl,
   mergeFileIndex,
@@ -952,6 +952,61 @@ test("file search opens links through the visitor's own keys and stays browsable
   }
 });
 
+test("K2S API and file search page collapse duplicate titles and tuck extra links into details", async () => {
+  const { buildServer } = await import("../src/server/app.js");
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-k2s-group-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  const spamTitle = "Porn Video Teen MILF Hardcore Solo - Newly Released 1080p 4k";
+  await saveFileIndex(
+    {
+      entries: [
+        ...Array.from({ length: 3 }, (_, i) => ({
+          url: `https://k2s.cc/file/group${String(i).padStart(7, "0")}`,
+          title: spamTitle,
+          hoster: "keep2share" as const,
+          source: "PornBB HD Videos",
+          addedAt: now - i,
+        })),
+        {
+          url: "https://k2s.cc/file/real00000001/Mature.MILF.Teen.Hot.Moms.1080p.mp4",
+          title: "Mature MILF Teen Hot Moms Action 4K 1080p",
+          hoster: "keep2share" as const,
+          source: "PornBB HD Videos",
+          addedAt: now - 10,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  const app = buildServer({ http: fakeHttp(() => ({ json: {}, text: "" })), logger, envConfig: normalizeConfig({}) });
+  const adultCookie = { cookie: "qntm_mode=adult" };
+  try {
+    const api = await app.inject({ url: "/api/files?q=porn+video&h=keep2share&limit=10&nsfw=1" });
+    assert.equal(api.statusCode, 200);
+    assert.equal(api.json().results.length, 1, "the API reports the duplicate K2S title once");
+    const ranked = await app.inject({ url: "/api/files?q=mature+milf+1080p&h=keep2share&limit=10&nsfw=1" });
+    assert.equal(ranked.json().results.length, 1);
+    assert.match(ranked.json().results[0].title, /^Mature MILF/);
+
+    const page = await app.inject({ url: "/files?q=porn+video&h=keep2share", headers: adultCookie });
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, /class="more-hosts"/, "extra same-host links collapse into details");
+    assert.match(page.body, /\+2 more links/);
+    assert.match(page.body, /<span class="tag">3 files<\/span>/);
+    assert.equal(page.body.match(/aria-label="Open on K2S/g)?.length, 3);
+  } finally {
+    await app.close();
+    await rm(path, { force: true });
+    delete process.env.FILE_INDEX_FILE;
+  }
+});
+
 test("privacy page and adult age confirmation are served", async () => {
   const { buildServer } = await import("../src/server/app.js");
   const app = buildServer({ http: fakeHttp(() => ({})), logger, envConfig: normalizeConfig({}) });
@@ -1126,6 +1181,12 @@ test("paged sources: offset listings, phpBB threads, paged feeds and a fair thre
   const pornbb = presetPages(INDEX_PRESETS.filter((p) => p.id === "pornbb-hd"));
   assert.equal(pornbb[0]?.url, "https://www.pornbb.org/xxx-high-definition-videos-f42-{offset}.html");
   assert.equal(pornbb[0]?.step, 50);
+  assert.ok((pornbb[0]?.pages ?? 0) >= 16, "K2S-rich PornBB HD walks a deeper archive");
+  assert.ok(
+    DORK_POOL.some((d) => /"k2s\.cc\/file\/" 2160p/.test(d)) &&
+      DORK_POOL.some((d) => /"keep2share" complete series/.test(d)),
+    "K2S-focused adult and mainstream dorks are in the pool",
+  );
 
   const fetched: string[] = [];
   const http: HttpClient = {
@@ -1379,6 +1440,47 @@ test("index search: prefixes, typo tolerance, phrase ranking and filters", async
   const falseFriends = [e("Bookish.S02E01.German.DL.1080p.BluRay.x264-iNTENTiON.mkv", 6)];
   assert.equal(searchFileIndex(falseFriends, "inception").length, 0);
   assert.equal(searchFileIndex([e("Inception.2010.1080p.mkv", 7)], "inception").length, 1);
+});
+
+test("K2S search ranks real releases over generic spam, collapses duplicates and ignores technical filler", () => {
+  const now = Date.now();
+  const spamTitle = "Porn Video Teen MILF Hardcore Solo - Newly Released 1080p 4k";
+  const entry = (i: number, title: string, hoster = "keep2share" as const) => ({
+    url:
+      hoster === "keep2share"
+        ? `https://k2s.cc/file/a${String(i).padStart(11, "0")}`
+        : `https://rapidgator.net/file/${String(i).padStart(12, "0")}/x.mkv`,
+    title,
+    hoster,
+    source: "PornBB HD Videos",
+    addedAt: now - i,
+  });
+  const entries = [
+    ...Array.from({ length: 6 }, (_, i) => entry(i, spamTitle)),
+    entry(10, "Mature MILF Teen Hot Moms Action 4K 1080p"),
+    entry(11, "K2S-Release HD Porn Videos-720p 1080p 4k - Page 1"),
+    entry(12, "K2S-Release HD Porn Videos-720p 1080p 4k - Page 2"),
+    entry(13, "Mature MILF Teen Hot Moms Action 4K 1080p", "rapidgator"),
+  ];
+  // A technical word like 1080p must not turn a one-word match ("MILF" + "1080p") into a hit.
+  const ranked = searchFileIndex(entries, "mature milf 1080p", { limit: 10, dedupe: true });
+  assert.deepEqual(
+    ranked.map((hit) => hit.hoster).sort(),
+    ["keep2share", "rapidgator"],
+    "real releases match and same-host duplicates collapse across hosters",
+  );
+  assert.ok(ranked.every((hit) => /Mature MILF Teen Hot Moms/.test(hit.title)));
+  assert.equal(
+    searchFileIndex(entries, "mature milf", { limit: 10 }).every((hit) => /Mature MILF/.test(hit.title)),
+    true,
+    "spam sharing only MILF is below the coverage threshold",
+  );
+  // Identical K2S spam titles collapse to one; pagination suffixes collapse too.
+  assert.equal(searchFileIndex(entries, "porn video teen milf", { limit: 20 }).length, 6);
+  assert.equal(searchFileIndex(entries, "porn video teen milf", { limit: 20, dedupe: true }).length, 1);
+  assert.equal(searchFileIndex(entries, "k2s release", { limit: 20, dedupe: true }).length, 1);
+  // A query made only of technical words still searches (quality-only queries remain valid).
+  assert.ok(searchFileIndex(entries, "1080p", { limit: 20 }).length >= 1);
 });
 
 test("the index cap reserves space for safe/mainstream entries", () => {

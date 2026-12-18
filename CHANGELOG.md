@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **K2S/file search quality:** technical tokens (`1080p`, year, codec) no longer inflate title
+  coverage, so generic K2S spam titles cannot rank above real releases; generic clickbait titles
+  are demoted, and duplicate same-host titles (including listing `- Page N` variants) collapse
+  in `/api/files`, the PWA/Android companion search and `/files` (extra same-host mirrors stay
+  available under a "more links" disclosure instead of a wall of identical K2S buttons).
+- **Deeper K2S discovery:** PornBB preset archives were deepened (PornBB HD/XXX Videos 16 pages,
+  movies/mega threads 12, models/amateur 8, VR/webcam/vintage 6) and the dork pool gained
+  K2S/Keep2Share-focused adult and mainstream queries.
+
 ## [1.13.10] - 2026-12-18
 
 ### Fixed
