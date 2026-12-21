@@ -2,6 +2,96 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-21 — nightly budget patrol
+
+Patrol time: `2026-12-21T05:00Z`. Live version: **1.13.11** (`uptimeSeconds 341` at health fetch —
+~5 m 41 s since process start ~04:54Z; 0 server errors on all routes except play links 3 / 4 =
+75%). **URGENT: one budget breached — File search `/health` p95 2,243 ms vs ≤ 2 s (112.1%,
+issue #32).**
+
+Smoke (`npm run smoke -- https://qntm.sh --deep`), exact output:
+
+```
+> quantum-stremio@1.13.11 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (875 ms)
+ok    manifest is a valid Stremio manifest (131 ms)
+ok    configure page renders with its scripts under a strict CSP (172 ms)
+ok    file search, status, privacy and OpenSearch pages render (394 ms)
+ok    API endpoints answer and reject bad input (187 ms)
+ok    rate limit headers are present (22 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (326 ms)
+ok    streams for The Matrix (public sources) (581 ms)
+ok    no public source fails every request (596 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (886 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (136 ms)
+ok    a file preview loads (127 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+`/health` route stats (0 server errors except play links noted):
+
+| Route | Requests | Median | p95 | Budget | Verdict |
+| --- | ---: | ---: | ---: | --- | --- |
+| Stremio catalogs | 55 | 69 ms | 9,438 ms | — | ok (no AGENTS budget) |
+| Posters & images | 21 | 42 ms | 92 ms | — | ok |
+| Pages | 20 | 1 ms | 2,101 ms | — | ok |
+| Stremio streams | 16 | 677 ms | 4,359 ms | cold p95 ≤ 12 s | PASS (36.3%) |
+| Subtitles | 14 | 1 ms | 31 ms | — | ok |
+| Meta | 10 | 40 ms | 222 ms | — | ok |
+| Manifests | 8 | 1 ms | 2 ms | — | ok |
+| API | 8 | 2 ms | 103 ms | — | ok |
+| File search | 5 | 194 ms | **2,243 ms** | ≤ 2 s | **FAIL / URGENT (112.1% — issue #32)** |
+| Play links | 4 | 568 ms | 1,185 ms | — | 3 server errors (75%) |
+| File previews | 2 | 48 ms | 48 ms | — | ok |
+
+File-search follow-up `/health` sample at `uptimeSeconds 382`: **13 requests, median 112 ms,
+p95 still 2,243 ms**, 0 server errors. `/status` matches (File search 5 requests, median 194 ms,
+p95 2.2 s). Deep smoke warm file-search timing passed (218 ms separately measured), so the tail
+is the breach; see urgent issue #32 (regression of closed #10).
+
+Source health (overall / recent error rate, avg, p95):
+
+| Source | Requests | Errors (overall / recent) | Avg | p95 | State |
+| --- | ---: | ---: | ---: | ---: | --- |
+| apibay | 22 | 0% / 0% | 615 ms | 1,925 ms | ok |
+| archive | 9 | 0% / 0% | 1,357 ms | 3,131 ms | ok |
+| eztv | 9 | 0% / 0% | 230 ms | 346 ms | ok |
+| index | 22 | 0% / 0% | 1,258 ms | 2,963 ms | ok |
+| knaben | 22 | 0% / 0% | 620 ms | 677 ms | ok |
+| nyaa | 9 | 0% / 0% | 54 ms | 80 ms | ok |
+| torrentscsv | 22 | **13.6% / 15%** | 422 ms | 132 ms | degraded (last error 05:00:05Z) |
+| yts | 10 | 0% / 0% | 486 ms | 2,867 ms | ok |
+
+No source fails every request (`no public source fails every request` passed). Torrents-CSV
+degraded error rate is noted for follow-up but is not a budget breach.
+
+Index: **179,792 links** (**45,404 safe**); `updatedAt 1797828585782` (~04:49:45Z, ~10 min
+before patrol); 2 h cadence. Index refresh duration is **unverified this patrol**: process uptime
+is ~5 m 41 s, `/api/files/status` has no in-memory `lastRefresh` report after the restart, and
+`/status` only shows the persisted index refreshed 10m ago.
+
+Measured budgets:
+
+- Configure page + assets: **182,042 / 200,000 bytes (91.0%)** PASS — within 20% of budget;
+  issue #18 updated (17,958 bytes headroom).
+- PWA `/app`: page weight **229,297 / 250,000 bytes (91.7%)**; TTI proxy **979 / 2,000 ms**;
+  player start proxy **979 / 2,500 ms** — all PASS; page weight within 20% → issue #18 updated.
+- Warm stream / file search / Configure smoke check: **886 ms** PASS. Separate patrol timings:
+  warm stream **611 ms** (≤ 2 s), warm file search **218 ms** (≤ 2 s), Configure render **19 ms**.
+- File search `/health` p95 **2,243 ms** vs ≤ 2 s — **BREACH (112.1%, 243 ms over) — URGENT;
+  regression issue #32 opened** (13-request follow-up p95 still 2,243 ms).
+- Stremio streams p95 **4,359 ms** vs ≤ 12 s cold budget — PASS (36.3%, 7,641 ms headroom;
+  issue #31 commented, no longer within 20%).
+- Index refresh duration: **unverified** (≤ 10 min budget; see above). Last refresh reported
+  0 failing sources is also unavailable from the reset in-memory report.
+
+Verdict: **URGENT — file-search p95 budget breached (2,243 ms > 2,000 ms, issue #32);
+12/12 deep smoke checks pass; all other measured budgets pass.** Configure/PWA page-weight
+headroom tracked in issue #18; streams p95 now 36.3% of budget (issue #31 updated); index
+refresh duration unverified after restart.
+
 ## 2026-12-20 — nightly budget patrol
 
 Patrol time: `2026-12-20T05:30Z`. Live version: **1.13.11** (`uptimeSeconds 89617` at health
