@@ -268,6 +268,7 @@ async function archiveMetas(config: Config, search: string, deps: CatalogDeps, l
   try {
     const altTitles = containsArabic(search)
       ? await alternativeTitles(deps.http, search, {
+          type: "movie",
           ...(deps.signal ? { signal: deps.signal } : {}),
           waitMs: 900,
         })
@@ -405,6 +406,7 @@ async function handleCatalogInner(
       const altTitles = adult
         ? []
         : await alternativeTitles(deps.http, search, {
+            type: "movie",
             ...(deps.signal ? { signal: deps.signal } : {}),
             waitMs: 900,
           });
@@ -757,6 +759,7 @@ async function handleCatalogInner(
         const altTitles =
           !adult && search
             ? await alternativeTitles(deps.http, search, {
+                type: "movie",
                 ...(deps.signal ? { signal: deps.signal } : {}),
                 waitMs: 900,
               })

@@ -10,7 +10,9 @@ import {
   variants,
 } from "../core/arabic.js";
 import type { HttpClient } from "../core/http.js";
+import type { MediaType } from "../core/types.js";
 import { decodeHtmlEntities } from "../core/util.js";
+import { tmdbAlternativeTitles } from "./tmdb.js";
 
 /**
  * elCinema bridge: Arabic works are indexed by their Arabic/Franco names on releases, while
@@ -35,6 +37,11 @@ export interface ElcinemaLookupOptions {
 
 export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
   year?: number;
+}
+
+export interface AlternativeTitleOptions extends ElcinemaTitleOptions {
+  type?: MediaType;
+  imdbId?: string;
 }
 
 /** Test hook. */
@@ -400,11 +407,16 @@ export async function elcinemaArabicNames(
   });
 }
 
-/** Alternative spellings to search for a title: Arabic/Franco variants plus elCinema names. */
+/**
+ * Alternative spellings to search for a title: TMDB English/Latin/translated names first (when a
+ * TMDB key is configured), cached/instant elCinema fallback names, and local Arabic/Franco forms.
+ * If TMDB has no usable match, elCinema is awaited within the caller's wait budget; when TMDB
+ * succeeds, a cold elCinema lookup keeps warming in the background without holding the search.
+ */
 export async function alternativeTitles(
   http: HttpClient,
   title: string,
-  options: ElcinemaTitleOptions = {},
+  options: AlternativeTitleOptions = {},
 ): Promise<string[]> {
   const out: string[] = [];
   const push = (value: string | undefined) => {
@@ -414,16 +426,38 @@ export async function alternativeTitles(
   };
   const allVariants = variants(title).slice(1);
   const forms = originalTitleForms(title).slice(1);
+  const lookupElcinema = (lookupOptions: ElcinemaLookupOptions) =>
+    containsArabic(title) ? elcinemaNames(http, title, lookupOptions) : elcinemaArabicNames(http, title, lookupOptions);
+  const type = options.type ?? "movie";
+  // Kick off elCinema immediately with a zero wait: it either returns cached names right away
+  // or keeps fetching in the background while TMDB answers.
+  const warmEl = lookupElcinema({ ...options, waitMs: 0 });
+  const [tmdbNames, warmElNames] = await Promise.all([
+    tmdbAlternativeTitles(http, {
+      title,
+      type,
+      ...(options.imdbId ? { imdbId: options.imdbId } : {}),
+      ...(options.year !== undefined ? { year: options.year } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {}),
+    }),
+    warmEl,
+  ]);
+  const hasTmdb = tmdbNames.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase());
+  let elNames = warmElNames;
+  if (!hasTmdb && !warmElNames.length) {
+    elNames = await lookupElcinema(options);
+  }
   if (containsArabic(title)) {
-    const elNames = await elcinemaNames(http, title, options);
     // Keep the normalized Arabic spelling and the most useful Franco forms around the
-    // elCinema Latin names, which are usually the exact release spelling.
+    // TMDB/elCinema Latin names, which are usually the exact release spelling.
     for (const variant of allVariants.slice(0, 1)) push(variant);
+    for (const name of tmdbNames) push(name);
     for (const name of elNames) push(name);
     for (const variant of allVariants.slice(1)) push(variant);
     for (const form of forms) push(form);
   } else {
-    const elNames = await elcinemaArabicNames(http, title, options);
+    for (const name of tmdbNames) push(name);
     for (const name of elNames) push(name);
     for (const variant of allVariants) push(variant);
     for (const form of forms) push(form);

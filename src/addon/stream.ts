@@ -384,9 +384,11 @@ export async function handleStream(
   if (!query.adult && !query.anime) {
     const altTitles = await alternativeTitles(deps.http, query.title, {
       ...(query.year !== undefined ? { year: query.year } : {}),
+      ...(query.imdbId ? { imdbId: query.imdbId } : {}),
+      type: query.type,
       ...(deps.signal ? { signal: deps.signal } : {}),
-      // Never let a slow elCinema lookup hold the stream response: wait briefly, keep warming
-      // the cache in the background (also prefetched from the meta request), and search now.
+      // Never let a slow title lookup hold the stream response: wait briefly, keep warming the
+      // cache in the background (also prefetched from the meta request), and search now.
       waitMs: 800,
     });
     if (altTitles.length) query = { ...query, altTitles };

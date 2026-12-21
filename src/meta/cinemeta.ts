@@ -2,6 +2,7 @@ import type { AddonMeta, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { containsArabic, variants } from "../core/arabic.js";
 import { elcinemaNames } from "./elcinema.js";
+import { tmdbSearchTitles } from "./tmdb.js";
 
 const BASE = "https://v3-cinemeta.strem.io";
 
@@ -151,12 +152,23 @@ export async function searchCinemeta(
   push(trimmed);
   if (containsArabic(trimmed)) {
     // Cinemeta indexes Arabic works under their Latin/Franco names (or English translations), so
-    // ask elCinema for those spellings and search them as well. The lookup runs in the
-    // background past the wait so the next search is instant.
-    for (const name of await elcinemaNames(http, trimmed, {
-      ...(signal ? { signal } : {}),
-      waitMs: 900,
-    })) {
+    // ask TMDB first (fast, structured) and elCinema as fallback/background for the spellings.
+    const lookupOptions = { ...(signal ? { signal } : {}) };
+    const warmEl = elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 0 });
+    const [tmdbNames, warmElNames] = await Promise.all([
+      tmdbSearchTitles(http, trimmed, { type, ...lookupOptions, waitMs: 900 }),
+      warmEl,
+    ]);
+    const hasTmdb = tmdbNames.length > 0;
+    let elNames = warmElNames;
+    if (!hasTmdb && !warmElNames.length) {
+      elNames = await elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 900 });
+    }
+    for (const name of tmdbNames) {
+      push(name);
+      if (name.includes("-")) push(name.replace(/-/g, " "));
+    }
+    for (const name of elNames) {
       push(name);
       if (name.includes("-")) push(name.replace(/-/g, " "));
     }

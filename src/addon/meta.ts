@@ -38,7 +38,12 @@ function warmArabicTitles(http: HttpClient, meta: AddonMeta | undefined): void {
   if ((meta.genres ?? []).some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre))) return;
   if (looksAdult(meta.name)) return;
   const year = metaYear(meta);
-  void alternativeTitles(http, meta.name, { ...(year !== undefined ? { year } : {}) }).catch(() => []);
+  const imdbId = /^tt\d+$/i.test(meta.id) ? meta.id : undefined;
+  void alternativeTitles(http, meta.name, {
+    type: meta.type,
+    ...(imdbId ? { imdbId } : {}),
+    ...(year !== undefined ? { year } : {}),
+  }).catch(() => []);
 }
 
 /**

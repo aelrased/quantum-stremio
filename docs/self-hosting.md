@@ -133,6 +133,7 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `TORZNAB_INDEXERS` | JSON array for Jackett/Torznab endpoints (same shape). |
 | `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server (both required). |
 | `TRAKT_CLIENT_ID` / `MDBLIST_KEY` | Keys for list catalogs. Only lent to users with `SHARE_SERVER_KEYS=true`. |
+| `TMDB_API_KEY` | Optional TMDB v3 key. Looks up English/Latin/translated titles for Arabic search first (cached); elCinema remains the fallback when unset or unmatched. |
 | `EASYNEWS_USERNAME` / `EASYNEWS_PASSWORD` | Easynews account (both required). Easynews streams pass through this server's proxy, so they use its bandwidth. |
 
 ### File hosts and file search

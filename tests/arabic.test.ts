@@ -31,6 +31,7 @@ import {
   workYear,
 } from "../src/meta/elcinema.js";
 import { searchCinemeta } from "../src/meta/cinemeta.js";
+import { resetTmdbCache } from "../src/meta/tmdb.js";
 import { createNewznabSource } from "../src/sources/nzb/newznab.js";
 import { searchFileIndex, type FileIndexEntry } from "../src/sources/files/index-store.js";
 import { easynewsSource } from "../src/sources/easynews.js";
@@ -370,6 +371,114 @@ test("Cinemeta catalog search finds Arabic works through elCinema Latin names", 
   );
   assert.equal(cinemetaSearches[0], "الفيل الأزرق", "the user's own query is still asked first");
   assert.ok(cinemetaSearches.includes("The Blue Elephant"));
+});
+
+test("TMDB alternative titles come first without waiting for a slow elCinema lookup", async () => {
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "tmdb-test-key";
+  resetTmdbCache();
+  resetElcinemaCache();
+  let releaseElcinema!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseElcinema = resolve;
+  });
+  try {
+    const http: HttpClient = {
+      async json<T>(url: string): Promise<T> {
+        if (url.startsWith("https://api.themoviedb.org/3/find/tt3461252")) {
+          return {
+            movie_results: [{ id: 289510, title: "The Blue Elephant", original_title: "الفيل الأزرق" }],
+          } as T;
+        }
+        if (url.includes("/movie/289510/alternative_titles")) {
+          return {
+            titles: [
+              { iso_3166_1: "EG", title: "El Feel El Azraq" },
+              { iso_3166_1: "US", title: "The Blue Elephant" },
+            ],
+          } as T;
+        }
+        if (url.includes("/movie/289510/translations")) {
+          return {
+            translations: [
+              { iso_639_1: "en", data: { title: "The Blue Elephant" } },
+              { iso_639_1: "ar", data: { title: "الفيل الأزرق" } },
+            ],
+          } as T;
+        }
+        throw new Error(`unexpected json request: ${url}`);
+      },
+      async text(url: string) {
+        await gate;
+        return { status: 200, headers: new Headers(), body: "{}", url };
+      },
+      async buffer() {
+        return { data: Buffer.from(""), headers: new Headers(), status: 200 };
+      },
+      async raw() {
+        return new Response("{}", { status: 200 });
+      },
+    };
+    const started = Date.now();
+    const alt = await alternativeTitles(http, "The Blue Elephant", {
+      type: "movie",
+      imdbId: "tt3461252",
+      year: 2014,
+      waitMs: 50,
+    });
+    assert.ok(Date.now() - started < 800, "slow elCinema does not block the TMDB-first result");
+    assert.deepEqual(alt.slice(0, 2), ["El Feel El Azraq", "الفيل الأزرق"]);
+  } finally {
+    releaseElcinema();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    resetTmdbCache();
+    resetElcinemaCache();
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});
+
+test("TMDB search titles drive Cinemeta Arabic catalog search when a key is configured", async () => {
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "tmdb-test-key";
+  resetTmdbCache();
+  resetElcinemaCache();
+  try {
+    const cinemetaSearches: string[] = [];
+    const http = elcinemaHttp([], (url) => {
+      if (url.startsWith("https://api.themoviedb.org/3/search/movie?")) {
+        return {
+          json: {
+            results: [{ id: 289510, title: "The Blue Elephant", original_title: "الفيل الأزرق" }],
+          },
+        };
+      }
+      if (url.includes("v3-cinemeta.strem.io/catalog/movie/top/search=")) {
+        const q = decodeURIComponent(url.slice(url.indexOf("search=") + "search=".length, -".json".length));
+        cinemetaSearches.push(q);
+        if (q === "The Blue Elephant") {
+          return {
+            json: {
+              metas: [{ id: "tt3461252", type: "movie", name: "The Blue Elephant", year: "2014" }],
+            },
+          };
+        }
+        return { json: { metas: [] } };
+      }
+      return { json: {} };
+    });
+    const metas = await searchCinemeta(http, "movie", "الفيل الأزرق");
+    assert.deepEqual(
+      metas.map((meta) => meta.id),
+      ["tt3461252"],
+    );
+    assert.ok(cinemetaSearches.includes("The Blue Elephant"));
+  } finally {
+    resetTmdbCache();
+    resetElcinemaCache();
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
 });
 
 // ---------------------------------------------------------------- source query expansion
