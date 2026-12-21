@@ -2,6 +2,138 @@
 
 All live measurements are against `https://qntm.sh` unless noted. Append new entries at the top.
 
+## 2026-12-20 — nightly budget patrol
+
+Patrol time: `2026-12-20T05:30Z`. Live version: **1.13.11** (`uptimeSeconds 89617` at health
+fetch — ~24 h 54 m uptime since the v1.13.11 deploy at `2026-12-19T04:36Z`; 0 server errors on
+all routes except play links 4 / 22,015 = 0.02%).
+
+Smoke (`npm run smoke -- https://qntm.sh --deep`), exact output:
+
+```
+> quantum-stremio@1.13.11 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (150 ms)
+ok    manifest is a valid Stremio manifest (21 ms)
+ok    configure page renders with its scripts under a strict CSP (182 ms)
+ok    file search, status, privacy and OpenSearch pages render (1530 ms)
+ok    API endpoints answer and reject bad input (225 ms)
+ok    rate limit headers are present (21 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (340 ms)
+ok    streams for The Matrix (public sources) (1641 ms)
+ok    no public source fails every request (646 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (709 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (131 ms)
+ok    a file preview loads (141 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+`/health` route stats (0 server errors except play links noted):
+
+| Route | Requests | Median | p95 | Budget | Verdict |
+| --- | ---: | ---: | ---: | --- | --- |
+| File search | 12,228 | 29 ms | 89 ms | ≤ 2 s | PASS |
+| Play links | 22,015 | 1 ms | 1 ms | — | ok (4 server errors, 0.02%) |
+| Stremio streams | 113 | 1,621 ms | 10,961 ms | cold p95 ≤ 12 s | PASS (91.3% — issue #31) |
+| Stremio catalogs | 326 | 40 ms | 406 ms | — | ok |
+| Posters & images | 1,029 | 1 ms | 94 ms | — | ok |
+| File previews | 942 | 25 ms | 51 ms | — | ok |
+| Pages | 214 | 1 ms | 3 ms | — | ok |
+| API | 32 | 3 ms | 3,045 ms | — | ok (small sample) |
+| Meta | 17 | 24 ms | 161 ms | — | ok |
+| Manifests | 111 | 1 ms | 6 ms | — | ok |
+| Subtitles | 45 | 20 ms | 516 ms | — | ok |
+
+Source health: apibay 1.2% error rate; torrentscsv 1.9%; all other public sources 0%; archive
+p95 **11,491 ms**. No source fails every request (`no public source fails every request` passed).
+
+Index: **165,564 links** (41,519 safe); last refresh added **2,574 new links from 25 sources**
+with **0 failing sources**, duration **141,274 ms (2.4 min)** vs ≤ 10 min budget — PASS;
+refresh every 2 h.
+
+Measured budgets:
+
+- Configure page + assets: **182,042 / 200,000 bytes (91.0%)** PASS — within 20% of budget;
+  issue #18 updated.
+- PWA `/app`: page weight **229,297 / 250,000 bytes (91.7%)**; TTI proxy **979 / 2,000 ms**;
+  player start proxy **979 / 2,500 ms** — all PASS; page weight within 20% → issue #18 updated.
+- Warm stream / file search / Configure smoke check: **709 ms** PASS.
+- File-search page render check: **1,530 ms**; `/health` files p95 **89 ms** (≤ 2 s) PASS.
+- Stremio streams p95 **10,961 ms** (≤ 12 s) PASS — **91.3% of budget (1,039 ms headroom)**,
+  within 20% → issue #31 opened.
+- Index refresh duration **141,274 ms** (≤ 10 min) PASS.
+- Source latency noted: archive p95 **11,491 ms**; play links 4 server errors / 22,015
+  (0.02%) noted for follow-up but not a budget breach.
+
+Verdict: **all budgets pass, 12/12 deep smoke checks**; asset headroom tracked in issue #18 and
+stream p95 headroom in issue #31. No budget breached (not urgent).
+
+## 2026-12-19 — nightly budget patrol
+
+Patrol time: `2026-12-19T05:47Z`. Live version: **1.13.11** (`uptimeSeconds 4213` at health
+fetch — container restarted for v1.13.11 at 04:36Z; 0 server errors on all routes).
+
+Smoke (`npm run smoke -- https://qntm.sh --deep`), exact output:
+
+```
+> quantum-stremio@1.13.11 smoke
+> tsx src/scripts/smoke.ts https://qntm.sh --deep
+
+ok    health is ok and reports routes (95 ms)
+ok    manifest is a valid Stremio manifest (21 ms)
+ok    configure page renders with its scripts under a strict CSP (163 ms)
+ok    file search, status, privacy and OpenSearch pages render (476 ms)
+ok    API endpoints answer and reject bad input (132 ms)
+ok    rate limit headers are present (18 ms)
+ok    companion PWA shell, manifest, service worker and local search API answer (299 ms)
+ok    streams for The Matrix (public sources) (990 ms)
+ok    no public source fails every request (658 ms)
+ok    performance budgets (warm stream ≤ 2 s, file search ≤ 2 s, Configure ≤ 200 KB) (637 ms)
+ok    PWA budgets (page weight ≤ 250 KB, TTI proxy ≤ 2 s, player start proxy ≤ 2.5 s) (131 ms)
+ok    a file preview loads (129 ms)
+12/12 checks passed against https://qntm.sh
+```
+
+`/health` route stats (all 0 server errors; short 1 h 10 m window after v1.13.11 deploy):
+
+| Route | Requests | Median | p95 | Budget | Verdict |
+| --- | ---: | ---: | ---: | --- | --- |
+| File search | 1,071 | 19 ms | 31 ms | ≤ 2 s | PASS |
+| Play links | 596 | 1 ms | 1 ms | — | ok |
+| Stremio streams | 3 | 617 ms | 2,042 ms | cold p95 ≤ 12 s | PASS |
+| Posters & images | 79 | 1 ms | 132 ms | — | ok |
+| File previews | 25 | 38 ms | 704 ms | — | ok |
+| Pages | 28 | 1 ms | 4 ms | — | ok |
+| API | 13 | 4 ms | 3,988 ms | — | ok (small sample) |
+| Manifests | 1 | 4 ms | 4 ms | — | ok |
+
+Source health (overall / recent error rate, avg, p95): apibay 5 req 0%/0% 575 ms / 1,168 ms;
+archive 3 req 0%/0% 1,498 ms / 1,976 ms; eztv 1 req 0%/0% 257 ms / 257 ms; index 5 req 0%/0%
+2 ms / 6 ms; knaben 5 req 0%/0% 402 ms / 606 ms; nyaa 1 req 0%/0% 81 ms / 81 ms; torrentscsv
+5 req **40% / 40%** 242 ms / 567 ms (last error 04:48:24Z); yts 3 req 0%/0% 342 ms / 761 ms.
+No source fails every request (smoke check passed); torrentscsv's elevated error rate is noted
+for follow-up but is not a budget breach.
+
+Index: **137,178 links** (37,715 safe); `updatedAt 1797653095235` (~04:04:55Z, before the 04:36Z
+container restart); `/status` showed refreshed 2 h ago, 2 h cadence. Index refresh duration is
+**unverified this patrol**: the in-memory last-refresh report was reset by the v1.13.11 restart
+and the next 2 h refresh has not run yet; the prior v1.13.10 run measured 115,159 ms (≤ 10 min
+budget).
+
+Measured budgets:
+
+- Configure page + assets: **182,020 / 200,000 bytes (91.0%)** PASS — within 20% of budget;
+  issue #18 updated.
+- PWA `/app`: page weight **229,297 / 250,000 bytes (91.7%)**; TTI proxy **979 / 2,000 ms**;
+  player start proxy **979 / 2,500 ms** — all PASS; page weight within 20% → issue #18 updated.
+- Warm stream / file search / Configure smoke check: **637 ms** PASS.
+- File-search page render check: **476 ms**; `/health` files p95 **31 ms** (≤ 2 s) PASS.
+- Stremio streams p95 **2,042 ms** (≤ 12 s) PASS.
+
+Verdict: **all budgets pass, 12/12 deep smoke checks**; asset headroom tracked in issue #18.
+Unverified: index refresh duration after the v1.13.11 restart; torrentscsv 40% error rate noted.
+
 ## 2026-12-18 — nightly budget patrol
 
 Patrol time: `2026-12-18T15:06Z`. Live version: **1.13.10** (`uptimeSeconds 45660` at health
