@@ -151,8 +151,12 @@ export async function searchCinemeta(
   push(trimmed);
   if (containsArabic(trimmed)) {
     // Cinemeta indexes Arabic works under their Latin/Franco names (or English translations), so
-    // ask elCinema for those spellings and search them as well.
-    for (const name of await elcinemaNames(http, trimmed, signal)) {
+    // ask elCinema for those spellings and search them as well. The lookup runs in the
+    // background past the wait so the next search is instant.
+    for (const name of await elcinemaNames(http, trimmed, {
+      ...(signal ? { signal } : {}),
+      waitMs: 900,
+    })) {
       push(name);
       if (name.includes("-")) push(name.replace(/-/g, " "));
     }

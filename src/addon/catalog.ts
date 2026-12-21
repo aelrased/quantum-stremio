@@ -267,7 +267,10 @@ async function archiveMetas(config: Config, search: string, deps: CatalogDeps, l
   };
   try {
     const altTitles = containsArabic(search)
-      ? await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) })
+      ? await alternativeTitles(deps.http, search, {
+          ...(deps.signal ? { signal: deps.signal } : {}),
+          waitMs: 900,
+        })
       : [];
     const candidates = await archiveSource.search(
       { type: "movie", title: search, ...(altTitles.length ? { altTitles } : {}) },
@@ -401,7 +404,10 @@ async function handleCatalogInner(
     try {
       const altTitles = adult
         ? []
-        : await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) });
+        : await alternativeTitles(deps.http, search, {
+            ...(deps.signal ? { signal: deps.signal } : {}),
+            waitMs: 900,
+          });
       candidates = await runSearch(
         config,
         { type: "movie", title: search, ...(altTitles.length ? { altTitles } : {}), ...(adult ? { adult: true } : {}) },
@@ -750,7 +756,10 @@ async function handleCatalogInner(
       } else {
         const altTitles =
           !adult && search
-            ? await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) })
+            ? await alternativeTitles(deps.http, search, {
+                ...(deps.signal ? { signal: deps.signal } : {}),
+                waitMs: 900,
+              })
             : [];
         candidates = await searchFilesWithIndex(
           config,

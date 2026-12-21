@@ -16,7 +16,10 @@ All notable changes to this project are documented here. The format is based on
   transliterated names. Sources (TPB, Knaben, BitSearch, Torrents-CSV, YTS, EZTV, Nyaa, Archive,
   Torznab/Newznab, Prowlarr, Easynews, own index, file/WebDAV/RSS search) query alternative
   spellings and dedupe results, Easynews tries Latin spellings first and stops at the first match,
-  and Cinemeta catalog search falls back to elCinema Latin names for Arabic queries.
+  and Cinemeta catalog search falls back to elCinema Latin names for Arabic queries. Stream and
+  catalog enrichments wait at most 800–900 ms for a cold elCinema lookup and keep warming the
+  cache in the background, while the meta request prefetches the bridge so playback usually finds
+  it already cached.
 
 ## [1.13.11] - 2026-12-18
 

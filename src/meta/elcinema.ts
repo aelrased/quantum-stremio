@@ -24,9 +24,51 @@ const TOTAL_TIMEOUT_MS = 6_000;
 
 const namesCache = createCache<string[]>({ max: 400, ttlMs: 6 * 60 * 60_000 });
 
+export interface ElcinemaLookupOptions {
+  signal?: AbortSignal;
+  /**
+   * Wait at most this long for a cold lookup. The lookup keeps running in the background and
+   * fills the cache, so the next request for the same title is instant. Omit to await fully.
+   */
+  waitMs?: number;
+}
+
+export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
+  year?: number;
+}
+
 /** Test hook. */
 export function resetElcinemaCache(): void {
   namesCache.clear();
+}
+
+async function lookupCached(
+  key: string,
+  options: ElcinemaLookupOptions,
+  lookup: (signal: AbortSignal) => Promise<string[]>,
+): Promise<string[]> {
+  if (options.signal?.aborted) return [];
+  const full = namesCache.getOrSet(key, 6 * 60 * 60_000, async () => {
+    // Background warmups should survive the request that started them, so only external
+    // (non-waitMs) calls are tied to the caller's abort signal.
+    const deadline =
+      options.waitMs === undefined ? deadlineSignal(options.signal) : AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+    const value = await lookup(deadline);
+    if (deadline.aborted) throw new Error("elcinema lookup timed out");
+    return value;
+  });
+  const safe = full.catch(() => [] as string[]);
+  if (options.waitMs === undefined) return safe;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<string[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), Math.max(0, options.waitMs ?? 0));
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([safe, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 function titleText(page: string): string | undefined {
@@ -246,12 +288,15 @@ function latinRelevance(query: string, names: readonly string[]): number {
  * English/Latin names of an Arabic title from elCinema (search → work pages), best first.
  * Includes both the transliterated release name and the translated English name when present.
  */
-export async function elcinemaNames(http: HttpClient, title: string, signal?: AbortSignal): Promise<string[]> {
+export async function elcinemaNames(
+  http: HttpClient,
+  title: string,
+  options: ElcinemaLookupOptions = {},
+): Promise<string[]> {
   const trimmed = title.trim();
   if (!containsArabic(trimmed)) return [];
   const key = cacheKey(["ar", arabicNormalized(trimmed)]);
-  return namesCache.getOrSet(key, 6 * 60 * 60_000, async () => {
-    const controllerSignal = deadlineSignal(signal);
+  return lookupCached(key, options, async (controllerSignal) => {
     const searchPage = await getPage(
       http,
       `${ELCINEMA_BASE}/search/?q=${encodeURIComponent(trimmed)}`,
@@ -288,13 +333,12 @@ export async function elcinemaNames(http: HttpClient, title: string, signal?: Ab
 export async function elcinemaArabicNames(
   http: HttpClient,
   title: string,
-  options: { year?: number; signal?: AbortSignal } = {},
+  options: ElcinemaTitleOptions = {},
 ): Promise<string[]> {
   const trimmed = title.trim();
   if (!trimmed || containsArabic(trimmed)) return [];
   const key = cacheKey(["en", latinFolded(trimmed), options.year]);
-  return namesCache.getOrSet(key, 6 * 60 * 60_000, async () => {
-    const controllerSignal = deadlineSignal(options.signal);
+  return lookupCached(key, options, async (controllerSignal) => {
     const searchPage = await getPage(
       http,
       `${ELCINEMA_BASE}/en/search/?q=${encodeURIComponent(trimmed)}`,
@@ -360,7 +404,7 @@ export async function elcinemaArabicNames(
 export async function alternativeTitles(
   http: HttpClient,
   title: string,
-  options: { year?: number; signal?: AbortSignal } = {},
+  options: ElcinemaTitleOptions = {},
 ): Promise<string[]> {
   const out: string[] = [];
   const push = (value: string | undefined) => {
@@ -371,7 +415,7 @@ export async function alternativeTitles(
   const allVariants = variants(title).slice(1);
   const forms = originalTitleForms(title).slice(1);
   if (containsArabic(title)) {
-    const elNames = await elcinemaNames(http, title, options.signal);
+    const elNames = await elcinemaNames(http, title, options);
     // Keep the normalized Arabic spelling and the most useful Franco forms around the
     // elCinema Latin names, which are usually the exact release spelling.
     for (const variant of allVariants.slice(0, 1)) push(variant);

@@ -1,12 +1,13 @@
 import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { createCache, cacheKey } from "../core/cache.js";
-import { normalizeText } from "../core/title.js";
+import { looksAdult, normalizeText } from "../core/title.js";
 import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
 import { formatBytes } from "../core/util.js";
 import { hosterLabel } from "../sources/hosters/index.js";
 import { fetchCinemetaMeta, searchCinemeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
+import { alternativeTitles } from "../meta/elcinema.js";
 import { posterQueryFor } from "../server/posters.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { sceneToMeta } from "./catalog.js";
@@ -22,6 +23,23 @@ export interface MetaDeps {
 }
 
 const releaseMetaCache = createCache<AddonMeta | undefined>({ max: 200, ttlMs: 6 * 60 * 60_000 });
+
+function metaYear(meta: AddonMeta | undefined): number | undefined {
+  const match = meta?.year?.match(/\b(19\d{2}|20\d{2})\b/);
+  return match?.[1] ? Number(match[1]) : undefined;
+}
+
+/**
+ * Warm the elCinema title bridge while the user is reading the detail page, so the stream
+ * request that follows finds the alternative spellings already cached.
+ */
+function warmArabicTitles(http: HttpClient, meta: AddonMeta | undefined): void {
+  if (!meta?.name) return;
+  if ((meta.genres ?? []).some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre))) return;
+  if (looksAdult(meta.name)) return;
+  const year = metaYear(meta);
+  void alternativeTitles(http, meta.name, { ...(year !== undefined ? { year } : {}) }).catch(() => []);
+}
 
 /**
  * Cinemeta metadata for a mainstream release name, so a file-index detail page shows a real
@@ -44,7 +62,9 @@ async function cinemetaForRelease(candidate: Candidate, deps: MetaDeps): Promise
         return true;
       });
       if (!best) return undefined;
-      return await fetchCinemetaMeta(deps.http, q.type, best.id, deps.signal);
+      const meta = await fetchCinemetaMeta(deps.http, q.type, best.id, deps.signal);
+      warmArabicTitles(deps.http, meta);
+      return meta;
     } catch {
       return undefined;
     }
@@ -182,6 +202,7 @@ async function handleMetaInner(
   }
 
   const meta = await fetchCinemetaMeta(deps.http, type, id, deps.signal);
+  warmArabicTitles(deps.http, meta);
   return meta ? { meta } : {};
 }
 

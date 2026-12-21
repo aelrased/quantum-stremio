@@ -297,11 +297,51 @@ test("elCinema bridge finds Latin names for Arabic titles and Arabic names for L
   assert.ok(alt.includes("El Feel El Azraq"));
 });
 
-test("elCinema bridge ignores unrelated Latin search hits", async () => {
+test("elCinema lookup ignores unrelated Latin search hits", async () => {
   resetElcinemaCache();
   const seen: string[] = [];
   const http = elcinemaHttp(seen);
   assert.deepEqual(await elcinemaArabicNames(http, "Completely Different Title", { year: 2014 }), []);
+});
+
+test("elCinema lookup waitMs returns early and keeps warming the cache in the background", async () => {
+  resetElcinemaCache();
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pages = new Map<string, string>([
+    ["https://elcinema.com/en/search/?q=The%20Blue%20Elephant", ELCINEMA_SEARCH],
+    ["https://elcinema.com/work/2019662/", ELCINEMA_AR_PAGE],
+    ["https://elcinema.com/en/work/2019662/", ELCINEMA_EN_PAGE],
+  ]);
+  const http: HttpClient = {
+    async json() {
+      throw new Error("unexpected json request");
+    },
+    async text(url: string) {
+      calls.push(url);
+      await gate;
+      return { status: pages.has(url) ? 200 : 404, headers: new Headers(), body: pages.get(url) ?? "", url };
+    },
+    async buffer() {
+      return { data: Buffer.from(""), headers: new Headers(), status: 200 };
+    },
+    async raw() {
+      return new Response("", { status: 200 });
+    },
+  };
+
+  const first = await elcinemaArabicNames(http, "The Blue Elephant", { year: 2014, waitMs: 5 });
+  assert.deepEqual(first, [], "slow lookups do not hold up the search");
+  assert.ok(calls.length >= 1);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const requestsAfterWarmup = calls.length;
+  const cached = await elcinemaArabicNames(http, "The Blue Elephant", { year: 2014, waitMs: 5 });
+  assert.deepEqual(cached, ["الفيل الأزرق", "El Feel El Azraq"]);
+  assert.equal(calls.length, requestsAfterWarmup, "the background lookup filled the cache");
 });
 
 test("Cinemeta catalog search finds Arabic works through elCinema Latin names", async () => {
