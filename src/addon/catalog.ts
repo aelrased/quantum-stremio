@@ -7,7 +7,9 @@ import { topCinemeta, searchCinemeta, discoverCinemeta } from "../meta/cinemeta.
 import { animeMovies, searchAnime, seasonAnime, trendingAnime } from "../meta/anilist.js";
 import { adultEnabled, adultSites, animeEnabled, configuredDebrids, fileCatalogsEnabled } from "../core/config.js";
 import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
+import { containsArabic } from "../core/arabic.js";
 import { queryMatches } from "../core/title.js";
+import { alternativeTitles } from "../meta/elcinema.js";
 import type { AdultScene, SourceContext } from "../sources/types.js";
 import { buildAdultProviders, metadataProviders } from "../sources/index.js";
 import {
@@ -264,7 +266,14 @@ async function archiveMetas(config: Config, search: string, deps: CatalogDeps, l
     ...(deps.signal ? { signal: deps.signal } : {}),
   };
   try {
-    const candidates = await archiveSource.search({ type: "movie", title: search }, ctx, limit);
+    const altTitles = containsArabic(search)
+      ? await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) })
+      : [];
+    const candidates = await archiveSource.search(
+      { type: "movie", title: search, ...(altTitles.length ? { altTitles } : {}) },
+      ctx,
+      limit,
+    );
     return candidates.map((candidate) => candidateToMeta(candidate));
   } catch (error) {
     deps.logger.debug({ err: String(error) }, "archive catalog failed");
@@ -390,9 +399,12 @@ async function handleCatalogInner(
     if (!search) return { metas: [] };
     let candidates: Candidate[] = [];
     try {
+      const altTitles = adult
+        ? []
+        : await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) });
       candidates = await runSearch(
         config,
-        { type: "movie", title: search, ...(adult ? { adult: true } : {}) },
+        { type: "movie", title: search, ...(altTitles.length ? { altTitles } : {}), ...(adult ? { adult: true } : {}) },
         {
           http: deps.http,
           logger: deps.logger,
@@ -736,12 +748,17 @@ async function handleCatalogInner(
           }
         }
       } else {
+        const altTitles =
+          !adult && search
+            ? await alternativeTitles(deps.http, search, { ...(deps.signal ? { signal: deps.signal } : {}) })
+            : [];
         candidates = await searchFilesWithIndex(
           config,
           {
             type: "movie",
             title: search || recentFilter.word || "onlyfans",
             adult,
+            ...(altTitles.length ? { altTitles } : {}),
             ...(search && extraTerms ? { extraTerms } : {}),
           },
           ctx,

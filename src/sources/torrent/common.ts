@@ -1,10 +1,35 @@
+import { originalTitleForms, variants } from "../../core/arabic.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { buildMagnet, normalizeHash, parseDate, parseSize } from "../../core/util.js";
 import type { SourceContext } from "../types.js";
 
-export function searchPhrase(query: SearchQuery): string {
-  let phrase = query.title.trim();
+export const MAX_QUERY_TITLES = 6;
+
+/** The primary title plus alternative spellings worth querying, deduplicated and capped. */
+export function queryTitles(query: SearchQuery, max = MAX_QUERY_TITLES): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string | undefined) => {
+    const trimmed = value?.trim();
+    if (!trimmed || out.length >= max) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(trimmed);
+  };
+  push(query.title);
+  for (const alt of query.altTitles ?? []) push(alt);
+  for (const alt of query.altTitles ?? []) {
+    for (const variant of variants(alt)) push(variant);
+  }
+  for (const variant of variants(query.title)) push(variant);
+  for (const form of originalTitleForms(query.title)) push(form);
+  return out;
+}
+
+export function searchPhraseFor(query: SearchQuery, title: string): string {
+  let phrase = title.trim();
   if (query.type === "series" && query.season !== undefined) {
     phrase += ` ${seasonEpisodeLabel(query.season, query.episode)}`;
   } else if (query.year && !query.adult) {
@@ -16,8 +41,16 @@ export function searchPhrase(query: SearchQuery): string {
   return phrase.replace(/\s+/g, " ").trim();
 }
 
+export function searchPhrase(query: SearchQuery): string {
+  return searchPhraseFor(query, query.title);
+}
+
 export function titleOnly(query: SearchQuery): string {
   return query.title.trim();
+}
+
+export function searchPhrases(query: SearchQuery): string[] {
+  return queryTitles(query).map((title) => searchPhraseFor(query, title));
 }
 
 export function makeTorrentCandidate(opts: {

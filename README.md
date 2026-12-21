@@ -45,6 +45,9 @@ The plain <https://qntm.sh/manifest.json> works with no configuration and return
   resolution for the rest, automatic fallback between providers, and "save to cloud" for tube scenes
   through Offcloud/TorBox web downloads.
 - **Anime:** AniList metadata, episode lists, trending/season/film catalogs; Nyaa torrents.
+- **Arabic titles:** Arabic normalization, Franco/Arabizi spellings and an elCinema bridge let
+  Arabic-named films and series be found from either their Arabic or Latin/English titles across
+  sources, catalogs and file search (with cached lookups).
 - **Public domain:** Internet Archive feature films, streamed directly.
 - **File hosts:** FileJoker, K2S/Keep2Share, TezFiles, GoFile, Pixeldrain, Bunkr, Turbo.cr — searchable
   through a local index of the feeds and pages you add, unlocked by your debrid account. Results show

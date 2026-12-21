@@ -273,6 +273,8 @@ export interface Config {
 export interface SearchQuery {
   type: MediaType;
   title: string;
+  /** Alternative spellings (Arabic/Franco/English) to search alongside the primary title. */
+  altTitles?: string[];
   year?: number;
   season?: number;
   episode?: number;

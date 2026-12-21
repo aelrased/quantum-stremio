@@ -1,3 +1,4 @@
+import { arabicNormalized, latinFolded, normalizeDigits, variants } from "./arabic.js";
 import { detectLanguages } from "./languages.js";
 import type { ParsedRelease } from "./types.js";
 
@@ -84,12 +85,15 @@ const STOPWORDS = new Set([
 ]);
 
 export function normalizeText(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+  return arabicNormalized(
+    normalizeDigits(
+      latinFolded(value)
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, ""),
+    ),
+  )
     .replace(/&/g, " and ")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -128,9 +132,7 @@ export function hasEpisodeMarker(text: string): boolean {
  * count slightly less. Used to keep actor/actress and scene searches from returning unrelated
  * content that only shares a word.
  */
-export function queryCoverage(query: string, fields: ReadonlyArray<string | undefined | null>): number {
-  const tokens = significantTokens(query);
-  if (!tokens.length) return 1;
+function coverageForTokens(tokens: readonly string[], fields: ReadonlyArray<string | undefined | null>): number {
   const hay = significantTokens(fields.filter((value): value is string => Boolean(value)).join(" "));
   const haySet = new Set(hay);
   let hits = 0;
@@ -148,15 +150,32 @@ export function queryCoverage(query: string, fields: ReadonlyArray<string | unde
   return hits / tokens.length;
 }
 
+export function queryCoverage(query: string, fields: ReadonlyArray<string | undefined | null>): number {
+  const bases = variants(query);
+  if (!bases.length) return 1;
+  let best = 0;
+  for (const base of bases) {
+    const tokens = significantTokens(base);
+    if (!tokens.length) return 1;
+    best = Math.max(best, coverageForTokens(tokens, fields));
+  }
+  return best;
+}
+
 /**
  * True when the fields name the query's words: every word for one- and two-word queries, two of
  * three for three-word queries, and at least 75% for longer queries.
  */
 export function queryMatches(query: string, fields: ReadonlyArray<string | undefined | null>): boolean {
-  const tokens = significantTokens(query);
-  if (!tokens.length) return true;
-  const required = tokens.length <= 2 ? 1 : tokens.length === 3 ? 2 / 3 : 0.75;
-  return queryCoverage(query, fields) >= required - 1e-6;
+  const bases = variants(query);
+  if (!bases.length) return true;
+  for (const base of bases) {
+    const tokens = significantTokens(base);
+    if (!tokens.length) return true;
+    const required = tokens.length <= 2 ? 1 : tokens.length === 3 ? 2 / 3 : 0.75;
+    if (coverageForTokens(tokens, fields) >= required - 1e-6) return true;
+  }
+  return false;
 }
 
 function stripKnownTags(input: string): string {

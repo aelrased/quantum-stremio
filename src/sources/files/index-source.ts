@@ -4,6 +4,7 @@ import { configuredDebrids } from "../../core/config.js";
 import { DEBRID_ONLY_HOSTERS, hosterPlayable, type HosterId } from "../hosters/index.js";
 import type { Source, SourceContext } from "../types.js";
 import { type FileIndexEntry, loadFileIndex, searchFileIndex } from "./index-store.js";
+import { queryTitles } from "../torrent/common.js";
 import { safeIndexEntries } from "./safety.js";
 
 /**
@@ -91,9 +92,19 @@ export const indexSource: Source = {
       const pool = (query.adult ? await entries() : safeIndexEntries(await entries())).filter(
         (entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId) && hosterPlayable(entry.hoster, ctx.config),
       );
-      hits = searchFileIndex(pool, query.title, { limit: Math.max(1, limit * 3), minCoverage: 0.75 })
-        .filter((entry) => matches(entry, query))
-        .slice(0, Math.max(1, limit));
+      const seen = new Set<string>();
+      hits = [];
+      for (const title of queryTitles(query, 4)) {
+        const found = searchFileIndex(pool, title, { limit: Math.max(1, limit * 3), minCoverage: 0.75 });
+        for (const entry of found) {
+          if (seen.has(entry.url)) continue;
+          if (!matches(entry, query)) continue;
+          seen.add(entry.url);
+          hits.push(entry);
+          if (hits.length >= Math.max(1, limit)) break;
+        }
+        if (hits.length >= Math.max(1, limit)) break;
+      }
     } catch {
       return [];
     }

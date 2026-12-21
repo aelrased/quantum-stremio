@@ -16,6 +16,7 @@ import { languageBadge } from "../core/languages.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
+import { alternativeTitles } from "../meta/elcinema.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { providerBadge } from "../debrid/types.js";
@@ -376,6 +377,16 @@ export async function handleStream(
       if (cloud) direct.push(cloud);
     }
     return { streams: direct };
+  }
+
+  // Arabic/Franco and elCinema spellings join the search for the same work, so a Latin Cinemeta
+  // title also finds Arabic-named releases (and an Arabic title finds Latin ones).
+  if (!query.adult && !query.anime) {
+    const altTitles = await alternativeTitles(deps.http, query.title, {
+      ...(query.year !== undefined ? { year: query.year } : {}),
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    if (altTitles.length) query = { ...query, altTitles };
   }
 
   const searchCtx = {

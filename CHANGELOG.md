@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Arabic film and series search:** Arabic titles are normalized (hamza/ya/ta-marbuta and
+  diacritics) and expanded into Franco/Arabizi spellings, so releases named in Arabic, Franco or
+  English match the same work. An elCinema bridge (cached, sequential with 429 backoff) maps
+  Arabic titles to their Latin/English names and Latin Cinemeta titles back to Arabic and
+  transliterated names. Sources (TPB, Knaben, BitSearch, Torrents-CSV, YTS, EZTV, Nyaa, Archive,
+  Torznab/Newznab, Prowlarr, Easynews, own index, file/WebDAV/RSS search) query alternative
+  spellings and dedupe results, Easynews tries Latin spellings first and stops at the first match,
+  and Cinemeta catalog search falls back to elCinema Latin names for Arabic queries.
+
 ## [1.13.11] - 2026-12-18
 
 ### Fixed

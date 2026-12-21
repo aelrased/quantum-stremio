@@ -1,0 +1,538 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  CatalogMatcher,
+  arabicNormalized,
+  catalogMatchScore,
+  francoVariants,
+  latinFolded,
+  originalTitleForms,
+  parseReleaseTiming,
+  timingMatches,
+  titleMatches,
+  variants,
+} from "../src/core/arabic.js";
+import { normalizeConfig } from "../src/core/config.js";
+import type { HttpClient, HttpOptions } from "../src/core/http.js";
+import { createLogger } from "../src/core/logger.js";
+import { scoreCandidate } from "../src/core/scoring.js";
+import { normalizeText, queryMatches } from "../src/core/title.js";
+import type { Candidate, SearchQuery } from "../src/core/types.js";
+import { handleStream } from "../src/addon/stream.js";
+import {
+  alternativeTitles,
+  arabicNameOf,
+  elcinemaArabicNames,
+  elcinemaNames,
+  englishNameOf,
+  latinNamesOf,
+  resetElcinemaCache,
+  workIds,
+  workYear,
+} from "../src/meta/elcinema.js";
+import { searchCinemeta } from "../src/meta/cinemeta.js";
+import { createNewznabSource } from "../src/sources/nzb/newznab.js";
+import { searchFileIndex, type FileIndexEntry } from "../src/sources/files/index-store.js";
+import { easynewsSource } from "../src/sources/easynews.js";
+import { apibaySource } from "../src/sources/torrent/apibay.js";
+import { knabenSource } from "../src/sources/torrent/knaben.js";
+import type { SourceContext } from "../src/sources/types.js";
+
+const logger = createLogger({ module: "test" });
+
+type FakeResponse = { json?: unknown; text?: string; status?: number };
+
+function fakeHttp(handler: (url: string, opts?: HttpOptions) => FakeResponse): HttpClient {
+  const json = async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+    const result = handler(url, opts);
+    if (result.json === undefined) throw new Error(`unexpected json request: ${url}`);
+    return result.json as T;
+  };
+  const text = async (url: string, opts?: HttpOptions) => {
+    const result = handler(url, opts);
+    return {
+      status: result.status ?? 200,
+      headers: new Headers(),
+      body: result.text ?? JSON.stringify(result.json ?? {}),
+      url,
+    };
+  };
+  return {
+    json,
+    text,
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => {
+      const result = handler(url);
+      return new Response(result.text ?? JSON.stringify(result.json ?? {}), { status: result.status ?? 200 });
+    },
+  };
+}
+
+const ctx = (http: HttpClient, config = normalizeConfig({})): SourceContext => ({
+  config,
+  http,
+  logger,
+  baseUrl: "http://localhost:7000",
+});
+
+// ---------------------------------------------------------------- pure helpers
+
+test("Arabic titles normalize, fold diacritics and generate Franco spellings", () => {
+  assert.equal(arabicNormalized("الأَوَّلــ"), "الاول");
+  assert.equal(arabicNormalized("مدرسة"), "مدرسه");
+  assert.equal(arabicNormalized("  الحب   الأول "), "الحب الاول");
+
+  const franco = francoVariants("الحب الأول");
+  assert.ok(franco.includes("Al Hb alawl"), JSON.stringify(franco));
+  assert.ok(franco.includes("El Hb alawl"));
+  assert.ok(franco.includes("AlHbalawl"));
+  assert.ok(franco.includes("Al-Hb-alawl"));
+  assert.deepEqual(francoVariants("Plain English"), []);
+
+  assert.equal(latinFolded("Amélie"), "amelie");
+  assert.equal(latinFolded("Kış Uykusu"), "kis uykusu");
+  assert.ok(variants("Amélie").includes("amelie"));
+  assert.deepEqual(variants("Steps"), ["Steps"]);
+
+  assert.equal(normalizeText("الأَوَّلــ"), "الاول");
+  assert.equal(normalizeText("Amélie"), "amelie");
+  assert.equal(normalizeText("Kış Uykusu"), "kis uykusu");
+  assert.equal(normalizeText("ولاد رزق 3"), "ولاد رزق 3");
+});
+
+test("Arabic and Franco release names match the same work without matching unrelated releases", () => {
+  const bases = ["Raya and Sakina"];
+  assert.equal(titleMatches(bases, "Raya.And.Sakina.1982.480p.NF.WEB-DL"), true);
+  assert.equal(titleMatches(bases, "Baahubali.2.The.Conclusion.Hindi.Version.2017.1080p"), false);
+  assert.equal(titleMatches(bases, "The.Inside.Line.2025.2026.S01E02.1080p.STARZ"), false);
+  assert.equal(titleMatches(["Mehmed Fetihler Sultani"], "Mehmed.Fetihler.Sultani.S01E01.1080p"), true);
+  assert.equal(titleMatches(["Kuma"], "Kuma.S01E01.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["Kuma"], "Kuma.Kuma.Kuma.Bear.S01E01.1080p.WEB-DL"), false);
+  assert.equal(titleMatches(["Yalan"], "Yalan.Arabic.Dubbed.S01E01.1080p.VIU.WEB-DL"), true);
+  assert.equal(titleMatches(["Bad Day"], "Ahmar.Walla.Abyad.S01E08.Finale.2160p.SHAHID.WEB-DL"), false);
+
+  const theGame = ["The Game"];
+  for (const unrelated of [
+    "The.Incredible.Dr.Pol.Reindeer.Games.S01E01.1080p.STARZ.WEB-DL.AAC2.0.H.264-POWER.mkv",
+    "The.Map.of.Longing.S01E01.Lucys.Game.1080p.NF.WEB-DL.DUAL.DDP5.1.Atmos.AV1-POWER.mkv",
+    "The.Loyalty.Game.S01E01.Brain.1080p.AMZN.WEB-DL.DDP2.0.H.264-POWER.mkv",
+    "The.Root.Of.The.Game.S01E01.The.Dream.2160p.NF.WEB-DL.DUAL.DDP5.1.Atmos.H.265-POWER.mkv",
+    "The.Game.You.Never.Play.Alone.S01E01.2160p.NF.WEB-DL.DUAL.DDP5.1.H.265-POWER.mkv",
+    "The.English.Game.S01E01.2160p.NF.WEB-DL.DDP5.1.H.265-POWER.mkv",
+  ]) {
+    assert.equal(titleMatches(theGame, unrelated), false, unrelated);
+  }
+  assert.equal(titleMatches(theGame, "The.Game.S01E01.720p.SHAHID.WEB-DL.AAC2.0.H.264-MZABI.539652627"), true);
+  assert.equal(
+    titleMatches(["Muhtemel Aşk"], "Muhtemel.Ask.S01E01.1080p.SHAHID.WEB-DL.DUAL.AAC2.0.H.264-POWER.mkv"),
+    true,
+  );
+  assert.equal(titleMatches(["Uzak Şehir"], "Uzak.Sehir.S01E40.1080p.VOYO.WEB-DL.AAC2.0.H.264-playWEB.mkv"), true);
+
+  assert.equal(titleMatches(["الفيل الأزرق"], "فيلم.الفيل.الأزرق.2014.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["ولاد رزق"], "Welad.Rizk.2015.1080p.BluRay.x264-GRP"), true);
+  assert.equal(titleMatches(["الفيل الأزرق"], "El.Feel.El.Azraq.2014.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["الفيل الأزرق"], "Unrelated.Movie.2014.1080p.WEB-DL"), false);
+});
+
+test("original title forms, release timing and catalog matching handle Arabic and Franco names", () => {
+  assert.deepEqual(originalTitleForms("Kuma - The Other Wife"), ["Kuma - The Other Wife", "Kuma"]);
+  assert.deepEqual(originalTitleForms("Leyla: Hayat..."), ["Leyla: Hayat...", "Leyla"]);
+  assert.deepEqual(originalTitleForms("Yalan"), ["Yalan"]);
+  assert.deepEqual(originalTitleForms("  "), []);
+
+  const spaced = parseReleaseTiming("EAR - Game of Thrones S01 E01");
+  assert.equal(spaced.season, 1);
+  assert.equal(spaced.episode, 1);
+  const timing = parseReleaseTiming("El.Maddah.Ostouret.Al.Wadi.2022.S02E01.1080p.SHAHID.mkv");
+  assert.deepEqual(timing, { season: 2, episode: 1, year: 2022 });
+  assert.equal(timingMatches(timing, 1, 1), false);
+  assert.equal(timingMatches(timing, 2, 1), true);
+  const pack = parseReleaseTiming("Some.Show.S01.1080p.WEB-DL");
+  assert.equal(pack.season, 1);
+  assert.equal(pack.episode, undefined);
+  assert.equal(timingMatches(pack, 1, 3), true);
+
+  assert.notEqual(catalogMatchScore(["الفيل الأزرق 2"], "فيلم الفيل الازرق 2 مدبلج", 2024), undefined);
+  const aliases = variants("ولاد رزق 3");
+  assert.notEqual(catalogMatchScore(aliases, "Welad Rizk 3", 2024), undefined);
+  assert.equal(catalogMatchScore(aliases, "ElFeelElAzraq2"), undefined);
+  assert.notEqual(catalogMatchScore(["Le Bleu de l'Éléphant"], "Film - Le Bleu de l Elephant FRENCH 1080p"), undefined);
+  assert.notEqual(catalogMatchScore(["Frozen"], "Frozen مدبلج"), undefined);
+  assert.equal(catalogMatchScore(["Frozen"], "Frozen 2"), undefined);
+  assert.equal(catalogMatchScore(["الفيل الأزرق"], "الفيل الأزرق 2"), undefined);
+  assert.equal(catalogMatchScore(["Blade Runner"], "Blade Runner 2049", 1982), undefined);
+  assert.notEqual(catalogMatchScore(["Frozen"], "Frozen (2013)", 2013), undefined);
+  assert.equal(catalogMatchScore(["Frozen"], "Tangled"), undefined);
+  assert.notEqual(catalogMatchScore(["الفيل الأزرق 2"], "AR| الفيل الأزرق 2 ", 2019), undefined);
+  assert.notEqual(catalogMatchScore(variants("ولاد رزق 3"), "ولاد رزق AR| ٣ [HDCAM]", 2024), undefined);
+  assert.notEqual(catalogMatchScore(["Inception"], "Inception 4K [MULTI-SUB]"), undefined);
+  assert.notEqual(catalogMatchScore(["ولاد رزق 3"], "AR| ولاد رزق 3: القاضية", 2024), undefined);
+  assert.equal(catalogMatchScore(["Frozen"], "ALB| Frozen (2010)", 2013), undefined);
+  assert.equal(catalogMatchScore(["Al Hayba"], "AR| Al Hayba - الهيبة", 2017), 4);
+  assert.notEqual(new CatalogMatcher(aliases, 2024).score("Welad Rizk 3"), undefined);
+});
+
+test("candidate scoring accepts Arabic and Franco spellings through alt titles", () => {
+  const candidate = (title: string, year?: number): Candidate => ({
+    key: title,
+    title,
+    parsed: { year },
+    protocol: "torrent",
+    sourceId: "knaben",
+    sourceLabel: "Knaben",
+    infoHash: "a".repeat(40),
+  });
+  const latinQuery: SearchQuery = {
+    type: "movie",
+    title: "The Blue Elephant",
+    year: 2019,
+    altTitles: ["الفيل الأزرق", "El Feel El Azraq"],
+  };
+  assert.equal(scoreCandidate(candidate("El.Feel.El.Azraq.2019.1080p.WEB-DL", 2019), latinQuery).rejected, false);
+  assert.equal(scoreCandidate(candidate("الفيل الأزرق 2019 1080p", 2019), latinQuery).rejected, false);
+  assert.equal(scoreCandidate(candidate("Unrelated.Movie.2019.1080p", 2019), latinQuery).rejected, true);
+
+  const arabicQuery: SearchQuery = {
+    type: "movie",
+    title: "الفيل الأزرق",
+    year: 2014,
+    altTitles: ["El Feel El Azraq", "The Blue Elephant"],
+  };
+  assert.equal(scoreCandidate(candidate("El.Feel.El.Azraq.2014.1080p.WEB-DL", 2014), arabicQuery).rejected, false);
+  assert.equal(scoreCandidate(candidate("The.Blue.Elephant.2014.1080p", 2014), arabicQuery).rejected, false);
+  assert.equal(scoreCandidate(candidate("Unrelated.Movie.2014.1080p", 2014), arabicQuery).rejected, true);
+
+  assert.equal(queryMatches("الفيل الأزرق", ["El Feel El Azraq 2014 1080p"]), true);
+  assert.equal(queryMatches("الفيل الأزرق", ["Unrelated Movie 2014"]), false);
+});
+
+test("file index search finds Arabic release titles", () => {
+  const entries: FileIndexEntry[] = [
+    {
+      url: "https://example.com/f/1",
+      title: "فيلم الفيل الأزرق 2014 1080p WEB-DL",
+      hoster: "filejoker",
+      source: "test",
+      addedAt: 1,
+    },
+    {
+      url: "https://example.com/f/2",
+      title: "Unrelated.Movie.2014.1080p",
+      hoster: "filejoker",
+      source: "test",
+      addedAt: 2,
+    },
+  ];
+  const hits = searchFileIndex(entries, "الفيل الأزرق", { minCoverage: 0.6 });
+  assert.deepEqual(
+    hits.map((entry) => entry.url),
+    ["https://example.com/f/1"],
+  );
+});
+
+// ---------------------------------------------------------------- elCinema bridge
+
+const ELCINEMA_SEARCH =
+  '<ul><li><a href="/en/work/2019662/">El Feel El Azraq</a></li><li><a href="/work/2054468/">other</a></li></ul>';
+const ELCINEMA_AR_PAGE =
+  "<html><head><title>فيلم - الفيل الأزرق - 2014 مشاهدة اونلاين، فيديو</title></head><body><h1>الفيل الأزرق (2014) El Feel El Azraq</h1></body></html>";
+const ELCINEMA_EN_PAGE =
+  "<html><head><title>Movie - El Feel El Azraq - 2014 Watch Online، Video، Trailer</title></head><body><h1>El Feel El Azraq (2014) The Blue Elephant</h1></body></html>";
+
+function elcinemaHttp(seen: string[], onCinemeta?: (url: string) => FakeResponse): HttpClient {
+  return fakeHttp((url) => {
+    seen.push(url);
+    if (url.startsWith("https://elcinema.com/search/")) return { text: ELCINEMA_SEARCH };
+    if (url.startsWith("https://elcinema.com/en/search/")) return { text: ELCINEMA_SEARCH };
+    if (url === "https://elcinema.com/work/2019662/") return { text: ELCINEMA_AR_PAGE };
+    if (url === "https://elcinema.com/en/work/2019662/") return { text: ELCINEMA_EN_PAGE };
+    if (url.startsWith("https://elcinema.com/")) return { status: 404, text: "" };
+    if (onCinemeta) return onCinemeta(url);
+    return { json: [] };
+  });
+}
+
+test("elCinema parsers extract work ids, Arabic names, English names and years", () => {
+  assert.deepEqual(workIds('<a href="/en/work/123/">x</a><a href="/en/work/123/">y</a><a href="/work/456/">'), [
+    "123",
+    "456",
+  ]);
+  assert.equal(
+    englishNameOf("<html><head><title>Welad Rizk (2015) - Movie - elCinema.com</title></head></html>"),
+    "Welad Rizk",
+  );
+  assert.equal(
+    englishNameOf("<title>Movie - Welad Rizk - 2015 Watch Online، Video، Trailer، photos، Reviews، Showtimes</title>"),
+    "Welad Rizk",
+  );
+  assert.equal(arabicNameOf(ELCINEMA_AR_PAGE), "الفيل الأزرق");
+  assert.deepEqual(latinNamesOf(ELCINEMA_EN_PAGE), ["El Feel El Azraq", "The Blue Elephant"]);
+  assert.equal(workYear(ELCINEMA_AR_PAGE), 2014);
+});
+
+test("elCinema bridge finds Latin names for Arabic titles and Arabic names for Latin titles, with caching", async () => {
+  resetElcinemaCache();
+  const seen: string[] = [];
+  const http = elcinemaHttp(seen);
+
+  const english = await elcinemaNames(http, "الفيل الأزرق");
+  assert.deepEqual(english, ["El Feel El Azraq", "The Blue Elephant"]);
+  const afterEnglish = seen.length;
+  assert.ok(afterEnglish >= 2);
+  assert.deepEqual(await elcinemaNames(http, "الفيل الأزرق"), english);
+  assert.equal(seen.length, afterEnglish, "repeat lookups come from the cache");
+
+  resetElcinemaCache();
+  seen.length = 0;
+  const arabic = await elcinemaArabicNames(http, "The Blue Elephant", { year: 2014 });
+  assert.deepEqual(arabic, ["الفيل الأزرق", "El Feel El Azraq"]);
+  const afterArabic = seen.length;
+  assert.ok(afterArabic >= 2);
+  assert.deepEqual(await elcinemaArabicNames(http, "The Blue Elephant", { year: 2014 }), arabic);
+  assert.equal(seen.length, afterArabic, "repeat reverse lookups come from the cache");
+
+  const alt = await alternativeTitles(http, "The Blue Elephant", { year: 2014 });
+  assert.ok(alt.includes("الفيل الأزرق"));
+  assert.ok(alt.includes("El Feel El Azraq"));
+});
+
+test("elCinema bridge ignores unrelated Latin search hits", async () => {
+  resetElcinemaCache();
+  const seen: string[] = [];
+  const http = elcinemaHttp(seen);
+  assert.deepEqual(await elcinemaArabicNames(http, "Completely Different Title", { year: 2014 }), []);
+});
+
+test("Cinemeta catalog search finds Arabic works through elCinema Latin names", async () => {
+  resetElcinemaCache();
+  const cinemetaSearches: string[] = [];
+  const seen: string[] = [];
+  const http = elcinemaHttp(seen, (url) => {
+    if (url.startsWith("https://v3-cinemeta.strem.io/catalog/movie/top/search=")) {
+      const q = decodeURIComponent(url.slice(url.indexOf("search=") + "search=".length, -".json".length));
+      cinemetaSearches.push(q);
+      if (q === "The Blue Elephant") {
+        return {
+          json: {
+            metas: [{ id: "tt3461252", type: "movie", name: "The Blue Elephant", year: "2014" }],
+          },
+        };
+      }
+      return { json: { metas: [] } };
+    }
+    return { json: {} };
+  });
+  const metas = await searchCinemeta(http, "movie", "الفيل الأزرق");
+  assert.deepEqual(
+    metas.map((meta) => meta.id),
+    ["tt3461252"],
+  );
+  assert.equal(cinemetaSearches[0], "الفيل الأزرق", "the user's own query is still asked first");
+  assert.ok(cinemetaSearches.includes("The Blue Elephant"));
+});
+
+// ---------------------------------------------------------------- source query expansion
+
+test("apibay searches Arabic alt titles and Franco variants and dedupes rows", async () => {
+  const queries: string[] = [];
+  const http = fakeHttp((url) => {
+    queries.push(new URL(url).searchParams.get("q") ?? "");
+    return {
+      json: [
+        {
+          id: "1",
+          name: "El.Feel.El.Azraq.2014.1080p.BluRay.x264-GRP",
+          info_hash: "a".repeat(40),
+          seeders: "50",
+          size: "2000000000",
+          category: "207",
+        },
+      ],
+    };
+  });
+  const rows = await apibaySource.search(
+    {
+      type: "movie",
+      title: "الفيل الأزرق",
+      year: 2014,
+      altTitles: ["El Feel El Azraq"],
+    },
+    ctx(http),
+    10,
+  );
+  assert.equal(queries[0], "الفيل الأزرق");
+  assert.ok(queries.includes("El Feel El Azraq"));
+  assert.ok(queries.length > 2);
+  assert.equal(rows.length, 1, "the same torrent from several spellings is returned once");
+});
+
+test("knaben queries Arabic alt titles alongside the primary title", async () => {
+  const queries: string[] = [];
+  const http = fakeHttp((_url, opts) => {
+    const body = opts?.body ? (JSON.parse(String(opts.body)) as { query?: string }) : {};
+    queries.push(body.query ?? "");
+    return {
+      json: {
+        hits: [
+          {
+            hash: "b".repeat(40),
+            title: "El.Feel.El.Azraq.2014.1080p.WEB-DL",
+            bytes: 2_000_000_000,
+            seeders: 20,
+            peers: 3,
+            tracker: "Example",
+            categoryId: [2000000],
+            date: "2024-01-01",
+          },
+        ],
+      },
+    };
+  });
+  const rows = await knabenSource.search(
+    {
+      type: "movie",
+      title: "The Blue Elephant",
+      year: 2014,
+      altTitles: ["الفيل الأزرق", "El Feel El Azraq"],
+    },
+    ctx(http),
+    10,
+  );
+  assert.equal(queries[0], "The Blue Elephant 2014");
+  assert.ok(queries.includes("الفيل الأزرق 2014"));
+  assert.ok(queries.includes("El Feel El Azraq 2014"));
+  assert.equal(rows.length, 1);
+});
+
+test("Easynews tries Latin spellings first and stops at the first spelling with a matching release", async () => {
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    const terms = new URL(url).searchParams.get("gps") ?? "";
+    seen.push(terms);
+    if (terms.startsWith("El Feel El Azraq")) {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h1",
+              "10": "El.Feel.El.Azraq.2014.1080p.WEB-DL",
+              "11": ".mkv",
+              "14": "1h:50m:00s",
+              rawSize: 2e9,
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    return { json: { data: [] } };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const query = {
+    type: "movie" as const,
+    title: "الفيل الأزرق",
+    year: 2014,
+    altTitles: ["El Feel El Azraq"],
+  };
+  const found = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.equal(seen.length, 1, "stops after the Latin spelling matches");
+  assert.equal(seen[0], "El Feel El Azraq 2014");
+  assert.equal(found.length, 1);
+});
+
+test("newznab searches Arabic alt titles and dedupes repeated NZBs", async () => {
+  const asked: string[] = [];
+  const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+    <title>El.Feel.El.Azraq.2014.1080p.WEB-DL</title>
+    <guid>nzb-1</guid>
+    <link>https://nzb.example/get/1</link>
+    <category>2000</category>
+  </item></channel></rss>`;
+  const http = fakeHttp((url) => {
+    asked.push(new URL(url).searchParams.get("q") ?? "");
+    return { text: xml };
+  });
+  const source = createNewznabSource({ name: "test", url: "https://nzb.example/api", key: "KEY" });
+  const rows = await source.search(
+    { type: "movie", title: "The Blue Elephant", year: 2014, altTitles: ["الفيل الأزرق", "El Feel El Azraq"] },
+    ctx(http),
+    10,
+  );
+  assert.equal(asked[0], "The Blue Elephant");
+  assert.ok(asked.includes("الفيل الأزرق"));
+  assert.ok(asked.includes("El Feel El Azraq"));
+  assert.equal(rows.length, 1);
+});
+
+// ---------------------------------------------------------------- stream handler
+
+test("stream handler searches Arabic releases for a Latin Cinemeta title", async () => {
+  resetElcinemaCache();
+  const apibayQueries: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt3461252.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt3461252",
+            type: "movie",
+            name: "The Blue Elephant",
+            year: "2014",
+          },
+        },
+      };
+    }
+    if (url.startsWith("https://v3-cinemeta.strem.io/")) return { json: {} };
+    if (url.startsWith("https://elcinema.com/search/")) return { text: ELCINEMA_SEARCH };
+    if (url.startsWith("https://elcinema.com/en/search/")) return { text: ELCINEMA_SEARCH };
+    if (url === "https://elcinema.com/work/2019662/") return { text: ELCINEMA_AR_PAGE };
+    if (url === "https://elcinema.com/en/work/2019662/") return { text: ELCINEMA_EN_PAGE };
+    if (url.startsWith("https://elcinema.com/")) return { status: 404, text: "" };
+    if (url.includes("apibay.org")) {
+      const q = new URL(url).searchParams.get("q") ?? "";
+      apibayQueries.push(q);
+      if (q.includes("الفيل")) {
+        return {
+          json: [
+            {
+              id: "1",
+              name: "El.Feel.El.Azraq.2014.1080p.BluRay.x264-GRP",
+              info_hash: "e".repeat(40),
+              seeders: "300",
+              size: "2000000000",
+              category: "207",
+            },
+          ],
+        };
+      }
+      return { json: [] };
+    }
+    return { json: [] };
+  });
+  const config = normalizeConfig({
+    torrent: {
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+  });
+  const result = await handleStream(config, "movie", "tt3461252", {
+    http,
+    logger,
+    baseUrl: "http://localhost:7000",
+  });
+  assert.ok(apibayQueries.includes("الفيل الأزرق"), `apibay queries: ${JSON.stringify(apibayQueries)}`);
+  assert.ok(
+    result.streams.some((stream) => stream.infoHash === "e".repeat(40)),
+    "the Arabic-named release is offered",
+  );
+});

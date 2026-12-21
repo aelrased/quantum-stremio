@@ -1,8 +1,27 @@
 import { languageMatch } from "./languages.js";
 import { resolveFilters } from "./config.js";
+import { containsArabic, originalTitleForms, titleMatches, variants } from "./arabic.js";
 import { significantTokens, normalizeText, seasonEpisodeLabel } from "./title.js";
 import type { Candidate, Config, FiltersConfig, SearchQuery } from "./types.js";
 import { clamp, isVideoFile } from "./util.js";
+
+function queryTitleBases(query: SearchQuery): string[] {
+  const out: string[] = [];
+  const push = (value: string | undefined) => {
+    const trimmed = value?.trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+  };
+  push(query.title);
+  for (const alt of query.altTitles ?? []) {
+    push(alt);
+    for (const variant of variants(alt)) push(variant);
+  }
+  for (const variant of variants(query.title)) push(variant);
+  if (!query.adult) {
+    for (const form of originalTitleForms(query.title)) push(form);
+  }
+  return out;
+}
 
 const SOURCE_TRUST: Record<string, number> = {
   yts: 0.04,
@@ -75,16 +94,21 @@ export interface ScoreResult {
  */
 export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreResult {
   const titleTokens = significantTokens(query.title);
+  const bases = queryTitleBases(query);
+  const baseTokenSets = bases.map((base) => significantTokens(base)).filter((tokens) => tokens.length > 0);
   const extraTokens = (query.extraTerms ?? []).flatMap(significantTokens);
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
   const candidateTokens = new Set(significantTokens(candidateText));
 
-  if (!titleTokens.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
+  if (!baseTokenSets.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
 
-  let matched = 0;
-  for (const token of titleTokens) matched += tokenHit(token, candidateTokens);
-  let coverage = matched / titleTokens.length;
+  let coverage = 0;
+  for (const tokens of baseTokenSets) {
+    let matched = 0;
+    for (const token of tokens) matched += tokenHit(token, candidateTokens);
+    coverage = Math.max(coverage, matched / tokens.length);
+  }
 
   // Extra terms (performers/site) help, but must never dominate the title.
   let extraMatched = 0;
@@ -92,10 +116,23 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   const extraCoverage = extraTokens.length ? extraMatched / extraTokens.length : 0;
   coverage = clamp(coverage * 0.88 + extraCoverage * 0.12, 0, 1);
 
-  const wantedPhrase = normalizeText(query.title);
-  const exactPhrase = wantedPhrase.length >= 3 && candidateNormalized.includes(wantedPhrase);
+  const exactPhrase = bases.some((base) => {
+    const wantedPhrase = normalizeText(base);
+    return wantedPhrase.length >= 3 && candidateNormalized.includes(wantedPhrase);
+  });
   if (exactPhrase) coverage = Math.min(1, coverage + 0.12);
   if (query.adult && candidate.adult) coverage = Math.min(1, coverage + 0.03);
+  // Franco/Arabic spelling differences can leave token coverage low even when the release is the
+  // same work (e.g. "El Heiba" vs "Al Hayba"); the consonant skeleton decides those.
+  if (
+    !exactPhrase &&
+    coverage < 0.62 &&
+    !query.adult &&
+    (containsArabic(query.title) || Boolean(query.altTitles?.length)) &&
+    titleMatches(bases, candidate.title)
+  ) {
+    coverage = Math.max(coverage, 0.9);
+  }
 
   let score = coverage;
   if (exactPhrase) score += 0.08;

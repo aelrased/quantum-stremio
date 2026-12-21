@@ -1,5 +1,7 @@
 import type { AddonMeta, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
+import { containsArabic, variants } from "../core/arabic.js";
+import { elcinemaNames } from "./elcinema.js";
 
 const BASE = "https://v3-cinemeta.strem.io";
 
@@ -138,7 +140,41 @@ export async function searchCinemeta(
   query: string,
   signal?: AbortSignal,
 ): Promise<AddonMeta[]> {
-  return catalog(http, type, "top", `search=${encodeURIComponent(query)}`, signal);
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const queries: string[] = [];
+  const push = (value: string | undefined) => {
+    const candidate = value?.trim();
+    if (!candidate || queries.length >= 5) return;
+    if (!queries.some((existing) => existing.toLowerCase() === candidate.toLowerCase())) queries.push(candidate);
+  };
+  push(trimmed);
+  if (containsArabic(trimmed)) {
+    // Cinemeta indexes Arabic works under their Latin/Franco names (or English translations), so
+    // ask elCinema for those spellings and search them as well.
+    for (const name of await elcinemaNames(http, trimmed, signal)) {
+      push(name);
+      if (name.includes("-")) push(name.replace(/-/g, " "));
+    }
+    for (const variant of variants(trimmed).slice(1)) push(variant);
+  }
+  if (queries.length === 1 && queries[0]) {
+    return catalog(http, type, "top", `search=${encodeURIComponent(queries[0])}`, signal);
+  }
+  const settled = await Promise.allSettled(
+    queries.map((value) => catalog(http, type, "top", `search=${encodeURIComponent(value)}`, signal)),
+  );
+  const out: AddonMeta[] = [];
+  const seen = new Set<string>();
+  for (const result of settled) {
+    if (result.status !== "fulfilled") continue;
+    for (const meta of result.value) {
+      if (!meta.id || seen.has(meta.id)) continue;
+      seen.add(meta.id);
+      out.push(meta);
+    }
+  }
+  return out;
 }
 
 export async function topCinemeta(http: HttpClient, type: MediaType, signal?: AbortSignal): Promise<AddonMeta[]> {
