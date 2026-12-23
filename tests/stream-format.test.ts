@@ -33,9 +33,12 @@ function matrix(): Candidate {
 test("the built-in English stream template renders an AIOStreams-style name and description", () => {
   const config = normalizeConfig({ debrid: { torbox: "TB" } });
   const out = formatStreamText(config, query, "movie", matrix(), "Quantum 1080p", "old");
-  assert.match(out.name, /1080P/);
-  assert.match(out.name, /⚡/);
-  assert.match(out.title, /The Matrix/);
+  assert.match(out.name, /🚀 FHD/);
+  assert.match(out.name, /⚡ Ready/);
+  assert.match(out.name, /🧩 Quantum/);
+  assert.match(out.name, /🛰 TB/);
+  assert.match(out.title, /Quality: Bluray/);
+  assert.match(out.title, /Source: Quantum/);
   assert.match(out.title, /GRP/);
   assert.match(out.title, /TPB/);
   assert.ok(!/[\u0600-\u06ff]/.test(`${out.name}\n${out.title}`), "default template labels stay English");

@@ -92,6 +92,31 @@ function metaYear(meta: AddonMeta | undefined): number | undefined {
   return match?.[1] ? Number(match[1]) : undefined;
 }
 
+function parseRuntimeSeconds(value: string | undefined): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  const chars = [...raw];
+  let total = 0;
+  let i = 0;
+  while (i < chars.length) {
+    while (i < chars.length && !/[0-9]/.test(chars[i] ?? "")) i++;
+    const start = i;
+    while (i < chars.length && /[0-9]/.test(chars[i] ?? "")) i++;
+    if (i === start) break;
+    const amount = Number(chars.slice(start, i).join(""));
+    while (i < chars.length && chars[i] === " ") i++;
+    const unitStart = i;
+    while (i < chars.length && /[a-z]/i.test(chars[i] ?? "")) i++;
+    const unit = chars.slice(unitStart, i).join("").toLowerCase();
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (unit.startsWith("h")) total += amount * 3600;
+    else if (unit.startsWith("m")) total += amount * 60;
+    else if (unit.startsWith("s")) total += amount;
+    else total += amount * 60;
+  }
+  return total > 0 ? total : undefined;
+}
+
 function p2pSupported(candidate: Candidate, config: Config): boolean {
   if (candidate.protocol !== "torrent") return false;
   return !Object.values(config.debrid).some(Boolean);
@@ -153,6 +178,7 @@ function streamEntry(
   candidate: Candidate,
   deps: StreamDeps,
   mode: "s" | "d",
+  runtimeSeconds?: number,
 ): AddonStream {
   const token = seal({ c: config, k: candidate, q: query, m: mode } satisfies PlayToken);
   const url = `${deps.baseUrl}/${mode === "s" ? "p" : "d"}/${token}`;
@@ -191,7 +217,9 @@ function streamEntry(
   const originalName = mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇";
   const formatted =
     mode === "s"
-      ? formatStreamText(config, query, query.type, candidate, originalName, text)
+      ? formatStreamText(config, query, query.type, candidate, originalName, text, {
+          durationSeconds: runtimeSeconds,
+        })
       : { name: originalName, title: text };
   return {
     name: formatted.name,
@@ -206,7 +234,12 @@ function streamEntry(
   };
 }
 
-function p2pEntry(config: Config, query: SearchQuery, candidate: Candidate): AddonStream | undefined {
+function p2pEntry(
+  config: Config,
+  query: SearchQuery,
+  candidate: Candidate,
+  runtimeSeconds?: number,
+): AddonStream | undefined {
   if (!candidate.infoHash) return undefined;
   const magnet = candidate.magnet ?? buildMagnet(candidate.infoHash, candidate.title);
   const trackers = trackersFromMagnet(magnet).map((tracker) =>
@@ -223,7 +256,10 @@ function p2pEntry(config: Config, query: SearchQuery, candidate: Candidate): Add
   ].filter(Boolean);
   const originalName = `Quantum P2P${candidate.parsed.quality ? ` ${candidate.parsed.quality}` : ""}`;
   const originalTitle = details.join(" · ") || candidate.title;
-  const formatted = formatStreamText(config, query, query.type, candidate, originalName, originalTitle, { p2p: true });
+  const formatted = formatStreamText(config, query, query.type, candidate, originalName, originalTitle, {
+    p2p: true,
+    durationSeconds: runtimeSeconds,
+  });
   return {
     name: formatted.name,
     title: formatted.title,
@@ -409,12 +445,13 @@ export async function handleStream(
 
   // A tube scene or a direct file plays instantly on its own: no title search, no hoster. Every
   // other entry (premium file links included) runs the normal search too — the comment below.
+  const runtimeSeconds = parseRuntimeSeconds(titleMeta?.runtime);
   const directOnly = fixed?.protocol === "web" && Boolean(fixed.webUrl) && (!fixed.hoster || fixed.hoster === "porndd");
   if (fixed && directOnly) {
     const playback = resolvePlayback(config);
-    const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s")];
+    const direct: AddonStream[] = [streamEntry(config, query, fixed, deps, "s", runtimeSeconds)];
     if (playback.downloads) {
-      direct.push(streamEntry(config, query, fixed, deps, "d"));
+      direct.push(streamEntry(config, query, fixed, deps, "d", runtimeSeconds));
       const cloud = cloudSaveEntry(config, query, fixed, deps);
       if (cloud) direct.push(cloud);
     }
@@ -527,8 +564,8 @@ export async function handleStream(
         });
         continue;
       }
-      streams.push(streamEntry(config, query, candidate, deps, "s"));
-      if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+      streams.push(streamEntry(config, query, candidate, deps, "s", runtimeSeconds));
+      if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d", runtimeSeconds));
       // A tube scene has no file host behind it; a debrid web download is how it becomes a lasting
       // copy. The action opens in the browser (externalUrl) because it is a save, not a player.
       const cloud = playback.downloads ? cloudSaveEntry(config, query, candidate, deps) : undefined;
@@ -536,12 +573,12 @@ export async function handleStream(
       continue;
     }
     if (p2pSupported(candidate, config)) {
-      const p2p = p2pEntry(config, query, candidate);
+      const p2p = p2pEntry(config, query, candidate, runtimeSeconds);
       if (p2p) streams.push(p2p);
       continue;
     }
-    streams.push(streamEntry(config, query, candidate, deps, "s"));
-    if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d"));
+    streams.push(streamEntry(config, query, candidate, deps, "s", runtimeSeconds));
+    if (playback.downloads) streams.push(streamEntry(config, query, candidate, deps, "d", runtimeSeconds));
   }
 
   if (adultScene?.trailer) {

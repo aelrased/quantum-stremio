@@ -43,27 +43,15 @@ export interface FormattedStream {
 // still render nicely before the profile settings load, and as the default when no custom
 // template is saved.
 export const DEFAULT_STREAM_NAME_TEMPLATE =
-  "{stream.resolution::exists[\"{stream.resolution::replace('2160p','   4K ')::replace('1440p','    2K ')::replace('p','P')}\u200d\"||\"\u200d     \"]}" +
-  "{?\u200d{stream.type::replace('debrid','    ')::replace('p2p','⁽ᵖ²ᵖ⁾')::replace('live','⁽ˡᶦᵛᵉ⁾')::replace('http','⁽ʷᵉᵇ⁾')::replace('usenet','\u200d⁽ⁿᶻᵇ⁾\u200d')::replace('stremio-usenet','‏⁽ⁿᶻᵇ⁾')::replace('info','⁽ᶦⁿᶠᵒ⁾')::replace('statistic','⁽ˢᵗᵃᵗˢ⁾')::replace('external','⁽ᵉˣᵗ⁾')::replace('error','⁽ᵉʳʳᵒʳ⁾')::replace('youtube','⁽ʸᵗ⁾')}\u200d\u200d\u200d?}" +
-  '{service.cached["⚡"||"\u200d⏳\u200d\u200b"||""]}' +
-  "{?\u200d\u200d\n  〈{stream.quality::title::replace('Bluray Remux','Remux')::replace('Web-dl','Web\u200d-\u200ddl')::replace('Hc Hd-rip','HC HDRip')::replace('Hdrip','HDRip')}〉\u200d     ?}" +
-  '{stream.message::~Download["{tools.removeLine}\n\u200b"||""]}' +
-  "{?\u200d\n  {stream.nSeScore::star::replace('⯪','☆')}            ?}" +
-  '{stream.message::~Download["{tools.removeLine}\n\u200b"||""]}';
+  "{stream.resolution::exists[\"{stream.resolution::replace('2160p','🌟 4K')::replace('1440p','✨ QHD')::replace('1080p','🚀 FHD')::replace('720p','🎬 HD')::replace('576p','📺 SD')::replace('480p','📺 SD')::replace('360p','📺 SD')}\"||\"🎬 Stream\"]} " +
+  '{service.cached::isfalse["❌ Not ready"||"⚡ Ready"]} 🧩 {addon.name}{? | 🛰 {service.shortName} ?}';
 
 export const DEFAULT_STREAM_DESCRIPTION_TEMPLATE =
-  '{stream.title::exists["{stream.library::istrue["☁︎"||"{stream.preloading::istrue["➤"||"✎"]}"]}  {stream.date::exists["{stream.title::title::truncate(25)}"||"{stream.title::title::truncate(20)}"]}"||""]}' +
-  "{? · {stream.country} ?}" +
-  "{metadata.queryType::~series[\"{stream.date::exists[\"\n▦  {stream.date::date('%-d %b %Y')}\"||\"\"]}\"||\"{stream.date::exists[\"▦  {stream.date::date('%-d %b %Y')} \"||\"{? ({stream.year::replace('-20', '-')::replace('-19', '-')}) ?}\"]}\"]}" +
-  "{?  {stream.seasonEpisode::join('·')::replace('E','ᴇ')::replace('S','s')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}?}" +
-  "{?\n▣  {stream.encode} ?}" +
-  "{stream.visualTags::exists[\"{stream.visualTags::in('DV','HLG','HDR','HDR10','HDR10+')[\"✦ \"||\"✧ \"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')}  \"||\"\"]}" +
-  "{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')::length::<=6::and::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::<=10::and::stream.audioChannels::length::<=2[\"{?♬ {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}?}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}" +
-  "\n{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')::length::>6::or::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::>10::or::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::>10::or::stream.audioChannels::length::>2[\"{?♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}?}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}" +
-  '\n{stream.size::>0["{stream.seasonPack["❖ "||"◈ "||""]}{stream.size::>0::and::stream.folderSize::>0::and::stream.size::sbytes::~GB::and::stream.folderSize::sbytes::~GB["{stream.size::sbytes::replace(\' GB\',\'\')}"||"{stream.size::sbytes}"]}"||""]}{stream.folderSize::>0[" / {stream.folderSize::sbytes}"||""]}{? · {stream.bitrate::sbitrate::replace(\'Mbps\',\'ᴹᵇᵖˢ\')::replace(\'Kbps\',\'ᴷᵇᵖˢ\')}?}{stream.message::~Download["{tools.removeLine}"||""]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0["⇄ {stream.seeders}❦"||""]}{? · {stream.age}?}' +
-  '\n{stream.proxied["⛊ "||"⛉ "]}{?[{service.shortName}] ?}{addon.name}{stream.private[" ⚿ ᴘʀɪᴠᴀᴛᴇ "||""]}{? · {stream.releaseGroup::truncate(13)}?}{stream.indexer::exists[" · {stream.indexer::truncate(13)}"||""]}{stream.message::~Download["{tools.removeLine}\n"||""]}' +
-  '\n{?{stream.audioTracks::where(\'lang={user.languages}\')::exists::or::stream.uSmallLanguageCodes::exists::or::stream.subbed::or::stream.subtitleTracks::where(\'lang={user.subtitles}\')::exists::or::stream.uSmallSubtitleCodes::exists["{stream.mediaInfoQuality::exists["✓"||"⛿"]}"||""]}{stream.audioTracks::where(\'lang={user.languages}\')::exists[" {stream.audioTracks::where(\'lang={user.languages}\')::each("{track.lang::languageCode::smallcaps::replace(\'ꜱ\',\'s\')}{track.title::~descriptive::or::track.visualImpaired["ᵈᵉˢᶜʳⁱᵇᵉᵈ"||""]}{track.commentary["ᶜᵒᵐᵐ"||""]}")::unique::join(\' · \')}"||"{stream.uSmallLanguageCodes::exists[" {stream.uSmallLanguageCodes::join(\' · \')::replace(\'ꜱ\',\'s\')::replace(\'ᴅᴜᴀʟ ᴀᴜᴅɪᴏ\',\'ᴅᴜᴏ\')::replace(\'ᴅᴜʙʙᴇᴅ\',\'ᴅᴜʙ\')}"||""]}"]}{stream.subbed["{stream.uLanguages::exists[" · sᴜʙ "||" sᴜʙ "]}"||""]}{stream.subtitleTracks::where(\'lang={user.subtitles}\')::exists["({stream.subtitleTracks::where(\'lang={user.subtitles}\')::each("{track.lang::languageCode::smallcaps::replace(\'ꜱ\',\'s\')}{track.title::~dubtitle::or::track.title::~cc["{metadata.queryType::~anime["ᵈᵘᵇ"||""]}"||""]}{track.title::~sign::or::track.forced::or::track.title::~forced["ᶠᵒʳᶜᵉᵈ"||""]}{track.title::~cc::or::track.hearingImpaired::or::track.title::~sdh["{metadata.queryType::~anime::isfalse["ᶜᶜ"||""]}"||""]}")::unique::join(\' · \')})"||"{stream.uSmallSubtitleCodes::exists["({stream.uSmallSubtitleCodes::join(\' · \')::replace(\'ꜱ\',\'s\')})"||""]}"]} ?}' +
-  "\n{stream.message::length::>0::or::stream.rseMatched::length::>0::or::stream.editions::exists::or::stream.network::exists::or::stream.seScore::>0::or::stream.seScore::<0[\" » \"||\"\"]}{stream.rseMatched::length::>0[\"{stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','INTERNAL','No-RlsGroup','FHD','HD','4K','126811','Season Pack','SeaDex Best', 'SeaDex Alt')::join(' ')::replace('UHD ','')::replace('HD ','')::replace('Movies Anywhere','MA')::replace('Streaming Boost','')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::istrue[\"{stream.seadexBest[\" ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"||\" ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"]}\"||\"\"]}{stream.rseMatched::length::>0::isfalse::or::stream.seadex::istrue[\"{? {stream.network::smallcaps::replace('ꜱ','s')} ?}{? {stream.editions::join('  ')::remove('Edition')::smallcaps::replace('ꜱ','s')} ?}\"||\"\"]}{stream.message::length::>0[\"{stream.message::replace('NZB Health: ✅','✅ ɴᴢʙ')::replace('NZB Health: 🧝','🧝 ɴᴢʙ')::replace('AvailNZB 💚','💚 ɴᴢʙ')::replace('NZB Health: ⚠️','ᴜɴᴠᴇʀɪғɪᴇᴅ ɴᴢʙ')::replace('NZB Health: 🚫','✘ɴᴢʙ')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seScore::>0::or::stream.seScore::<0[\"{stream.seScore::string::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::istrue::and::stream.message::~Download::istrue[\"\n➥ DL Stream\"||\"\"]}";
+  '{stream.quality::exists["🎞 Quality: {stream.quality}"]}{stream.encode::exists["{stream.quality::exists[" | "]}📼 Codec: {stream.encode}"]}\n' +
+  '{stream.audioTags::exists["🔊 Audio: {stream.audioTags::lsort::join(\' · \')}"]}{stream.audioChannels::exists["{stream.audioTags::exists[" | "]}🎚 Channels: {stream.audioChannels::rsort::join(\' · \')}"]}\n' +
+  '{stream.size::>0["💾 Size: {stream.size::sbytes} | "]}{stream.bitrate::>0["📶 {stream.bitrate::sbitrate} | "]}📁 Source: {addon.name}{stream.releaseGroup::exists[" | {stream.releaseGroup}"]}{stream.indexer::exists[" | {stream.indexer}"]}{stream.duration::>0[" | 🕒 {stream.duration::time(\'%-Hh:%Mm:%Ss\')}"]}\n' +
+  '{stream.languageEmojis::exists["🌐 Languages: {stream.languageEmojis::join(\' \')}"]}{stream.subbed["{stream.languageEmojis::exists[" | "]}✎ Subtitles: Sub"]}\n' +
+  '{stream.visualTags::exists["🎞 Video: {stream.visualTags::sort::join(\' · \')}"]}{stream.container::exists["{stream.visualTags::exists[" | "]}📦 {stream.container}"]}';
 
 const SMALLCAPS: Record<string, string> = {
   a: "ᴀ",
@@ -582,6 +570,18 @@ function formatDate(date: Date, pattern: string): string {
   });
 }
 
+function formatDuration(seconds: number, pattern: string): string {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return pattern.replace(/%(-?)([HMS])/g, (_all, dash: string, token: string) => {
+    const value = token === "H" ? hours : token === "M" ? minutes : secs;
+    return dash ? String(value) : pad(value);
+  });
+}
+
 function humanBytes(bytes: number, base = 1000): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -814,6 +814,12 @@ function applyModifier(nameRaw: string, argsRaw: string | undefined, cur: Value,
       const text = valueString(cur);
       if (!Number.isFinite(max) || max <= 0 || text.length <= max) return text;
       return `${text.slice(0, max)}…`;
+    }
+    case "time": {
+      const seconds = toNumber(cur);
+      if (seconds === undefined) return "";
+      const pattern = valueString(argValues(argsRaw, ctx)[0] ?? "%H:%M:%S");
+      return formatDuration(seconds, pattern);
     }
     case "date": {
       const date = parseDateValue(cur);
@@ -1136,6 +1142,7 @@ function detectVisualTags(text: string): string[] {
   if (/\bhdr10\b/i.test(text)) push("HDR10");
   if (/\bhdr\b/i.test(text) || /\bhdr10\+?/i.test(text)) push("HDR");
   if (/\bhlg\b/i.test(text)) push("HLG");
+  if (/\b10\s*-?bit\b/i.test(text)) push("10-bit");
   if (/\b3d\b|\bhsbs\b|\bsbs\b/i.test(text)) push("3D");
   return tags;
 }
@@ -1262,7 +1269,7 @@ function buildQuantumContext(
   query: SearchQuery,
   contentType: MediaType,
   candidate: Candidate,
-  options: { p2p?: boolean },
+  options: { p2p?: boolean; durationSeconds?: number },
 ): Context {
   const text = [candidate.title, candidate.parsed.cleanTitle, candidate.description].filter(Boolean).join(" ");
   const parsed = candidate.parsed;
@@ -1275,7 +1282,7 @@ function buildQuantumContext(
   if (!provider && unlockers.length) provider = unlockers[0];
   const cached = candidate.cachedBy?.length
     ? candidate.cachedBy.includes(provider as (typeof debrids)[number])
-    : Boolean(candidate.warming || unlockers.length);
+    : unlockers.length > 0;
   const hosterStatus =
     hoster && hosterNeedsDebrid(hoster)
       ? unlockers.length
@@ -1318,9 +1325,10 @@ function buildQuantumContext(
     if (!parsedLanguages.includes(lang)) parsedLanguages.push(lang);
   }
   const size = candidate.size ?? detectSize(text);
+  const durationSeconds =
+    candidate.durationMinutes !== undefined ? candidate.durationMinutes * 60 : options.durationSeconds;
   const bitrate =
-    detectBitrate(text) ??
-    (size && candidate.durationMinutes ? Math.round((size * 8) / (candidate.durationMinutes * 60)) : undefined);
+    detectBitrate(text) ?? (size && durationSeconds ? Math.round((size * 8) / durationSeconds) : undefined);
   const title = parsed.cleanTitle || parseReleaseTitle(candidate.title) || candidate.title;
   const year = parsed.year ?? candidate.year ?? query.year;
   const dateMatch = candidate.pubDate?.match(/^(\d{4}-\d{2}-\d{2})/);
@@ -1367,7 +1375,7 @@ function buildQuantumContext(
     size: size ?? undefined,
     folderSize: undefined,
     bitrate: bitrate ?? undefined,
-    duration: candidate.durationMinutes ? candidate.durationMinutes * 60 : undefined,
+    duration: durationSeconds,
     container: ext.container ?? "",
     extension: ext.extension ?? undefined,
     quality: quality ?? undefined,
@@ -1525,7 +1533,7 @@ export function formatStreamText(
   candidate: Candidate,
   originalName: string,
   originalTitle: string,
-  options: { p2p?: boolean } = {},
+  options: { p2p?: boolean; durationSeconds?: number } = {},
 ): FormattedStreamText {
   const nameTemplate = config.streamNameTemplate?.trim() || DEFAULT_STREAM_NAME_TEMPLATE;
   const descriptionTemplate = config.streamDescriptionTemplate?.trim() || DEFAULT_STREAM_DESCRIPTION_TEMPLATE;
