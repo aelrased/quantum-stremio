@@ -385,6 +385,7 @@ export async function handleStream(
     const altTitles = await alternativeTitles(deps.http, query.title, {
       ...(query.year !== undefined ? { year: query.year } : {}),
       ...(query.imdbId ? { imdbId: query.imdbId } : {}),
+      ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
       type: query.type,
       ...(deps.signal ? { signal: deps.signal } : {}),
       // Never let a slow title lookup hold the stream response: wait briefly, keep warming the

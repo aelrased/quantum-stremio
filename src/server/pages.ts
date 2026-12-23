@@ -441,6 +441,11 @@ ${
         ${toggle("subtitlesEnabled", "Subtitles", "OpenSubtitles v3 inside Stremio", true)}
         ${toggle("indexStreams", "File-host releases", "Rapidgator, Nitroflare and more from the public index, unlocked by your debrid account", true)}
       </div>
+      <h3 class="subhead">Metadata search</h3>
+      <p class="hint">An optional TMDB v3 API key resolves Arabic titles to English/Latin aliases first, so searches find releases faster. Without it the local Arabic/Franco and elCinema lookups are used.</p>
+      <div class="fields-2">
+        ${field("tmdbKey", "TMDB API key", secret("tmdbKey", "Optional TMDB v3 API key"), "Free key from themoviedb.org → Settings → API.")}
+      </div>
     </section>
 
     <section class="glass config-section" id="usenet" aria-labelledby="usenet-h">

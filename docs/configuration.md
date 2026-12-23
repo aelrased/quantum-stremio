@@ -78,7 +78,7 @@ When sharing is on, `effectiveConfig` merges the operator's values into each use
 | --- | --- |
 | `debrid` | Per provider; the user's key wins over the server's. |
 | `debridOrder` | User order first, then server order, then the default order; only configured providers remain. |
-| `newznab`, `torznab`, `prowlarr`, `easynews`, `anime` | Server value is used only if the user has none. |
+| `newznab`, `torznab`, `prowlarr`, `easynews`, `tmdb`, `anime` | Server value is used only if the user has none. |
 | `files` | Server value if the user has none; otherwise a shallow merge where user fields win, `hosters` are merged per hoster, and `feeds` fall back to the server's when the user has none. |
 | `adult` | Merged when the server has adult keys; user fields win, `stashdb`/`web` from the user replace the server's. |
 | `publicUrl` | Server value if the user has none. |
@@ -104,6 +104,7 @@ environment can still be used as a fallback by the adult providers.)
 | `torznab` | array | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `prowlarr` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
 | `easynews` | object | none | See [Usenet and indexers](#usenet-and-indexers). |
+| `tmdb` | `{ apiKey? }` | none | Optional TMDB v3 API key for fast Arabic title alias search; falls back to the server's `TMDB_API_KEY` when unset. |
 | `lists` | array (≤ 12) | none | Trakt / MDBList lists shown as catalogs: `{ source: "trakt" \| "mdblist", id, name? }`. `id` accepts a list URL, `user/list-slug`, `user/watchlist` (Trakt) or a numeric MDBList id; it is stored as `user/slug` or the number. Each list adds a movie and a series row. |
 | `library` | boolean | `false` | Adds "Your debrid library" movie and series rows with the finished downloads in your own debrid accounts (Real-Debrid, TorBox, AllDebrid, Debrid-Link, Offcloud), and matching library releases also join stream searches as cached results (shown with the 💾 badge and played from that account first). Read-only; release names are matched to their titles through Cinemeta, unmatched releases stay playable. Needs a debrid key in the link. |
 | `listKeys` | object | none | `{ trakt?: client id, mdblist?: API key }`. A list is only offered when its service has a key. Masked in encrypted links. |
@@ -164,6 +165,7 @@ All sources are on by default. Only values that differ from the default are stor
 | `torznab[]` | same shape as `newznab` | Up to 25 entries. Jackett or any Torznab endpoint. |
 | `prowlarr` | `{ url, key, indexerIds? }` | Dropped unless both `url` and `key` are set. `indexerIds`: up to 50 integers. |
 | `easynews` | `{ username, password }` | Dropped unless both are set. Easynews searches and streams Usenet itself, so no indexer or debrid is needed. Streams are played through the server's proxy, which adds the login as a header; the password never reaches the player. |
+| `tmdb` | `{ apiKey }` | Optional TMDB v3 API key (Configure → Sources & metadata → Metadata search). Resolves Arabic titles to English/Latin/translated aliases first; elCinema stays as the background fallback. Falls back to the server's `TMDB_API_KEY` when unset. |
 
 NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.
 

@@ -52,6 +52,11 @@ export interface EasynewsConfig {
   password: string;
 }
 
+export interface TmdbConfig {
+  /** Optional TMDB v3 API key: resolves English/Latin/translated titles for Arabic search. */
+  apiKey?: string;
+}
+
 export interface ProwlarrConfig {
   url: string;
   key: string;
@@ -256,6 +261,8 @@ export interface Config {
   prowlarr?: ProwlarrConfig;
   /** Easynews account: Usenet search and streaming without an indexer or debrid. */
   easynews?: EasynewsConfig;
+  /** Optional TMDB API key for fast Arabic title alias search. */
+  tmdb?: TmdbConfig;
   /** Trakt / MDBList lists shown as catalogs. */
   lists?: ListCatalogConfig[];
   /** Show finished downloads in the user's own debrid accounts as Stremio rows (opt-in). */

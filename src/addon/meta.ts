@@ -33,7 +33,7 @@ function metaYear(meta: AddonMeta | undefined): number | undefined {
  * Warm the elCinema title bridge while the user is reading the detail page, so the stream
  * request that follows finds the alternative spellings already cached.
  */
-function warmArabicTitles(http: HttpClient, meta: AddonMeta | undefined): void {
+function warmArabicTitles(config: Config, http: HttpClient, meta: AddonMeta | undefined): void {
   if (!meta?.name) return;
   if ((meta.genres ?? []).some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre))) return;
   if (looksAdult(meta.name)) return;
@@ -43,6 +43,7 @@ function warmArabicTitles(http: HttpClient, meta: AddonMeta | undefined): void {
     type: meta.type,
     ...(imdbId ? { imdbId } : {}),
     ...(year !== undefined ? { year } : {}),
+    ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
   }).catch(() => []);
 }
 
@@ -51,13 +52,17 @@ function warmArabicTitles(http: HttpClient, meta: AddonMeta | undefined): void {
  * synopsis, background art, genres, cast and rating instead of a bare file name. Looked up once per
  * title and cached for six hours; adult rows never reach here.
  */
-async function cinemetaForRelease(candidate: Candidate, deps: MetaDeps): Promise<AddonMeta | undefined> {
+async function cinemetaForRelease(
+  config: Config,
+  candidate: Candidate,
+  deps: MetaDeps,
+): Promise<AddonMeta | undefined> {
   const q = posterQueryFor(candidate.title);
   if (!q) return undefined;
   const key = cacheKey(["release-meta", q.type, q.title.toLowerCase(), q.year ?? 0]);
   return releaseMetaCache.getOrSet(key, 6 * 60 * 60_000, async () => {
     try {
-      const results = await searchCinemeta(deps.http, q.type, q.title, deps.signal);
+      const results = await searchCinemeta(deps.http, q.type, q.title, deps.signal, config.tmdb?.apiKey);
       const wanted = normalizeText(q.title);
       const best = results.find((result) => {
         const name = normalizeText(result.name);
@@ -68,7 +73,7 @@ async function cinemetaForRelease(candidate: Candidate, deps: MetaDeps): Promise
       });
       if (!best) return undefined;
       const meta = await fetchCinemetaMeta(deps.http, q.type, best.id, deps.signal);
-      warmArabicTitles(deps.http, meta);
+      warmArabicTitles(config, deps.http, meta);
       return meta;
     } catch {
       return undefined;
@@ -135,7 +140,7 @@ async function handleMetaInner(
     const candidate = unpackReleaseMeta(id);
     if (!candidate) return {};
     const isAdult = Boolean(candidate.adult || candidate.parsed.adult);
-    const extra = isAdult ? undefined : await cinemetaForRelease(candidate, deps);
+    const extra = isAdult ? undefined : await cinemetaForRelease(config, candidate, deps);
     const detection = isAdult ? detectAdultRelease(candidate.title) : undefined;
     const adultGenres = isAdult
       ? [
@@ -207,7 +212,7 @@ async function handleMetaInner(
   }
 
   const meta = await fetchCinemetaMeta(deps.http, type, id, deps.signal);
-  warmArabicTitles(deps.http, meta);
+  warmArabicTitles(config, deps.http, meta);
   return meta ? { meta } : {};
 }
 

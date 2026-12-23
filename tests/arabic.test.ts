@@ -12,13 +12,15 @@ import {
   titleMatches,
   variants,
 } from "../src/core/arabic.js";
-import { normalizeConfig } from "../src/core/config.js";
+import { normalizeConfig, encodeConfig, decodeConfig, withoutCredentials } from "../src/core/config.js";
 import type { HttpClient, HttpOptions } from "../src/core/http.js";
 import { createLogger } from "../src/core/logger.js";
+import { maskSecrets, restoreSecrets } from "../src/core/sealed-config.js";
 import { scoreCandidate } from "../src/core/scoring.js";
 import { normalizeText, queryMatches } from "../src/core/title.js";
 import type { Candidate, SearchQuery } from "../src/core/types.js";
 import { handleStream } from "../src/addon/stream.js";
+import { configurePage } from "../src/server/pages.js";
 import {
   alternativeTitles,
   arabicNameOf,
@@ -375,7 +377,7 @@ test("Cinemeta catalog search finds Arabic works through elCinema Latin names", 
 
 test("TMDB alternative titles come first without waiting for a slow elCinema lookup", async () => {
   const previousKey = process.env.TMDB_API_KEY;
-  process.env.TMDB_API_KEY = "tmdb-test-key";
+  delete process.env.TMDB_API_KEY;
   resetTmdbCache();
   resetElcinemaCache();
   let releaseElcinema!: () => void;
@@ -424,6 +426,7 @@ test("TMDB alternative titles come first without waiting for a slow elCinema loo
       type: "movie",
       imdbId: "tt3461252",
       year: 2014,
+      tmdbApiKey: "tmdb-test-key",
       waitMs: 50,
     });
     assert.ok(Date.now() - started < 800, "slow elCinema does not block the TMDB-first result");
@@ -482,6 +485,17 @@ test("TMDB search titles drive Cinemeta Arabic catalog search when a key is conf
 });
 
 // ---------------------------------------------------------------- source query expansion
+
+test("TMDB API key is stored per profile, masked, and exposed in Configure", () => {
+  const config = normalizeConfig({ tmdb: { apiKey: "tmdb-key-123" } });
+  assert.equal(config.tmdb?.apiKey, "tmdb-key-123");
+  assert.equal(decodeConfig(encodeConfig(config)).tmdb?.apiKey, "tmdb-key-123");
+  assert.equal(withoutCredentials(config).tmdb, undefined);
+  const masked = maskSecrets(config);
+  assert.equal(masked.tmdb?.apiKey, "__quantum_saved__");
+  assert.equal(normalizeConfig(restoreSecrets(masked, config)).tmdb?.apiKey, "tmdb-key-123");
+  assert.match(configurePage(config, "http://localhost:7010"), /id="tmdbKey"/);
+});
 
 test("apibay searches Arabic alt titles and Franco variants and dedupes rows", async () => {
   const queries: string[] = [];

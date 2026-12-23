@@ -246,6 +246,7 @@
     setVal("mdblistKey", cfg.listKeys?.mdblist || "");
     setVal("easynewsUser", cfg.easynews?.username || "");
     setVal("easynewsPass", cfg.easynews?.password || "");
+    setVal("tmdbKey", cfg.tmdb?.apiKey || "");
 
     setVal("qualities", (filters.qualities || []).join(","));
     setVal("maxResults", filters.maxResults);
@@ -455,6 +456,9 @@
       if (enUser || enPass) errors.push("Easynews: enter both the username and the password.");
       delete cfg.easynews;
     }
+    const tmdbKey = val("tmdbKey");
+    if (tmdbKey) cfg.tmdb = { apiKey: tmdbKey };
+    else delete cfg.tmdb;
 
     // Filters: only values that differ from the defaults, so defaults can evolve.
     const f = {};
@@ -658,6 +662,7 @@
       "torznab",
       "prowlarr",
       "easynews",
+      "tmdb",
       "lists",
       "listKeys",
       "anime",
@@ -1089,7 +1094,12 @@
     const list = $("summary");
     list.replaceChildren(
       summaryRow("Playback", active.length ? active.join(" → ") : "P2P (no debrid)"),
-      summaryRow("Sources", `${sources} public${indexers ? ` + ${indexers} indexer${indexers === 1 ? "" : "s"}` : ""}`),
+      summaryRow(
+        "Sources",
+        `${sources} public${indexers ? ` + ${indexers} indexer${indexers === 1 ? "" : "s"}` : ""}${
+          cfg.tmdb?.apiKey ? " · TMDB" : ""
+        }`,
+      ),
       summaryRow("Catalogs", catalogs.join(", ")),
       summaryRow("Best quality", `${q} · ≤${filters.maxSizeGB ?? DEF.filters.maxSizeGB} GB`),
     );

@@ -42,6 +42,8 @@ export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
 export interface AlternativeTitleOptions extends ElcinemaTitleOptions {
   type?: MediaType;
   imdbId?: string;
+  /** Per-profile TMDB key from Configure. */
+  tmdbApiKey?: string;
 }
 
 /** Test hook. */
@@ -438,6 +440,7 @@ export async function alternativeTitles(
       type,
       ...(options.imdbId ? { imdbId: options.imdbId } : {}),
       ...(options.year !== undefined ? { year: options.year } : {}),
+      ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {}),
     }),

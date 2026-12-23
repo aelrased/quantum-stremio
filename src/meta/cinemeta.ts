@@ -140,6 +140,7 @@ export async function searchCinemeta(
   type: MediaType,
   query: string,
   signal?: AbortSignal,
+  tmdbApiKey?: string,
 ): Promise<AddonMeta[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -156,7 +157,12 @@ export async function searchCinemeta(
     const lookupOptions = { ...(signal ? { signal } : {}) };
     const warmEl = elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 0 });
     const [tmdbNames, warmElNames] = await Promise.all([
-      tmdbSearchTitles(http, trimmed, { type, ...lookupOptions, waitMs: 900 }),
+      tmdbSearchTitles(http, trimmed, {
+        type,
+        ...lookupOptions,
+        waitMs: 900,
+        ...(tmdbApiKey ? { apiKey: tmdbApiKey } : {}),
+      }),
       warmEl,
     ]);
     const hasTmdb = tmdbNames.length > 0;

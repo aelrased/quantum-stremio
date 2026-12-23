@@ -19,9 +19,10 @@ All notable changes to this project are documented here. The format is based on
   and Cinemeta catalog search falls back to elCinema Latin names for Arabic queries. Stream and
   catalog enrichments wait at most 800–900 ms for a cold elCinema lookup and keep warming the
   cache in the background, while the meta request prefetches the bridge so playback usually finds
-  it already cached. When `TMDB_API_KEY` is configured, TMDB alternative titles/translations are
-  tried first (English/Latin spellings ordered first) and elCinema becomes a background fallback;
-  TMDB search titles also seed Cinemeta catalog search for Arabic queries.
+  it already cached. When a TMDB key is configured (Configure field or `TMDB_API_KEY`), TMDB
+  alternative titles/translations are tried first (English/Latin spellings ordered first) and
+  elCinema becomes a background fallback; TMDB search titles also seed Cinemeta catalog search for
+  Arabic queries.
 
 ## [1.13.11] - 2026-12-18
 

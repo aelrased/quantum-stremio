@@ -8,8 +8,9 @@ import type { MediaType } from "../core/types.js";
  * fast API. Used ahead of elCinema: TMDB is fast and structured, while elCinema remains the
  * fallback for Egyptian transliterations when no TMDB key is configured or TMDB has no match.
  *
- * API key comes from the server environment (`TMDB_API_KEY`). Without a key this module returns
- * empty immediately and the existing Arabic/Franco + elCinema path is untouched.
+ * API key comes from the visitor's Configure profile (`tmdb.apiKey`) or the server environment
+ * (`TMDB_API_KEY`). Without a key this module returns empty immediately and the existing
+ * Arabic/Franco + elCinema path is untouched.
  */
 
 const BASE = "https://api.themoviedb.org/3";
@@ -23,6 +24,8 @@ export interface TmdbLookupOptions {
   type: MediaType;
   imdbId?: string;
   year?: number;
+  /** Per-profile TMDB key from Configure; falls back to process.env.TMDB_API_KEY. */
+  apiKey?: string;
   signal?: AbortSignal;
   /** Wait at most this long; past it the lookup keeps warming the cache in the background. */
   waitMs?: number;
@@ -74,7 +77,7 @@ async function lookupCached(
   options: { signal?: AbortSignal; waitMs?: number },
   lookup: (signal: AbortSignal) => Promise<string[]>,
 ): Promise<string[]> {
-  if (options.signal?.aborted || !tmdbApiKey()) return [];
+  if (options.signal?.aborted) return [];
   const full = namesCache.getOrSet(key, 6 * 60 * 60_000, async () => {
     const deadline =
       options.waitMs === undefined
@@ -170,7 +173,7 @@ export function collectTmdbNames(
  * names (including the original title when it differs from the search title).
  */
 export async function tmdbAlternativeTitles(http: HttpClient, options: TmdbLookupOptions): Promise<string[]> {
-  const apiKey = tmdbApiKey();
+  const apiKey = options.apiKey?.trim() || tmdbApiKey();
   const title = options.title.trim();
   if (!apiKey || (!title && !options.imdbId)) return [];
   const imdb = options.imdbId?.trim().split(":")[0];
@@ -221,6 +224,8 @@ export async function tmdbAlternativeTitles(http: HttpClient, options: TmdbLooku
 
 export interface TmdbSearchOptions {
   type: MediaType;
+  /** Per-profile TMDB key from Configure; falls back to process.env.TMDB_API_KEY. */
+  apiKey?: string;
   signal?: AbortSignal;
   waitMs?: number;
 }
@@ -230,7 +235,7 @@ export interface TmdbSearchOptions {
  * first, then the original title when it differs. Used to ask Cinemeta for the Latin title too.
  */
 export async function tmdbSearchTitles(http: HttpClient, query: string, options: TmdbSearchOptions): Promise<string[]> {
-  const apiKey = tmdbApiKey();
+  const apiKey = options.apiKey?.trim() || tmdbApiKey();
   const trimmed = query.trim();
   if (!apiKey || !trimmed) return [];
   const key = cacheKey(["tmdb-search", options.type, trimmed.toLowerCase()]);
