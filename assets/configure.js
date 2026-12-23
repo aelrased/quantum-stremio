@@ -171,6 +171,18 @@
     return Number.isFinite(n) ? n : undefined;
   };
 
+  // "Second choice" is only meaningful after a preferred language: an empty first select must
+  // never promote the second choice into the first slot when the profile is saved.
+  function syncLanguageFields() {
+    const first = $("lang1");
+    const second = $("lang2");
+    if (!first || !second) return;
+    const hasFirst = Boolean(first.value.trim());
+    if (!hasFirst) second.value = "";
+    second.disabled = !hasFirst;
+    second.closest(".field")?.classList.toggle("is-disabled", !hasFirst);
+  }
+
   // ------------------------------------------------------------ row editors
   function addRow(listId, values = {}) {
     const list = $(listId);
@@ -264,6 +276,7 @@
     const langs = filters.languages || [];
     setVal("lang1", langs[0] || "");
     setVal("lang2", langs[1] || "");
+    syncLanguageFields();
     setChecked("languagesOnly", filters.languagesOnly === true);
     setChecked("requireCached", filters.requireCached === true);
     setChecked("downloads", playback.downloads !== false);
@@ -492,7 +505,9 @@
     if (checked("excludeCam") !== DEF.filters.excludeCam) f.excludeCam = checked("excludeCam");
     if (checked("exclude3d") !== DEF.filters.exclude3d) f.exclude3d = checked("exclude3d");
     if (checked("excludeHdr") !== DEF.filters.excludeHdr) f.excludeHdr = checked("excludeHdr");
-    const languages = [val("lang1"), val("lang2")].filter((code, i, all) => code && all.indexOf(code) === i);
+    const firstLanguage = val("lang1");
+    const secondLanguage = firstLanguage ? val("lang2") : "";
+    const languages = [firstLanguage, secondLanguage].filter((code, i, all) => code && all.indexOf(code) === i);
     if (languages.length) f.languages = languages;
     if (languages.length && checked("languagesOnly")) f.languagesOnly = true;
     if (checked("requireCached") !== DEF.filters.requireCached) f.requireCached = checked("requireCached");
@@ -1157,6 +1172,10 @@
   };
 
   // ----------------------------------------------------------------- events
+  $("lang1")?.addEventListener("change", syncLanguageFields);
+  $("lang2")?.addEventListener("change", () => {
+    if (!val("lang1")) syncLanguageFields();
+  });
   form.addEventListener("input", scheduleRender);
   form.addEventListener("change", scheduleRender);
   form.addEventListener("submit", (event) => {

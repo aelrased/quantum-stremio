@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format is based on
   movies from TMDB first; elCinema is queried only when the primary source returns no usable name.
   TMDB/TVDB search titles also seed Cinemeta catalog search for Arabic queries.
 
+### Fixed
+
+- **Configure language choices:** choosing a "Second choice" language while "Preferred language"
+  is "Any language" no longer promotes it into the preferred slot on save (which could turn on
+  language-only filtering and hide results). The second-choice select is disabled and cleared
+  until a preferred language is chosen.
+
 ## [1.13.11] - 2026-12-18
 
 ### Fixed
