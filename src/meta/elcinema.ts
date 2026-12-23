@@ -416,9 +416,9 @@ export async function elcinemaArabicNames(
 /**
  * Alternative spellings to search for a title: TheTVDB English/Arabic names first for series,
  * TMDB English/Latin/translated names first for movies (TMDB is also the series fallback when
- * TVDB has no key/match), cached/instant elCinema fallback names, and local Arabic/Franco forms.
- * If no remote name matches, elCinema is awaited within the caller's wait budget; when a remote
- * source succeeds, a cold elCinema lookup keeps warming in the background.
+ * TVDB has no key/match), then local Arabic/Franco forms. elCinema is queried only when both
+ * primary sources return no usable name — a successful TVDB/TMDB lookup never leaves an elCinema
+ * request running.
  */
 export async function alternativeTitles(
   http: HttpClient,
@@ -436,9 +436,6 @@ export async function alternativeTitles(
   const lookupElcinema = (lookupOptions: ElcinemaLookupOptions) =>
     containsArabic(title) ? elcinemaNames(http, title, lookupOptions) : elcinemaArabicNames(http, title, lookupOptions);
   const type = options.type ?? "movie";
-  // Kick off elCinema immediately with a zero wait: it either returns cached names right away
-  // or keeps fetching in the background while TVDB/TMDB answer.
-  const warmEl = lookupElcinema({ ...options, waitMs: 0 });
   const lookupOptions = {
     title,
     type,
@@ -447,24 +444,29 @@ export async function alternativeTitles(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {}),
   };
-  const [tvdbNames, tmdbNames, warmElNames] = await Promise.all([
-    type === "series"
-      ? tvdbAlternativeTitles(http, {
-          ...lookupOptions,
-          ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
-          ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
-        })
-      : Promise.resolve([]),
+  const lookupTmdb = () =>
     tmdbAlternativeTitles(http, {
       ...lookupOptions,
       ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
-    }),
-    warmEl,
-  ]);
-  const names = type === "series" && tvdbNames.length ? tvdbNames : tmdbNames;
+    });
+  const lookupTvdb = () =>
+    tvdbAlternativeTitles(http, {
+      ...lookupOptions,
+      ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
+      ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
+    });
+  let names: string[] = [];
+  if (type === "series") {
+    names = await lookupTvdb();
+    if (!names.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase())) {
+      names = await lookupTmdb();
+    }
+  } else {
+    names = await lookupTmdb();
+  }
   const hasNames = names.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase());
-  let elNames = warmElNames;
-  if (!hasNames && !warmElNames.length) {
+  let elNames: string[] = [];
+  if (!hasNames) {
     elNames = await lookupElcinema(options);
   }
   if (containsArabic(title)) {

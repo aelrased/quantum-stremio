@@ -30,8 +30,8 @@ function metaYear(meta: AddonMeta | undefined): number | undefined {
 }
 
 /**
- * Warm the elCinema title bridge while the user is reading the detail page, so the stream
- * request that follows finds the alternative spellings already cached.
+ * Warm the title bridges while the user is reading the detail page, so the stream request that
+ * follows finds alternative spellings already cached (series via TVDB first, movies via TMDB).
  */
 function warmArabicTitles(config: Config, http: HttpClient, meta: AddonMeta | undefined): void {
   if (!meta?.name) return;

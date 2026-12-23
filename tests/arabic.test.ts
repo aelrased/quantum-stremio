@@ -385,6 +385,7 @@ test("TMDB alternative titles come first without waiting for a slow elCinema loo
   const gate = new Promise<void>((resolve) => {
     releaseElcinema = resolve;
   });
+  let elcinemaCalls = 0;
   try {
     const http: HttpClient = {
       async json<T>(url: string): Promise<T> {
@@ -412,6 +413,7 @@ test("TMDB alternative titles come first without waiting for a slow elCinema loo
         throw new Error(`unexpected json request: ${url}`);
       },
       async text(url: string) {
+        elcinemaCalls += 1;
         await gate;
         return { status: 200, headers: new Headers(), body: "{}", url };
       },
@@ -431,6 +433,7 @@ test("TMDB alternative titles come first without waiting for a slow elCinema loo
       waitMs: 50,
     });
     assert.ok(Date.now() - started < 800, "slow elCinema does not block the TMDB-first result");
+    assert.equal(elcinemaCalls, 0, "elCinema is not queried once TMDB returns a usable name");
     assert.deepEqual(alt.slice(0, 2), ["El Feel El Azraq", "الفيل الأزرق"]);
   } finally {
     releaseElcinema();
@@ -449,7 +452,8 @@ test("TMDB search titles drive Cinemeta Arabic catalog search when a key is conf
   resetElcinemaCache();
   try {
     const cinemetaSearches: string[] = [];
-    const http = elcinemaHttp([], (url) => {
+    const seen: string[] = [];
+    const http = elcinemaHttp(seen, (url) => {
       if (url.startsWith("https://api.themoviedb.org/3/search/movie?")) {
         return {
           json: {
@@ -477,6 +481,11 @@ test("TMDB search titles drive Cinemeta Arabic catalog search when a key is conf
       ["tt3461252"],
     );
     assert.ok(cinemetaSearches.includes("The Blue Elephant"));
+    assert.equal(
+      seen.some((url) => url.startsWith("https://elcinema.com/")),
+      false,
+      "elCinema is skipped when TMDB search returns names",
+    );
   } finally {
     resetTmdbCache();
     resetElcinemaCache();
@@ -521,6 +530,7 @@ test("TVDB series titles (Yalan) are preferred ahead of a slow elCinema lookup",
   const gate = new Promise<void>((resolve) => {
     releaseElcinema = resolve;
   });
+  let elcinemaCalls = 0;
   try {
     const http: HttpClient = {
       async json<T>(url: string): Promise<T> {
@@ -539,6 +549,7 @@ test("TVDB series titles (Yalan) are preferred ahead of a slow elCinema lookup",
         throw new Error(`unexpected json request: ${url}`);
       },
       async text(url: string) {
+        elcinemaCalls += 1;
         await gate;
         return { status: 200, headers: new Headers(), body: "{}", url };
       },
@@ -558,6 +569,7 @@ test("TVDB series titles (Yalan) are preferred ahead of a slow elCinema lookup",
       waitMs: 50,
     });
     assert.ok(Date.now() - started < 800, "slow elCinema does not block TVDB");
+    assert.equal(elcinemaCalls, 0, "elCinema is not queried once TVDB returns a usable name");
     assert.equal(alt[0], "Yalan");
     assert.ok(alt.includes("الكذبة"));
   } finally {

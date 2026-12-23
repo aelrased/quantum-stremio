@@ -166,7 +166,7 @@ All sources are on by default. Only values that differ from the default are stor
 | `torznab[]` | same shape as `newznab` | Up to 25 entries. Jackett or any Torznab endpoint. |
 | `prowlarr` | `{ url, key, indexerIds? }` | Dropped unless both `url` and `key` are set. `indexerIds`: up to 50 integers. |
 | `easynews` | `{ username, password }` | Dropped unless both are set. Easynews searches and streams Usenet itself, so no indexer or debrid is needed. Streams are played through the server's proxy, which adds the login as a header; the password never reaches the player. |
-| `tmdb` | `{ apiKey }` | Optional TMDB v3 API key (Configure → Sources & metadata → Metadata search). Resolves Arabic titles to English/Latin/translated aliases first for movies (and as series fallback); elCinema stays as the background fallback. Falls back to the server's `TMDB_API_KEY` when unset. |
+| `tmdb` | `{ apiKey }` | Optional TMDB v3 API key (Configure → Sources & metadata → Metadata search). Resolves Arabic titles to English/Latin/translated aliases first for movies (and as series fallback); elCinema is queried only when the primary lookup returns no usable name. Falls back to the server's `TMDB_API_KEY` when unset. |
 | `tvdb` | `{ apiKey, pin? }` | Optional TheTVDB v4 API key + subscriber PIN (Configure → Sources & metadata → Metadata search). Series use TVDB English/Arabic names first; TMDB remains the series fallback and is used for movies. Falls back to the server's `TVDB_API_KEY` / `TVDB_PIN`. |
 
 NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.

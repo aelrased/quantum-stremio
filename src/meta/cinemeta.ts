@@ -160,31 +160,36 @@ export async function searchCinemeta(
   push(trimmed);
   if (containsArabic(trimmed)) {
     // Cinemeta indexes Arabic works under Latin/Franco names or English translations. Series use
-    // TheTVDB first (better English titles), movies use TMDB first; elCinema is the fallback.
+    // TheTVDB first (better English titles), movies use TMDB first; TMDB is the series fallback
+    // and elCinema is only queried when the primary source returns no usable name.
     const lookupOptions = { ...(signal ? { signal } : {}) };
-    const warmEl = elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 0 });
-    const [tvdbNames, tmdbNames, warmElNames] = await Promise.all([
-      type === "series"
-        ? tvdbSearchTitles(http, trimmed, {
-            type,
-            ...lookupOptions,
-            waitMs: 900,
-            ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
-            ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
-          })
-        : Promise.resolve([]),
+    const lookupTmdb = () =>
       tmdbSearchTitles(http, trimmed, {
         type,
         ...lookupOptions,
         waitMs: 900,
         ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
-      }),
-      warmEl,
-    ]);
-    const names = type === "series" && tvdbNames.length ? tvdbNames : tmdbNames;
-    const hasNames = names.length > 0;
-    let elNames = warmElNames;
-    if (!hasNames && !warmElNames.length) {
+      });
+    const lookupTvdb = () =>
+      tvdbSearchTitles(http, trimmed, {
+        type,
+        ...lookupOptions,
+        waitMs: 900,
+        ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
+        ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
+      });
+    let names: string[] = [];
+    if (type === "series") {
+      names = await lookupTvdb();
+      if (!names.some((name) => name.trim().toLowerCase() !== trimmed.toLowerCase())) {
+        names = await lookupTmdb();
+      }
+    } else {
+      names = await lookupTmdb();
+    }
+    const hasNames = names.some((name) => name.trim().toLowerCase() !== trimmed.toLowerCase());
+    let elNames: string[] = [];
+    if (!hasNames) {
       elNames = await elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 900 });
     }
     for (const name of names) {
