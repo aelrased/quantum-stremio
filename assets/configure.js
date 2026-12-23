@@ -60,7 +60,7 @@
       saved = null;
     }
   }
-  const MAX_ENCODED = 16000; // the server rejects configs over 16 384 characters
+  const MAX_ENCODED = 64000; // the server rejects configs over 65 536 characters
   const WARN_URL = 3000;
 
   const $ = (id) => document.getElementById(id);
@@ -261,6 +261,8 @@
     setVal("tmdbKey", cfg.tmdb?.apiKey || "");
     setVal("tvdbKey", cfg.tvdb?.apiKey || "");
     setVal("tvdbPin", cfg.tvdb?.pin || "");
+    setVal("streamNameTemplate", cfg.streamNameTemplate || "");
+    setVal("streamDescriptionTemplate", cfg.streamDescriptionTemplate || "");
 
     setVal("qualities", (filters.qualities || []).join(","));
     setVal("maxResults", filters.maxResults);
@@ -481,6 +483,12 @@
       if (tvdbPin) errors.push("TheTVDB: enter the API key together with the PIN.");
       delete cfg.tvdb;
     }
+    const streamNameTemplate = val("streamNameTemplate");
+    if (streamNameTemplate) cfg.streamNameTemplate = streamNameTemplate;
+    else delete cfg.streamNameTemplate;
+    const streamDescriptionTemplate = val("streamDescriptionTemplate");
+    if (streamDescriptionTemplate) cfg.streamDescriptionTemplate = streamDescriptionTemplate;
+    else delete cfg.streamDescriptionTemplate;
 
     // Filters: only values that differ from the defaults, so defaults can evolve.
     const f = {};

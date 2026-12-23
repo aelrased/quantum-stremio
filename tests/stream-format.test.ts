@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeConfig, encodeConfig, normalizeConfig } from "../src/core/config.js";
+import type { Candidate, SearchQuery } from "../src/core/types.js";
+import { formatStreamText } from "../src/addon/stream-format.js";
+import { configurePage } from "../src/server/pages.js";
+
+const query: SearchQuery = { type: "movie", title: "The Matrix", year: 1999 };
+
+function matrix(): Candidate {
+  return {
+    key: `t:${"f".repeat(40)}`,
+    title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+    parsed: {
+      title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
+      cleanTitle: "The Matrix",
+      year: 1999,
+      quality: "1080p",
+      source: "BluRay",
+      codec: "x264",
+      group: "GRP",
+    },
+    protocol: "torrent",
+    sourceId: "apibay",
+    sourceLabel: "TPB",
+    infoHash: "f".repeat(40),
+    size: 2_000_000_000,
+    seeders: 500,
+    cachedBy: ["torbox"],
+  };
+}
+
+test("the built-in English stream template renders an AIOStreams-style name and description", () => {
+  const config = normalizeConfig({ debrid: { torbox: "TB" } });
+  const out = formatStreamText(config, query, "movie", matrix(), "Quantum 1080p", "old");
+  assert.match(out.name, /1080P/);
+  assert.match(out.name, /⚡/);
+  assert.match(out.title, /The Matrix/);
+  assert.match(out.title, /GRP/);
+  assert.match(out.title, /TPB/);
+  assert.ok(!/[\u0600-\u06ff]/.test(`${out.name}\n${out.title}`), "default template labels stay English");
+});
+
+test("custom stream templates from Configure override the built-in layout", () => {
+  const config = normalizeConfig({
+    streamNameTemplate: "TEST {stream.resolution} {?· {stream.encode}?}",
+    streamDescriptionTemplate:
+      '{stream.quality} · {stream.size::sbytes} · {stream.seeders::>0["⇄ {stream.seeders}"||""]}',
+  });
+  const out = formatStreamText(config, query, "movie", matrix(), "Quantum 1080p", "old");
+  assert.equal(out.name, "TEST 1080p · AVC");
+  assert.match(out.title, /^Bluray · 2 GB · ⇄ 500$/);
+});
+
+test("stream templates round-trip through the addon config and appear on Configure", () => {
+  const config = normalizeConfig({
+    streamNameTemplate: "{stream.resolution} · {addon.name}",
+    streamDescriptionTemplate: "{stream.title} ({stream.year})",
+  });
+  const decoded = decodeConfig(encodeConfig(config));
+  assert.equal(decoded.streamNameTemplate, "{stream.resolution} · {addon.name}");
+  assert.equal(decoded.streamDescriptionTemplate, "{stream.title} ({stream.year})");
+  const page = configurePage(config, "https://qntm.sh");
+  assert.match(page, /id="streamNameTemplate"/);
+  assert.match(page, /id="streamDescriptionTemplate"/);
+  assert.match(page, /Stream formatting/);
+});

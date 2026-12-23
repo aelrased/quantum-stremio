@@ -116,14 +116,14 @@
 
   // ------------------------------------------------------------------ state
   function cfgFromPath(pathname) {
-    const m = pathname.match(/^\/app\/([A-Za-z0-9_.-]{1,16000})\/?$/);
+    const m = pathname.match(/^\/app\/([A-Za-z0-9_.-]{1,65000})\/?$/);
     if (m?.[1]) return m[1];
-    const m2 = pathname.match(/^\/([A-Za-z0-9_.-]{1,16000})\/app\/?$/);
+    const m2 = pathname.match(/^\/([A-Za-z0-9_.-]{1,65000})\/app\/?$/);
     if (m2?.[1] && m2[1] !== "app") return m2[1];
     return "";
   }
   function validCfg(value) {
-    return typeof value === "string" && value.length > 0 && value.length <= 16000 && /^[A-Za-z0-9_.-]+$/.test(value);
+    return typeof value === "string" && value.length > 0 && value.length <= 65000 && /^[A-Za-z0-9_.-]+$/.test(value);
   }
   function initialCfg() {
     const fromPath = cfgFromPath(location.pathname);

@@ -642,6 +642,10 @@ export function normalizeConfig(raw: unknown): Config {
   if (files) config.files = files;
   const subtitles = cleanBool(input.subtitles);
   if (subtitles !== undefined) config.subtitles = subtitles;
+  const streamNameTemplate = cleanString(input.streamNameTemplate, 12_000);
+  if (streamNameTemplate) config.streamNameTemplate = streamNameTemplate;
+  const streamDescriptionTemplate = cleanString(input.streamDescriptionTemplate, 20_000);
+  if (streamDescriptionTemplate) config.streamDescriptionTemplate = streamDescriptionTemplate;
   return config;
 }
 
@@ -674,7 +678,7 @@ export function encodeConfig(config: Config): string {
 
 export function decodeConfig(encoded: string): Config {
   if (!encoded || encoded === "default") return normalizeConfig({});
-  if (encoded.length > 16_384) throw new ConfigError("Configuration is too large");
+  if (encoded.length > 65_536) throw new ConfigError("Configuration is too large");
   if (isProfileSegment(encoded)) {
     const sealed = profileSealed(encoded);
     if (!sealed) throw new ConfigError("This saved profile does not exist on this server");

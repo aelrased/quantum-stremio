@@ -284,6 +284,10 @@ export interface Config {
   playback?: PlaybackConfig;
   /** Fetch subtitles from the OpenSubtitles v3 Stremio service. */
   subtitles?: boolean;
+  /** Optional AIOStreams-style template for the stream name (empty = built-in English layout). */
+  streamNameTemplate?: string;
+  /** Optional AIOStreams-style template for the stream description/title. */
+  streamDescriptionTemplate?: string;
 }
 
 export interface SearchQuery {

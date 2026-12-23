@@ -261,7 +261,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
     // Trust only the proxy in front of us: with `true`, a client could pick its own address via
     // X-Forwarded-For and dodge the rate limits.
     trustProxy: trustProxySetting(opts.trustProxy ?? trustProxyFromEnv()),
-    routerOptions: { maxParamLength: 20_000 },
+    routerOptions: { maxParamLength: 70_000 },
   });
   const limits = opts.rateLimits === undefined ? rateLimitsFromEnv() : (opts.rateLimits ?? undefined);
   if (limits) {
@@ -526,7 +526,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
   app.get("/app/:cfg", companionPageHandler);
   app.get("/:cfg/app", async (req, reply) => {
     const cfg = (req.params as { cfg?: string }).cfg ?? "";
-    if (!cfg || !/^[A-Za-z0-9_.-]{1,16000}$/.test(cfg)) return reply.redirect("/app", 302);
+    if (!cfg || !/^[A-Za-z0-9_.-]{1,65000}$/.test(cfg)) return reply.redirect("/app", 302);
     const search = new URL(req.url, "http://local").search;
     return reply.redirect(`/app/${cfg}${search}`, 302);
   });
@@ -1504,7 +1504,7 @@ ${items
     // A companion app can pass the user's config segment so play links unlock file hosts through
     // the accounts in that link. Keep it to the URL-safe alphabet used by base64url/sealed links.
     const cfgRaw = String((req.query as { cfg?: string }).cfg ?? "").trim();
-    const cfg = /^[A-Za-z0-9_.-]{1,16000}$/.test(cfgRaw) ? cfgRaw : "";
+    const cfg = /^[A-Za-z0-9_.-]{1,65000}$/.test(cfgRaw) ? cfgRaw : "";
     let viewConfig = publicConfig;
     let cfgValid = false;
     if (cfg) {

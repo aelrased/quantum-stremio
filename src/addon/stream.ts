@@ -25,6 +25,7 @@ import { checkCachedForCandidates, createDebridProviders } from "../debrid/index
 import { scheduleWarmCache } from "../debrid/warm.js";
 import type { AdultScene } from "../sources/types.js";
 import { parseStremioId, unpackReleaseMeta } from "./ids.js";
+import { formatStreamText } from "./stream-format.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from "../sources/hosters/index.js";
 
@@ -187,9 +188,14 @@ function streamEntry(
   }
   if (candidate.sourceLabel) details.push(candidate.sourceLabel);
   const text = details.join(" · ");
+  const originalName = mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇";
+  const formatted =
+    mode === "s"
+      ? formatStreamText(config, query, query.type, candidate, originalName, text)
+      : { name: originalName, title: text };
   return {
-    name: mode === "s" ? `Quantum${quality ? ` ${quality}` : ""}` : "Quantum ⬇",
-    title: text,
+    name: formatted.name,
+    title: formatted.title,
     url,
     behaviorHints: {
       bingeGroup: bingeGroup(candidate.protocol, candidate),
@@ -200,7 +206,7 @@ function streamEntry(
   };
 }
 
-function p2pEntry(candidate: Candidate): AddonStream | undefined {
+function p2pEntry(config: Config, query: SearchQuery, candidate: Candidate): AddonStream | undefined {
   if (!candidate.infoHash) return undefined;
   const magnet = candidate.magnet ?? buildMagnet(candidate.infoHash, candidate.title);
   const trackers = trackersFromMagnet(magnet).map((tracker) =>
@@ -215,9 +221,12 @@ function p2pEntry(candidate: Candidate): AddonStream | undefined {
     candidate.seeders !== undefined ? `${candidate.seeders} seeders` : undefined,
     "P2P",
   ].filter(Boolean);
+  const originalName = `Quantum P2P${candidate.parsed.quality ? ` ${candidate.parsed.quality}` : ""}`;
+  const originalTitle = details.join(" · ") || candidate.title;
+  const formatted = formatStreamText(config, query, query.type, candidate, originalName, originalTitle, { p2p: true });
   return {
-    name: `Quantum P2P${candidate.parsed.quality ? ` ${candidate.parsed.quality}` : ""}`,
-    title: details.join(" · ") || candidate.title,
+    name: formatted.name,
+    title: formatted.title,
     infoHash: candidate.infoHash,
     fileIdx: candidate.fileIdx ?? 0,
     ...(trackers.length ? { sources: trackers } : {}),
@@ -527,7 +536,7 @@ export async function handleStream(
       continue;
     }
     if (p2pSupported(candidate, config)) {
-      const p2p = p2pEntry(candidate);
+      const p2p = p2pEntry(config, query, candidate);
       if (p2p) streams.push(p2p);
       continue;
     }

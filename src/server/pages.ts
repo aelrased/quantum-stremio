@@ -385,6 +385,7 @@ ${
     <a href="#sources">Sources</a>
     <a href="#usenet">Indexers <span class="badge" data-count="indexers" hidden></span></a>
     <a href="#results">Results</a>
+    <a href="#appearance">Stream formatting</a>
     <a href="#catalogs">Catalogs</a>
     <a href="#files">File hosts</a>
     <a href="#adult">Adult</a>
@@ -520,6 +521,15 @@ ${
           ${field("autoCacheLimit", "Releases cached ahead", input("autoCacheLimit", 'type="number" inputmode="numeric" min="0" max="20" placeholder="4"'), "Per search, added to every debrid account that supports torrents. Runs in the background with your own account; nothing is stored on the Quantum server. 0 turns it off")}
         </div>
       </details>
+    </section>
+
+    <section class="glass config-section" id="appearance" aria-labelledby="appearance-h">
+      <header><div><h2 id="appearance-h">Stream formatting</h2><p>AIOStreams-style templates for the name and description shown in Stremio and Nuvio. Leave both blank for the built-in English layout.</p></div></header>
+      <p class="hint">Variables include <code>{stream.resolution}</code>, <code>{stream.quality}</code>, <code>{stream.visualTags}</code>, <code>{stream.audioTags}</code>, <code>{stream.size}</code>, <code>{stream.seeders}</code>, <code>{stream.indexer}</code>, <code>{service.shortName}</code>, <code>{addon.name}</code>. Chain modifiers with <code>::</code> (e.g. <code>::replace('2160p','4K')</code>), choose branches with <code>[true||false]</code>, and wrap optional parts in <code>{? ... ?}</code>.</p>
+      <div class="fields-2">
+        ${field("streamNameTemplate", "Name template", `<textarea id="streamNameTemplate" class="template-editor" spellcheck="false" rows="5" placeholder="Built-in English AIOStreams-style template"></textarea>`, "Rendered as the bold source name.")}
+        ${field("streamDescriptionTemplate", "Description template", `<textarea id="streamDescriptionTemplate" class="template-editor" spellcheck="false" rows="8" placeholder="Built-in English AIOStreams-style template"></textarea>`, "Rendered as the multi-line source description.")}
+      </div>
     </section>
 
     <section class="glass config-section" id="catalogs" aria-labelledby="catalogs-h">
