@@ -134,6 +134,7 @@ Unconfigured providers are skipped. With no debrid key, torrent results fall bac
 | `PROWLARR_URL` / `PROWLARR_KEY` | Prowlarr server (both required). |
 | `TRAKT_CLIENT_ID` / `MDBLIST_KEY` | Keys for list catalogs. Only lent to users with `SHARE_SERVER_KEYS=true`. |
 | `TMDB_API_KEY` | Optional TMDB v3 key (server fallback for profiles without one). Looks up English/Latin/translated titles for Arabic search first (cached); elCinema remains the fallback when unset or unmatched. |
+| `TVDB_API_KEY` / `TVDB_PIN` | Optional TheTVDB v4 key (+ subscriber PIN when required). Used first for series titles; TMDB remains for movies and as series fallback. |
 | `EASYNEWS_USERNAME` / `EASYNEWS_PASSWORD` | Easynews account (both required). Easynews streams pass through this server's proxy, so they use its bandwidth. |
 
 ### File hosts and file search

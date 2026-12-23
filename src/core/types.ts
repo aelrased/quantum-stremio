@@ -57,6 +57,13 @@ export interface TmdbConfig {
   apiKey?: string;
 }
 
+export interface TvdbConfig {
+  /** Optional TheTVDB v4 API key: resolves English/Arabic series titles. */
+  apiKey?: string;
+  /** Subscriber PIN, required by some TheTVDB v4 keys. */
+  pin?: string;
+}
+
 export interface ProwlarrConfig {
   url: string;
   key: string;
@@ -263,6 +270,8 @@ export interface Config {
   easynews?: EasynewsConfig;
   /** Optional TMDB API key for fast Arabic title alias search. */
   tmdb?: TmdbConfig;
+  /** Optional TheTVDB v4 API key for series title aliases (movies use TMDB). */
+  tvdb?: TvdbConfig;
   /** Trakt / MDBList lists shown as catalogs. */
   lists?: ListCatalogConfig[];
   /** Show finished downloads in the user's own debrid accounts as Stremio rows (opt-in). */

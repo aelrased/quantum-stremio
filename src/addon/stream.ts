@@ -386,6 +386,8 @@ export async function handleStream(
       ...(query.year !== undefined ? { year: query.year } : {}),
       ...(query.imdbId ? { imdbId: query.imdbId } : {}),
       ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+      ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+      ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
       type: query.type,
       ...(deps.signal ? { signal: deps.signal } : {}),
       // Never let a slow title lookup hold the stream response: wait briefly, keep warming the

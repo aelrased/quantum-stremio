@@ -13,6 +13,7 @@ import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
 import { decodeHtmlEntities } from "../core/util.js";
 import { tmdbAlternativeTitles } from "./tmdb.js";
+import { tvdbAlternativeTitles } from "./tvdb.js";
 
 /**
  * elCinema bridge: Arabic works are indexed by their Arabic/Franco names on releases, while
@@ -42,8 +43,11 @@ export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
 export interface AlternativeTitleOptions extends ElcinemaTitleOptions {
   type?: MediaType;
   imdbId?: string;
-  /** Per-profile TMDB key from Configure. */
+  /** Per-profile TMDB key from Configure (movies; series fallback). */
   tmdbApiKey?: string;
+  /** Per-profile TheTVDB v4 key from Configure (series first). */
+  tvdbApiKey?: string;
+  tvdbPin?: string;
 }
 
 /** Test hook. */
@@ -410,10 +414,11 @@ export async function elcinemaArabicNames(
 }
 
 /**
- * Alternative spellings to search for a title: TMDB English/Latin/translated names first (when a
- * TMDB key is configured), cached/instant elCinema fallback names, and local Arabic/Franco forms.
- * If TMDB has no usable match, elCinema is awaited within the caller's wait budget; when TMDB
- * succeeds, a cold elCinema lookup keeps warming in the background without holding the search.
+ * Alternative spellings to search for a title: TheTVDB English/Arabic names first for series,
+ * TMDB English/Latin/translated names first for movies (TMDB is also the series fallback when
+ * TVDB has no key/match), cached/instant elCinema fallback names, and local Arabic/Franco forms.
+ * If no remote name matches, elCinema is awaited within the caller's wait budget; when a remote
+ * source succeeds, a cold elCinema lookup keeps warming in the background.
  */
 export async function alternativeTitles(
   http: HttpClient,
@@ -432,35 +437,46 @@ export async function alternativeTitles(
     containsArabic(title) ? elcinemaNames(http, title, lookupOptions) : elcinemaArabicNames(http, title, lookupOptions);
   const type = options.type ?? "movie";
   // Kick off elCinema immediately with a zero wait: it either returns cached names right away
-  // or keeps fetching in the background while TMDB answers.
+  // or keeps fetching in the background while TVDB/TMDB answer.
   const warmEl = lookupElcinema({ ...options, waitMs: 0 });
-  const [tmdbNames, warmElNames] = await Promise.all([
+  const lookupOptions = {
+    title,
+    type,
+    ...(options.imdbId ? { imdbId: options.imdbId } : {}),
+    ...(options.year !== undefined ? { year: options.year } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {}),
+  };
+  const [tvdbNames, tmdbNames, warmElNames] = await Promise.all([
+    type === "series"
+      ? tvdbAlternativeTitles(http, {
+          ...lookupOptions,
+          ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
+          ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
+        })
+      : Promise.resolve([]),
     tmdbAlternativeTitles(http, {
-      title,
-      type,
-      ...(options.imdbId ? { imdbId: options.imdbId } : {}),
-      ...(options.year !== undefined ? { year: options.year } : {}),
+      ...lookupOptions,
       ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {}),
     }),
     warmEl,
   ]);
-  const hasTmdb = tmdbNames.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase());
+  const names = type === "series" && tvdbNames.length ? tvdbNames : tmdbNames;
+  const hasNames = names.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase());
   let elNames = warmElNames;
-  if (!hasTmdb && !warmElNames.length) {
+  if (!hasNames && !warmElNames.length) {
     elNames = await lookupElcinema(options);
   }
   if (containsArabic(title)) {
     // Keep the normalized Arabic spelling and the most useful Franco forms around the
-    // TMDB/elCinema Latin names, which are usually the exact release spelling.
+    // TVDB/TMDB/elCinema Latin names, which are usually the exact release spelling.
     for (const variant of allVariants.slice(0, 1)) push(variant);
-    for (const name of tmdbNames) push(name);
+    for (const name of names) push(name);
     for (const name of elNames) push(name);
     for (const variant of allVariants.slice(1)) push(variant);
     for (const form of forms) push(form);
   } else {
-    for (const name of tmdbNames) push(name);
+    for (const name of names) push(name);
     for (const name of elNames) push(name);
     for (const variant of allVariants) push(variant);
     for (const form of forms) push(form);

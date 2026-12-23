@@ -34,6 +34,7 @@ import {
 } from "../src/meta/elcinema.js";
 import { searchCinemeta } from "../src/meta/cinemeta.js";
 import { resetTmdbCache } from "../src/meta/tmdb.js";
+import { resetTvdbCache } from "../src/meta/tvdb.js";
 import { createNewznabSource } from "../src/sources/nzb/newznab.js";
 import { searchFileIndex, type FileIndexEntry } from "../src/sources/files/index-store.js";
 import { easynewsSource } from "../src/sources/easynews.js";
@@ -487,14 +488,126 @@ test("TMDB search titles drive Cinemeta Arabic catalog search when a key is conf
 // ---------------------------------------------------------------- source query expansion
 
 test("TMDB API key is stored per profile, masked, and exposed in Configure", () => {
-  const config = normalizeConfig({ tmdb: { apiKey: "tmdb-key-123" } });
+  const config = normalizeConfig({
+    tmdb: { apiKey: "tmdb-key-123" },
+    tvdb: { apiKey: "tvdb-key-456", pin: "7890" },
+  });
   assert.equal(config.tmdb?.apiKey, "tmdb-key-123");
+  assert.equal(config.tvdb?.apiKey, "tvdb-key-456");
+  assert.equal(config.tvdb?.pin, "7890");
   assert.equal(decodeConfig(encodeConfig(config)).tmdb?.apiKey, "tmdb-key-123");
+  assert.equal(decodeConfig(encodeConfig(config)).tvdb?.pin, "7890");
   assert.equal(withoutCredentials(config).tmdb, undefined);
+  assert.equal(withoutCredentials(config).tvdb, undefined);
   const masked = maskSecrets(config);
   assert.equal(masked.tmdb?.apiKey, "__quantum_saved__");
+  assert.equal(masked.tvdb?.apiKey, "__quantum_saved__");
+  assert.equal(masked.tvdb?.pin, "__quantum_saved__");
   assert.equal(normalizeConfig(restoreSecrets(masked, config)).tmdb?.apiKey, "tmdb-key-123");
-  assert.match(configurePage(config, "http://localhost:7010"), /id="tmdbKey"/);
+  assert.equal(normalizeConfig(restoreSecrets(masked, config)).tvdb?.pin, "7890");
+  const html = configurePage(config, "http://localhost:7010");
+  assert.match(html, /id="tmdbKey"/);
+  assert.match(html, /id="tvdbKey"/);
+  assert.match(html, /id="tvdbPin"/);
+});
+
+test("TVDB series titles (Yalan) are preferred ahead of a slow elCinema lookup", async () => {
+  const previousKey = process.env.TMDB_API_KEY;
+  delete process.env.TMDB_API_KEY;
+  resetTvdbCache();
+  resetTmdbCache();
+  resetElcinemaCache();
+  let releaseElcinema!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseElcinema = resolve;
+  });
+  try {
+    const http: HttpClient = {
+      async json<T>(url: string): Promise<T> {
+        if (url.endsWith("/login")) return { data: { token: "tvdb-token" } } as T;
+        if (url.includes("/search/remoteid/tt32345015")) {
+          return {
+            data: [{ series: { id: 12345, name: "Yalan", translations: { ara: "الكذبة" } } }],
+          } as T;
+        }
+        if (url.includes("/series/12345/translations/eng")) {
+          return { data: { name: "Yalan", aliases: ["The Lie"] } } as T;
+        }
+        if (url.includes("/series/12345/translations/ara")) {
+          return { data: { name: "الكذبة", aliases: [] } } as T;
+        }
+        throw new Error(`unexpected json request: ${url}`);
+      },
+      async text(url: string) {
+        await gate;
+        return { status: 200, headers: new Headers(), body: "{}", url };
+      },
+      async buffer() {
+        return { data: Buffer.from(""), headers: new Headers(), status: 200 };
+      },
+      async raw() {
+        return new Response("{}", { status: 200 });
+      },
+    };
+    const started = Date.now();
+    const alt = await alternativeTitles(http, "Lie", {
+      type: "series",
+      imdbId: "tt32345015",
+      year: 2024,
+      tvdbApiKey: "tvdb-key",
+      waitMs: 50,
+    });
+    assert.ok(Date.now() - started < 800, "slow elCinema does not block TVDB");
+    assert.equal(alt[0], "Yalan");
+    assert.ok(alt.includes("الكذبة"));
+  } finally {
+    releaseElcinema();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    resetTvdbCache();
+    resetTmdbCache();
+    resetElcinemaCache();
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});
+
+test("TVDB search titles drive Cinemeta Arabic series search", async () => {
+  resetTvdbCache();
+  resetTmdbCache();
+  resetElcinemaCache();
+  const cinemetaSearches: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.endsWith("/login")) return { json: { data: { token: "tvdb-token" } } };
+    if (url.includes("/search?") && url.includes("api4.thetvdb.com")) {
+      return {
+        json: {
+          data: [{ tvdb_id: "12345", name: "Yalan", translations: { ara: "الكذبة" } }],
+        },
+      };
+    }
+    if (url.includes("v3-cinemeta.strem.io/catalog/series/top/search=")) {
+      const q = decodeURIComponent(url.slice(url.indexOf("search=") + "search=".length, -".json".length));
+      cinemetaSearches.push(q);
+      if (q === "Yalan") {
+        return {
+          json: {
+            metas: [{ id: "tt32345015", type: "series", name: "Yalan", year: "2024" }],
+          },
+        };
+      }
+      return { json: { metas: [] } };
+    }
+    return { json: {} };
+  });
+  const metas = await searchCinemeta(http, "series", "الكذبة", undefined, { tvdbApiKey: "tvdb-key" });
+  assert.deepEqual(
+    metas.map((meta) => meta.id),
+    ["tt32345015"],
+  );
+  assert.ok(cinemetaSearches.includes("Yalan"));
+  resetTvdbCache();
+  resetTmdbCache();
+  resetElcinemaCache();
 });
 
 test("apibay searches Arabic alt titles and Franco variants and dedupes rows", async () => {

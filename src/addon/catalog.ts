@@ -270,6 +270,8 @@ async function archiveMetas(config: Config, search: string, deps: CatalogDeps, l
       ? await alternativeTitles(deps.http, search, {
           type: "movie",
           ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+          ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+          ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
           ...(deps.signal ? { signal: deps.signal } : {}),
           waitMs: 900,
         })
@@ -321,7 +323,11 @@ async function handleCatalogInner(
 
   if (id === "quantum-movies" || id === "quantum-series") {
     const metas = search
-      ? await searchCinemeta(deps.http, type, search, deps.signal, config.tmdb?.apiKey)
+      ? await searchCinemeta(deps.http, type, search, deps.signal, {
+          ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+          ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+          ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
+        })
       : await topCinemeta(deps.http, type, deps.signal);
     if (search && type === "movie") {
       metas.push(...(await archiveMetas(config, search, deps, 6)));
@@ -409,6 +415,8 @@ async function handleCatalogInner(
         : await alternativeTitles(deps.http, search, {
             type: "movie",
             ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+            ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+            ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
             ...(deps.signal ? { signal: deps.signal } : {}),
             waitMs: 900,
           });
@@ -763,6 +771,8 @@ async function handleCatalogInner(
             ? await alternativeTitles(deps.http, search, {
                 type: "movie",
                 ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+                ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+                ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
                 ...(deps.signal ? { signal: deps.signal } : {}),
                 waitMs: 900,
               })

@@ -247,6 +247,8 @@
     setVal("easynewsUser", cfg.easynews?.username || "");
     setVal("easynewsPass", cfg.easynews?.password || "");
     setVal("tmdbKey", cfg.tmdb?.apiKey || "");
+    setVal("tvdbKey", cfg.tvdb?.apiKey || "");
+    setVal("tvdbPin", cfg.tvdb?.pin || "");
 
     setVal("qualities", (filters.qualities || []).join(","));
     setVal("maxResults", filters.maxResults);
@@ -459,6 +461,13 @@
     const tmdbKey = val("tmdbKey");
     if (tmdbKey) cfg.tmdb = { apiKey: tmdbKey };
     else delete cfg.tmdb;
+    const tvdbKey = val("tvdbKey");
+    const tvdbPin = val("tvdbPin");
+    if (tvdbKey) cfg.tvdb = { apiKey: tvdbKey, ...(tvdbPin ? { pin: tvdbPin } : {}) };
+    else {
+      if (tvdbPin) errors.push("TheTVDB: enter the API key together with the PIN.");
+      delete cfg.tvdb;
+    }
 
     // Filters: only values that differ from the defaults, so defaults can evolve.
     const f = {};
@@ -663,6 +672,7 @@
       "prowlarr",
       "easynews",
       "tmdb",
+      "tvdb",
       "lists",
       "listKeys",
       "anime",
@@ -1091,13 +1101,14 @@
     ].filter(Boolean);
     const filters = cfg.filters || {};
     const q = (filters.qualities || DEF.filters.qualities)[0] || "any";
+    const metadata = [cfg.tmdb?.apiKey ? "TMDB" : "", cfg.tvdb?.apiKey ? "TVDB" : ""].filter(Boolean).join("+");
     const list = $("summary");
     list.replaceChildren(
       summaryRow("Playback", active.length ? active.join(" → ") : "P2P (no debrid)"),
       summaryRow(
         "Sources",
         `${sources} public${indexers ? ` + ${indexers} indexer${indexers === 1 ? "" : "s"}` : ""}${
-          cfg.tmdb?.apiKey ? " · TMDB" : ""
+          metadata ? ` · ${metadata}` : ""
         }`,
       ),
       summaryRow("Catalogs", catalogs.join(", ")),

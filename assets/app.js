@@ -2137,7 +2137,7 @@
           <dt>Profile</dt><dd>${esc(config.name || (config.profile ? "Saved profile" : config.sealed ? "Sealed personal link" : config.hasCfg ? "Personal addon link" : "Default addon"))}</dd>
           <dt>Debrid</dt><dd>${providerHtml}</dd>
           <dt>Usenet indexers</dt><dd>${config.indexers.newznab} Newznab · ${config.indexers.torznab} Torznab · Prowlarr ${config.indexers.prowlarr ? "on" : "off"}</dd>
-          <dt>Extras</dt><dd>${[config.easynews ? "Easynews" : "", config.tmdb?.apiKey ? "TMDB" : "", config.library ? "Debrid library" : "", config.animeEnabled ? "Anime" : "", config.adultEnabled ? "Adult catalogs" : "", config.files?.hosters?.length ? `Host logins: ${config.files.hosters.map((h) => h.label).join(", ")}` : ""].filter(Boolean).join(" · ") || "Standard"}</dd>
+          <dt>Extras</dt><dd>${[config.easynews ? "Easynews" : "", config.tmdb?.apiKey ? "TMDB" : "", config.tvdb?.apiKey ? "TVDB" : "", config.library ? "Debrid library" : "", config.animeEnabled ? "Anime" : "", config.adultEnabled ? "Adult catalogs" : "", config.files?.hosters?.length ? `Host logins: ${config.files.hosters.map((h) => h.label).join(", ")}` : ""].filter(Boolean).join(" · ") || "Standard"}</dd>
           <dt>File index</dt><dd>${formatNumber(b.index.entries)} links · ${formatNumber(b.index.safe)} in safe search · updated ${esc(formatDate(b.index.updatedAt) || "—")}</dd>
           <dt>Key sharing</dt><dd>${b.shareServerKeys ? "Operator keys are shared only for gaps in your config (ADR 0002)" : "Your own keys only — this instance never lends accounts"}</dd>
         </dl>`

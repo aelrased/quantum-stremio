@@ -3,6 +3,7 @@ import type { HttpClient } from "../core/http.js";
 import { containsArabic, variants } from "../core/arabic.js";
 import { elcinemaNames } from "./elcinema.js";
 import { tmdbSearchTitles } from "./tmdb.js";
+import { tvdbSearchTitles } from "./tvdb.js";
 
 const BASE = "https://v3-cinemeta.strem.io";
 
@@ -135,12 +136,18 @@ async function catalog(
   }
 }
 
+export interface CinemetaSearchOptions {
+  tmdbApiKey?: string;
+  tvdbApiKey?: string;
+  tvdbPin?: string;
+}
+
 export async function searchCinemeta(
   http: HttpClient,
   type: MediaType,
   query: string,
   signal?: AbortSignal,
-  tmdbApiKey?: string,
+  options: CinemetaSearchOptions = {},
 ): Promise<AddonMeta[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -152,25 +159,35 @@ export async function searchCinemeta(
   };
   push(trimmed);
   if (containsArabic(trimmed)) {
-    // Cinemeta indexes Arabic works under their Latin/Franco names (or English translations), so
-    // ask TMDB first (fast, structured) and elCinema as fallback/background for the spellings.
+    // Cinemeta indexes Arabic works under Latin/Franco names or English translations. Series use
+    // TheTVDB first (better English titles), movies use TMDB first; elCinema is the fallback.
     const lookupOptions = { ...(signal ? { signal } : {}) };
     const warmEl = elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 0 });
-    const [tmdbNames, warmElNames] = await Promise.all([
+    const [tvdbNames, tmdbNames, warmElNames] = await Promise.all([
+      type === "series"
+        ? tvdbSearchTitles(http, trimmed, {
+            type,
+            ...lookupOptions,
+            waitMs: 900,
+            ...(options.tvdbApiKey ? { apiKey: options.tvdbApiKey } : {}),
+            ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
+          })
+        : Promise.resolve([]),
       tmdbSearchTitles(http, trimmed, {
         type,
         ...lookupOptions,
         waitMs: 900,
-        ...(tmdbApiKey ? { apiKey: tmdbApiKey } : {}),
+        ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
       }),
       warmEl,
     ]);
-    const hasTmdb = tmdbNames.length > 0;
+    const names = type === "series" && tvdbNames.length ? tvdbNames : tmdbNames;
+    const hasNames = names.length > 0;
     let elNames = warmElNames;
-    if (!hasTmdb && !warmElNames.length) {
+    if (!hasNames && !warmElNames.length) {
       elNames = await elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 900 });
     }
-    for (const name of tmdbNames) {
+    for (const name of names) {
       push(name);
       if (name.includes("-")) push(name.replace(/-/g, " "));
     }

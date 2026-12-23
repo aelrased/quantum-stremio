@@ -44,6 +44,8 @@ function warmArabicTitles(config: Config, http: HttpClient, meta: AddonMeta | un
     ...(imdbId ? { imdbId } : {}),
     ...(year !== undefined ? { year } : {}),
     ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+    ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+    ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
   }).catch(() => []);
 }
 
@@ -62,7 +64,11 @@ async function cinemetaForRelease(
   const key = cacheKey(["release-meta", q.type, q.title.toLowerCase(), q.year ?? 0]);
   return releaseMetaCache.getOrSet(key, 6 * 60 * 60_000, async () => {
     try {
-      const results = await searchCinemeta(deps.http, q.type, q.title, deps.signal, config.tmdb?.apiKey);
+      const results = await searchCinemeta(deps.http, q.type, q.title, deps.signal, {
+        ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
+        ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
+        ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),
+      });
       const wanted = normalizeText(q.title);
       const best = results.find((result) => {
         const name = normalizeText(result.name);

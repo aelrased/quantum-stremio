@@ -442,9 +442,11 @@ ${
         ${toggle("indexStreams", "File-host releases", "Rapidgator, Nitroflare and more from the public index, unlocked by your debrid account", true)}
       </div>
       <h3 class="subhead">Metadata search</h3>
-      <p class="hint">An optional TMDB v3 API key resolves Arabic titles to English/Latin aliases first, so searches find releases faster. Without it the local Arabic/Franco and elCinema lookups are used.</p>
+      <p class="hint">Optional API keys make Arabic searches faster: TMDB is used first for movies, TheTVDB for series (better English titles), with elCinema/local lookup as fallback.</p>
       <div class="fields-2">
         ${field("tmdbKey", "TMDB API key", secret("tmdbKey", "Optional TMDB v3 API key"), "Free key from themoviedb.org → Settings → API.")}
+        ${field("tvdbKey", "TheTVDB API key", secret("tvdbKey", "Optional TheTVDB v4 API key"), "Used first for series titles; free key from thetvdb.com.")}
+        ${field("tvdbPin", "TheTVDB subscriber PIN", secret("tvdbPin", "Optional PIN"), "Only when your TVDB key requires a subscriber PIN.")}
       </div>
     </section>
 

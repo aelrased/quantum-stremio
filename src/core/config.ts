@@ -19,6 +19,7 @@ import {
   type TorrentSourcesConfig,
   type TorznabIndexerConfig,
   type TmdbConfig,
+  type TvdbConfig,
   type WebAdultConfig,
   type WebdavConfig,
 } from "./types.js";
@@ -288,6 +289,13 @@ function normalizeTmdb(raw: unknown): TmdbConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const apiKey = cleanKey(raw.apiKey);
   return apiKey ? { apiKey } : undefined;
+}
+
+function normalizeTvdb(raw: unknown): TvdbConfig | undefined {
+  if (!isRecord(raw)) return undefined;
+  const apiKey = cleanKey(raw.apiKey);
+  const pin = cleanKey(raw.pin);
+  return apiKey ? { apiKey, ...(pin ? { pin } : {}) } : undefined;
 }
 
 function normalizeProwlarr(raw: unknown): ProwlarrConfig | undefined {
@@ -618,6 +626,8 @@ export function normalizeConfig(raw: unknown): Config {
   if (easynews) config.easynews = easynews;
   const tmdb = normalizeTmdb(input.tmdb);
   if (tmdb) config.tmdb = tmdb;
+  const tvdb = normalizeTvdb(input.tvdb);
+  if (tvdb) config.tvdb = tvdb;
   const lists = normalizeLists(input.lists);
   if (lists) config.lists = lists;
   const library = cleanBool(input.library);
@@ -706,6 +716,7 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
   if (config.prowlarr) out.prowlarr = true;
   if (config.easynews) out.easynews = true;
   if (config.tmdb?.apiKey) out.tmdb = true;
+  if (config.tvdb?.apiKey) out.tvdb = true;
   if (config.anime?.enabled === false) out.anime = false;
   if (config.adult?.tpdb) out.tpdb = true;
   if (config.adult?.fansdb) out.fansdb = true;
@@ -738,6 +749,8 @@ export interface ServerEnv {
   EASYNEWS_USERNAME?: string;
   EASYNEWS_PASSWORD?: string;
   TMDB_API_KEY?: string;
+  TVDB_API_KEY?: string;
+  TVDB_PIN?: string;
   TRAKT_CLIENT_ID?: string;
   MDBLIST_KEY?: string;
   NZB_INDEXERS?: string;
@@ -800,6 +813,9 @@ export function configFromEnv(env: ServerEnv = process.env as ServerEnv): Config
     raw.easynews = { username: env.EASYNEWS_USERNAME, password: env.EASYNEWS_PASSWORD };
   }
   if (env.TMDB_API_KEY) raw.tmdb = { apiKey: env.TMDB_API_KEY };
+  if (env.TVDB_API_KEY) {
+    raw.tvdb = { apiKey: env.TVDB_API_KEY, ...(env.TVDB_PIN ? { pin: env.TVDB_PIN } : {}) };
+  }
   if (env.NZB_INDEXERS) {
     try {
       const parsed = JSON.parse(env.NZB_INDEXERS);
@@ -902,6 +918,7 @@ export function withoutCredentials(config: Config): Config {
   delete out.prowlarr;
   delete out.easynews;
   delete out.tmdb;
+  delete out.tvdb;
   delete out.listKeys;
   if (config.adult) {
     const adult = { ...config.adult };
@@ -933,6 +950,8 @@ export function removeServerCredentials(config: Config, server: Config): Config 
       server.prowlarr?.key,
       server.easynews?.password,
       server.tmdb?.apiKey,
+      server.tvdb?.apiKey,
+      server.tvdb?.pin,
       server.listKeys?.trakt,
       server.listKeys?.mdblist,
       server.adult?.tpdb,
@@ -958,6 +977,8 @@ export function removeServerCredentials(config: Config, server: Config): Config 
   if (config.prowlarr && serverKeys.has(config.prowlarr.key)) delete out.prowlarr;
   if (config.easynews && serverKeys.has(config.easynews.password)) delete out.easynews;
   if (config.tmdb?.apiKey && serverKeys.has(config.tmdb.apiKey)) delete out.tmdb;
+  if (config.tvdb?.apiKey && serverKeys.has(config.tvdb.apiKey)) delete out.tvdb;
+  else if (config.tvdb?.pin && serverKeys.has(config.tvdb.pin)) delete out.tvdb;
   if (config.listKeys) {
     const keys = { ...config.listKeys };
     if (keys.trakt && serverKeys.has(keys.trakt)) delete keys.trakt;
@@ -1025,6 +1046,7 @@ export function effectiveConfig(config: Config, envConfig: Config): Config {
   if (!merged.prowlarr && envConfig.prowlarr) merged.prowlarr = envConfig.prowlarr;
   if (!merged.easynews && envConfig.easynews) merged.easynews = envConfig.easynews;
   if (!merged.tmdb && envConfig.tmdb) merged.tmdb = envConfig.tmdb;
+  if (!merged.tvdb && envConfig.tvdb) merged.tvdb = envConfig.tvdb;
   if (envConfig.listKeys) merged.listKeys = { ...envConfig.listKeys, ...(merged.listKeys ?? {}) };
   if (!merged.anime && envConfig.anime) merged.anime = envConfig.anime;
   if (!merged.files && envConfig.files) merged.files = envConfig.files;
