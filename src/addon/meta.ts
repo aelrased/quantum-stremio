@@ -8,10 +8,11 @@ import { hosterLabel } from "../sources/hosters/index.js";
 import { fetchCinemetaMeta, searchCinemeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { alternativeTitles } from "../meta/elcinema.js";
+import { resolveExternalId } from "../meta/external-id.js";
 import { posterQueryFor } from "../server/posters.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { sceneToMeta } from "./catalog.js";
-import { unpackReleaseMeta } from "./ids.js";
+import { parseStremioId, unpackReleaseMeta } from "./ids.js";
 import { unpackWebScene } from "../sources/adult/tpdb.js";
 import { proxyAddonImage } from "../core/images.js";
 
@@ -217,9 +218,21 @@ async function handleMetaInner(
     return meta ? { meta } : {};
   }
 
-  const meta = await fetchCinemetaMeta(deps.http, type, id, deps.signal);
-  warmArabicTitles(config, deps.http, meta);
-  return meta ? { meta } : {};
+  const { baseId } = parseStremioId(id);
+  if (baseId.startsWith("tt")) {
+    const meta = await fetchCinemetaMeta(deps.http, type, baseId, deps.signal);
+    warmArabicTitles(config, deps.http, meta);
+    return meta ? { meta } : {};
+  }
+  const resolved = await resolveExternalId(config, deps.http, type, baseId, {
+    ...(deps.signal ? { signal: deps.signal } : {}),
+    logger: deps.logger,
+  });
+  if (resolved.meta) {
+    warmArabicTitles(config, deps.http, resolved.meta);
+    return { meta: resolved.meta };
+  }
+  return {};
 }
 
 /** Meta handler that routes posters through the image proxy. */

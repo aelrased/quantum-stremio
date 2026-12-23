@@ -17,6 +17,7 @@ import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { alternativeTitles } from "../meta/elcinema.js";
+import { imdbIdInText, resolveExternalId } from "../meta/external-id.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { providerBadge } from "../debrid/types.js";
@@ -344,22 +345,54 @@ export async function handleStream(
       ...(type === "series" && fixed.parsed.episode !== undefined ? { episode: fixed.parsed.episode } : {}),
     };
   } else {
-    const meta = await fetchCinemetaMeta(deps.http, type, baseId, deps.signal);
+    // Stream requests can come from any installed catalog, not only Quantum's own/IMDb items:
+    // `tmdb:<id>`, Tarboosh's `tarboosh...-d<tmdb id>`, `mal:<id>`, or slug ids from Arabic
+    // catalogs. Resolve them to a searchable title/IMDb id first so Quantum still finds sources.
+    let meta: AddonMeta | undefined;
+    let imdbId: string | undefined;
+    let resolvedTitle: string | undefined;
+    let resolvedYear: number | undefined;
+    let resolvedAltTitles: string[] = [];
+    let resolvedExtraTerms: string[] = [];
+    let resolvedAdult = false;
+    let animeId: number | undefined;
+    const embeddedImdb = imdbIdInText(baseId);
+    if (baseId.startsWith("tt") || embeddedImdb) {
+      imdbId = embeddedImdb ?? baseId;
+      meta = await fetchCinemetaMeta(deps.http, type, imdbId, deps.signal);
+    } else {
+      const resolved = await resolveExternalId(config, deps.http, type, baseId, {
+        ...(deps.signal ? { signal: deps.signal } : {}),
+        logger: deps.logger,
+      });
+      meta = resolved.meta;
+      imdbId = resolved.imdbId;
+      resolvedTitle = resolved.title;
+      resolvedYear = resolved.year;
+      resolvedAltTitles = resolved.altTitles ?? [];
+      resolvedExtraTerms = resolved.extraTerms ?? [];
+      resolvedAdult = resolved.adult === true;
+      animeId = resolved.animeId;
+    }
     titleMeta = meta;
-    const title = meta?.name ?? baseId;
-    const year = metaYear(meta);
+    const title = meta?.name ?? resolvedTitle ?? baseId;
+    const year = metaYear(meta) ?? resolvedYear;
     // A visitor who opted into adult catalogs gets the adult pool searched for adult films and
     // series, not just the safe subset — otherwise an 18+ title shows no providers at all.
     const adultQuery =
-      adultEnabled(config) && ((meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title));
+      adultEnabled(config) &&
+      (resolvedAdult || (meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title));
     query = {
-      type,
+      type: animeId !== undefined ? (meta?.type ?? type) : type,
       title,
       ...(year ? { year } : {}),
       ...(adultQuery ? { adult: true } : {}),
       ...(season !== undefined ? { season } : {}),
       ...(episode !== undefined ? { episode } : {}),
-      ...(baseId.startsWith("tt") ? { imdbId: baseId } : {}),
+      ...(imdbId ? { imdbId } : {}),
+      ...(animeId !== undefined ? { anime: true, animeId } : {}),
+      ...(resolvedAltTitles.length ? { altTitles: resolvedAltTitles } : {}),
+      ...(resolvedExtraTerms.length ? { extraTerms: resolvedExtraTerms } : {}),
     };
   }
 
@@ -394,7 +427,8 @@ export async function handleStream(
       // cache in the background (also prefetched from the meta request), and search now.
       waitMs: 800,
     });
-    if (altTitles.length) query = { ...query, altTitles };
+    const mergedAltTitles = [...new Set([...(query.altTitles ?? []), ...altTitles])];
+    if (mergedAltTitles.length) query = { ...query, altTitles: mergedAltTitles };
   }
 
   const searchCtx = {
@@ -405,6 +439,17 @@ export async function handleStream(
     ...(deps.signal ? { signal: deps.signal } : {}),
   };
   let candidates = await runSearch(config, query, searchCtx);
+  // An R-18 title from another catalog can look mainstream to Cinemeta (no Adult genre, e.g.
+  // Pinoy R-18 films). When adult catalogs are opted in and the normal pool found nothing, try
+  // the adult pool with the same title before falling back to a trailer.
+  if (candidates.length === 0 && !query.adult && adultEnabled(config)) {
+    const adultQuery: SearchQuery = { ...query, adult: true };
+    const adultCandidates = await runSearch(config, adultQuery, searchCtx);
+    if (adultCandidates.length) {
+      query = adultQuery;
+      candidates = adultCandidates;
+    }
+  }
   // A file only on a host/provider the visitor lacks still gets a second chance: retry by the
   // file-name title when the first query came from a generic heading and found nothing.
   if (fixed?.hoster && candidates.length === 0) {

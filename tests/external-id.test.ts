@@ -1,0 +1,590 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { normalizeConfig } from "../src/core/config.js";
+import type { HttpClient, HttpOptions } from "../src/core/http.js";
+import { createLogger } from "../src/core/logger.js";
+import { handleStream } from "../src/addon/stream.js";
+import { buildManifest } from "../src/addon/manifest.js";
+import { parseStremioId } from "../src/addon/ids.js";
+import { buildServer } from "../src/server/app.js";
+import { parseMalId, parseTmdbTarget, titleFromCustomId, titleFromPackedAddonId } from "../src/meta/external-id.js";
+import { resetTmdbCache } from "../src/meta/tmdb.js";
+
+const logger = createLogger({ module: "test" });
+
+type FakeResponse = { json?: unknown; text?: string; status?: number };
+
+function fakeHttp(handler: (url: string, opts?: HttpOptions) => FakeResponse): HttpClient {
+  const json = async <T>(url: string, opts?: HttpOptions): Promise<T> => {
+    const result = handler(url, opts);
+    if (result.json === undefined) throw new Error(`unexpected json request: ${url}`);
+    return result.json as T;
+  };
+  const text = async (url: string) => {
+    const result = handler(url);
+    return {
+      status: result.status ?? 200,
+      headers: new Headers(),
+      body: result.text ?? JSON.stringify(result.json ?? {}),
+      url,
+    };
+  };
+  return {
+    json,
+    text,
+    buffer: async () => ({ data: Buffer.from(""), headers: new Headers(), status: 200 }),
+    raw: async (url: string) => {
+      const result = handler(url);
+      return new Response(result.text ?? JSON.stringify(result.json ?? {}), {
+        status: result.status ?? 200,
+      });
+    },
+  };
+}
+
+test("manifest accepts streams/meta for ids from other addon catalogs", () => {
+  const manifest = buildManifest("https://qntm.sh", normalizeConfig({}));
+  const stream = manifest.resources.find((resource) => typeof resource === "object" && resource.name === "stream");
+  const meta = manifest.resources.find((resource) => typeof resource === "object" && resource.name === "meta");
+  assert.ok(stream && typeof stream === "object");
+  assert.ok(meta && typeof meta === "object");
+  assert.equal(stream.idPrefixes, undefined);
+  assert.equal(meta.idPrefixes, undefined);
+  assert.equal(manifest.idPrefixes, undefined);
+});
+
+test("custom catalog ids keep their base id and parse standard episode suffixes", () => {
+  assert.deepEqual(parseStremioId("tmdb:307825"), { baseId: "tmdb:307825" });
+  assert.deepEqual(parseStremioId("tmdb:307825:1:2"), {
+    baseId: "tmdb:307825",
+    season: 1,
+    episode: 2,
+  });
+  assert.deepEqual(parseStremioId("tarboosh3939-d252791:1:1"), {
+    baseId: "tarboosh3939-d252791",
+    season: 1,
+    episode: 1,
+  });
+  assert.deepEqual(parseStremioId("tarboosh3939-d68569_s1e2"), {
+    baseId: "tarboosh3939-d68569",
+    season: 1,
+    episode: 2,
+  });
+  assert.deepEqual(parseStremioId("arabcity:akoam:movie:the-punisher-one-last-kill"), {
+    baseId: "arabcity:akoam:movie:the-punisher-one-last-kill",
+  });
+  assert.deepEqual(parseStremioId("quantum:a:tpdb:scenes:scene-1"), {
+    baseId: "quantum:a:tpdb:scenes:scene-1",
+  });
+});
+
+test("catalog id parsers extract TMDB, MAL and readable slug titles", () => {
+  assert.deepEqual(parseTmdbTarget("tmdb:307825", "movie"), { kind: "movie", id: 307825 });
+  assert.deepEqual(parseTmdbTarget("tmdb:tv:252791", "movie"), { kind: "tv", id: 252791 });
+  assert.deepEqual(parseTmdbTarget("tarboosh3939-d252791", "series"), { kind: "tv", id: 252791 });
+  assert.deepEqual(parseTmdbTarget("tmdb:movie:12345", "series"), { kind: "movie", id: 12345 });
+  assert.equal(parseTmdbTarget("quantum:a:tpdb:scenes:scene-1", "movie"), undefined);
+  assert.equal(parseMalId("mal:34572"), 34572);
+  assert.equal(parseMalId("tmdb:307825"), undefined);
+
+  assert.equal(
+    titleFromCustomId(
+      "arabcity:akoam:movie:the-punisher-one-last-kill:https%3A%2F%2Fakwam.com.co%2Fmovie%2F11087%2Fthe-punisher-one-last-kill",
+    ),
+    "the punisher one last kill",
+  );
+  assert.equal(
+    titleFromCustomId("arabcity:akoam:series:حلم-أشرف-الموسم-الثاني-مدبلج:https%3A%2F%2Fakwam.it%2Fseries%2F5103"),
+    "حلم أشرف",
+  );
+  assert.equal(
+    titleFromCustomId("krmzy:series~%D9%85%D8%B3%D9%84%D8%B3%D9%84-%D8%AD%D9%83%D8%A7%D9%8A%D8%AA%D9%86%D8%A7"),
+    "حكايتنا",
+  );
+  assert.equal(titleFromCustomId("tarboosh3939-d252791"), undefined);
+  assert.equal(titleFromCustomId("tmdb:307825"), undefined);
+  assert.equal(titleFromCustomId("mal:34572"), undefined);
+  assert.equal(titleFromCustomId("quantum:a:tpdb:scenes:scene-1"), undefined);
+});
+
+test("Tarboosh series id resolves through TMDB and offers Quantum streams", async () => {
+  resetTmdbCache();
+  const apibayQueries: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://api.themoviedb.org/3/tv/252791?")) {
+      return {
+        json: {
+          id: 252791,
+          name: "Lie",
+          original_name: "Yalan",
+          first_air_date: "2024-01-01",
+          external_ids: { imdb_id: "tt32345015" },
+          genres: [{ name: "Drama" }],
+        },
+      };
+    }
+    if (url.includes("/find/tt32345015?")) {
+      return {
+        json: { tv_results: [{ id: 252791, name: "Lie", original_name: "Yalan" }] },
+      };
+    }
+    if (url.includes("/tv/252791/alternative_titles")) {
+      return { json: { titles: [{ iso_3166_1: "TR", title: "Yalan" }] } };
+    }
+    if (url.includes("/tv/252791/translations")) {
+      return { json: { translations: [{ iso_639_1: "ar", data: { name: "الكذبة" } }] } };
+    }
+    if (url.includes("v3-cinemeta.strem.io/meta/series/tt32345015.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt32345015",
+            type: "series",
+            name: "Lie",
+            year: "2024",
+            releaseInfo: "2024",
+            genres: ["Drama"],
+          },
+        },
+      };
+    }
+    if (url.includes("apibay.org")) {
+      const q = new URL(url).searchParams.get("q") ?? "";
+      apibayQueries.push(q);
+      if (q.toLowerCase().includes("yalan")) {
+        return {
+          json: [
+            {
+              id: "1",
+              name: "Yalan.Arabic.Dubbed.S01E01.1080p.WEB-DL",
+              info_hash: "a".repeat(40),
+              seeders: "30",
+              size: "1200000000",
+              category: "205",
+            },
+          ],
+        };
+      }
+      return { json: [] };
+    }
+    return { json: {} };
+  });
+  const config = normalizeConfig({
+    tmdb: { apiKey: "TMDBKEY" },
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+  });
+  const result = await handleStream(config, "series", "tarboosh3939-d252791:1:1", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    apibayQueries.some((query) => query.toLowerCase().includes("yalan")),
+    JSON.stringify(apibayQueries),
+  );
+  assert.ok(result.streams.some((stream) => stream.infoHash === "a".repeat(40)));
+});
+
+test("an adult catalog id from another addon with a readable slug finds adult streams", async () => {
+  const previous = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const apibayQueries: string[] = [];
+    const http = fakeHttp((url) => {
+      if (url.includes("apibay.org")) {
+        const q = new URL(url).searchParams.get("q") ?? "";
+        apibayQueries.push(q);
+        return {
+          json: [
+            {
+              id: "2",
+              name: "Some.Scene.Title.2026.XXX.1080p.WEB-DL",
+              info_hash: "b".repeat(40),
+              seeders: "20",
+              size: "900000000",
+              category: "500",
+            },
+          ],
+        };
+      }
+      return { json: {} };
+    });
+    const config = normalizeConfig({
+      adult: { enabled: true, web: { enabled: false } },
+      torrent: {
+        apibay: true,
+        knaben: false,
+        bitsearch: false,
+        yts: false,
+        eztv: false,
+        torrentscsv: false,
+        nyaa: false,
+        archive: false,
+      },
+      files: { enabled: false },
+    });
+    const result = await handleStream(config, "movie", "pornrips:Some-Scene-Title", {
+      http,
+      logger,
+      baseUrl: "https://qntm.sh",
+    });
+    assert.ok(
+      apibayQueries.some((query) => /some scene title/i.test(query)),
+      JSON.stringify(apibayQueries),
+    );
+    assert.ok(result.streams.some((stream) => stream.infoHash === "b".repeat(40)));
+  } finally {
+    if (previous === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = previous;
+  }
+});
+
+test("a readable Arabic catalog slug resolves through Cinemeta and searches releases", async () => {
+  const apibayQueries: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/catalog/")) {
+      return {
+        json: {
+          metas: [
+            {
+              id: "tt3766354",
+              type: "movie",
+              name: "The Equalizer",
+              year: "2014",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt3766354.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt3766354",
+            type: "movie",
+            name: "The Equalizer",
+            year: "2014",
+            genres: ["Action"],
+          },
+        },
+      };
+    }
+    if (url.includes("elcinema.com")) return { status: 404, text: "" };
+    if (url.includes("apibay.org")) {
+      const q = new URL(url).searchParams.get("q") ?? "";
+      apibayQueries.push(q);
+      if (q.toLowerCase().includes("equalizer")) {
+        return {
+          json: [
+            {
+              id: "3",
+              name: "The.Equalizer.2014.1080p.BluRay.x264-GRP",
+              info_hash: "c".repeat(40),
+              seeders: "100",
+              size: "2000000000",
+              category: "207",
+            },
+          ],
+        };
+      }
+      return { json: [] };
+    }
+    return { json: {} };
+  });
+  const config = normalizeConfig({
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+  });
+  const result = await handleStream(
+    config,
+    "movie",
+    "arabcity:akoam:movie:the-equalizer:https%3A%2F%2Fakwam.com.co%2Fmovie%2F1%2Fthe-equalizer",
+    { http, logger, baseUrl: "https://qntm.sh" },
+  );
+  assert.ok(
+    apibayQueries.some((query) => query.toLowerCase().includes("equalizer")),
+    JSON.stringify(apibayQueries),
+  );
+  assert.ok(result.streams.some((stream) => stream.infoHash === "c".repeat(40)));
+});
+
+test("packed jstrm/jstrg and porndb ids resolve to adult searches", async () => {
+  const packed =
+    "eyJoIjoiODU2OTRhYTliNDMxZjRiODZjOTJhMWQ2OTI5NzRjN2M0YThjYjE3ZiIsInQiOiJCYW5nQnJvc0NsaXBzIDI2IDEyIDIyIEthbGkgUm9zZXMgWFhYIDIxNjBwIE1QNC1XUkIgW1hDXSIsInUiOiJodHRwczovL3RoZWhpZGRlbmJheS5jb20vdG9ycmVudC84NTQyNzAwMC9CYW5nQnJvc0NsaXBzXzI2XzEyXzIyX0thbGlfUm9zZXNfWFhYXzIxNjBwX01QNC1XUkJfW1hDXSIsInciOiJoaWRkZW5iYXkiLCJkIjoiaHR0cHM6Ly90aGVoaWRkZW5iYXkuY29tL3RvcnJlbnQvODU0MjcwMDAvQmFuZ0Jyb3NDbGlwc18yNl8xMl8yMl9LYWxpX1Jvc2VzX1hYWF8yMTYwcF9NUDQtV1JCX1tYQ10ifQ";
+  assert.match(titleFromPackedAddonId(`jstrm:${packed}`) ?? "", /Kali Roses/);
+  const packList = Buffer.from(
+    JSON.stringify([
+      { h: "abc", t: "MagicMirror.26.12.21.1080p" },
+      { h: "def", t: "MagicMirror.26.12.21.720p" },
+    ]),
+    "utf8",
+  ).toString("base64url");
+  assert.match(titleFromPackedAddonId(`jstrg:${packList}`) ?? "", /MagicMirror/);
+
+  const apibayQueries: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url === "https://api.theporndb.net/scenes/11984310") {
+      return {
+        json: {
+          data: {
+            id: 11984310,
+            uuid: "scene-uuid",
+            title: "Test Scene",
+            date: "2026-01-02",
+            performers: [{ name: "Alex" }, { name: "Sam" }],
+            site: { name: "Studio" },
+            tags: [{ name: "Tag One" }],
+          },
+        },
+      };
+    }
+    if (url.includes("apibay.org")) {
+      const q = new URL(url).searchParams.get("q") ?? "";
+      apibayQueries.push(q);
+      return {
+        json: [
+          {
+            id: "4",
+            name: "Test.Scene.2026.XXX.1080p.WEB-DL",
+            info_hash: "d".repeat(40),
+            seeders: "12",
+            size: "800000000",
+            category: "500",
+          },
+        ],
+      };
+    }
+    return { json: {} };
+  });
+  const config = normalizeConfig({
+    adult: { enabled: true, tpdb: "TPDBKEY", web: { enabled: false } },
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+  });
+  const result = await handleStream(config, "movie", "porndb:11984310", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    apibayQueries.some((query) => /test scene/i.test(query)),
+    JSON.stringify(apibayQueries),
+  );
+  assert.ok(result.streams.some((stream) => stream.infoHash === "d".repeat(40)));
+});
+
+test("adult catalog types like Porn are accepted by the stream route", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("api.theporndb.net/scenes/77777777")) {
+      return { json: { data: { id: 77777777, title: "Route Scene", performers: [], tags: [] } } };
+    }
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "5",
+            name: "Route.Scene.2026.XXX.1080p.WEB-DL",
+            info_hash: "e".repeat(40),
+            seeders: "11",
+            size: "700000000",
+            category: "500",
+          },
+        ],
+      };
+    }
+    return { json: {} };
+  });
+  const app = buildServer({
+    http,
+    logger,
+    shareServerKeys: true,
+    envConfig: normalizeConfig({
+      adult: { enabled: true, tpdb: "TPDBKEY", web: { enabled: false } },
+      torrent: {
+        apibay: true,
+        knaben: false,
+        bitsearch: false,
+        yts: false,
+        eztv: false,
+        torrentscsv: false,
+        nyaa: false,
+        archive: false,
+      },
+      files: { enabled: false },
+    }),
+  });
+  try {
+    const res = await app.inject({ method: "GET", url: "/stream/Porn/porndb:77777777.json" });
+    assert.equal(res.statusCode, 200);
+    assert.ok(
+      res.json().streams.some((stream: { infoHash?: string }) => stream.infoHash === "e".repeat(40)),
+      JSON.stringify(res.json()),
+    );
+    const manifest = (await app.inject({ method: "GET", url: "/manifest.json" })).json();
+    assert.ok(manifest.types.includes("Porn"));
+    const streamResource = manifest.resources.find((resource: { name: string }) => resource.name === "stream");
+    assert.ok(streamResource.types.includes("Porn"));
+  } finally {
+    await app.close();
+  }
+});
+
+test("R-18 catalog films fall back to the adult pool when adult is enabled", async () => {
+  const previous = process.env.YTDLP_PATH;
+  process.env.YTDLP_PATH = "/bin/false";
+  try {
+    const http = fakeHttp((url) => {
+      if (url.includes("v3-cinemeta.strem.io/meta/movie/tt52967850.json")) {
+        return {
+          json: {
+            meta: {
+              id: "tt52967850",
+              type: "movie",
+              name: "Jugjugan With VMX Babes",
+              year: "2026",
+              genres: ["Comedy"],
+            },
+          },
+        };
+      }
+      if (url.includes("apibay.org")) {
+        return {
+          json: [
+            {
+              id: "6",
+              name: "Jugjugan.With.VMX.Babes.2026.XXX.1080p.WEB-DL",
+              info_hash: "f".repeat(40),
+              seeders: "15",
+              size: "900000000",
+              category: "500",
+            },
+          ],
+        };
+      }
+      return { json: {} };
+    });
+    const config = normalizeConfig({
+      adult: { enabled: true, web: { enabled: false } },
+      torrent: {
+        apibay: true,
+        knaben: false,
+        bitsearch: false,
+        yts: false,
+        eztv: false,
+        torrentscsv: false,
+        nyaa: false,
+        archive: false,
+      },
+      files: { enabled: false },
+    });
+    const result = await handleStream(config, "movie", "tt52967850", {
+      http,
+      logger,
+      baseUrl: "https://qntm.sh",
+    });
+    assert.ok(result.streams.some((stream) => stream.infoHash === "f".repeat(40)));
+  } finally {
+    if (previous === undefined) delete process.env.YTDLP_PATH;
+    else process.env.YTDLP_PATH = previous;
+  }
+});
+
+test("TMDB ids still resolve from the public page when no API key is configured", async () => {
+  resetTmdbCache();
+  const html = `<!doctype html><html><head>
+    <title>Lie (TV Series 2024) — The Movie Database (TMDB)</title>
+    <meta property="og:title" content="Lie">
+    <meta property="og:url" content="https://www.themoviedb.org/tv/252791-yalan">
+    <link rel="canonical" href="https://www.themoviedb.org/tv/252791-yalan">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"TVSeries","name":"Lie","description":"A lie.","genre":["Drama"],"startDate":"2024-04-26T00:00:00.000Z","sameAs":["https://www.imdb.com/title/tt32345015"],"image":"https://image.tmdb.org/t/p/w500/poster.jpg"}</script>
+  </head><body></body></html>`;
+  const apibayQueries: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://www.themoviedb.org/tv/252791")) return { text: html, status: 200 };
+    if (url.includes("v3-cinemeta.strem.io/meta/series/tt32345015.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt32345015",
+            type: "series",
+            name: "Lie",
+            year: "2024",
+            genres: ["Drama"],
+          },
+        },
+      };
+    }
+    if (url.includes("elcinema.com")) return { status: 404, text: "" };
+    if (url.includes("apibay.org")) {
+      const q = new URL(url).searchParams.get("q") ?? "";
+      apibayQueries.push(q);
+      if (q.toLowerCase().includes("yalan")) {
+        return {
+          json: [
+            {
+              id: "7",
+              name: "Yalan.S01E01.1080p.WEB-DL",
+              info_hash: "1".repeat(40),
+              seeders: "25",
+              size: "1000000000",
+              category: "205",
+            },
+          ],
+        };
+      }
+      return { json: [] };
+    }
+    return { json: {} };
+  });
+  const config = normalizeConfig({
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+  });
+  const result = await handleStream(config, "series", "tarboosh3939-d252791:1:1", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    apibayQueries.some((query) => query.toLowerCase().includes("yalan")),
+    JSON.stringify(apibayQueries),
+  );
+  assert.ok(result.streams.some((stream) => stream.infoHash === "1".repeat(40)));
+});

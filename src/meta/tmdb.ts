@@ -18,6 +18,7 @@ const REQUEST_TIMEOUT_MS = 3_500;
 const TOTAL_TIMEOUT_MS = 5_000;
 
 const namesCache = createCache<string[]>({ max: 600, ttlMs: 6 * 60 * 60_000 });
+const detailsCache = createCache<TmdbDetails | undefined>({ max: 500, ttlMs: 6 * 60 * 60_000 });
 
 export interface TmdbLookupOptions {
   title: string;
@@ -70,6 +71,7 @@ export function tmdbApiKey(): string | undefined {
 /** Test hook. */
 export function resetTmdbCache(): void {
   namesCache.clear();
+  detailsCache.clear();
 }
 
 async function lookupCached(
@@ -219,6 +221,198 @@ export async function tmdbAlternativeTitles(http: HttpClient, options: TmdbLooku
       alt.status === "fulfilled" ? alt.value : undefined,
       translations.status === "fulfilled" ? translations.value : undefined,
     );
+  });
+}
+
+interface TmdbDetailsResponse extends TmdbTitle {
+  overview?: string;
+  genres?: Array<{ name?: string }>;
+  adult?: boolean;
+  imdb_id?: string;
+  external_ids?: { imdb_id?: string };
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+}
+
+export interface TmdbDetails {
+  title: string;
+  originalTitle?: string;
+  year?: number;
+  imdbId?: string;
+  genres: string[];
+  overview?: string;
+  poster?: string;
+  background?: string;
+  adult: boolean;
+}
+
+function tmdbImage(path: string | null | undefined, size: "w500" | "w1280"): string | undefined {
+  const trimmed = path?.trim();
+  return trimmed ? `https://image.tmdb.org/t/p/${size}/${trimmed.replace(/^\/+/, "")}` : undefined;
+}
+
+function tmdbPageMeta(html: string): TmdbDetails | undefined {
+  let title: string | undefined;
+  let originalTitle: string | undefined;
+  let year: number | undefined;
+  let imdbId: string | undefined;
+  let overview: string | undefined;
+  let poster: string | undefined;
+  let background: string | undefined;
+  let adult = false;
+  let genres: string[] = [];
+  for (const match of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(match[1] ?? "") as Record<string, unknown> | Array<Record<string, unknown>>;
+      const rows = Array.isArray(parsed) ? parsed : [parsed];
+      for (const row of rows) {
+        const type = String(row["@type"] ?? "");
+        if (!/^(?:TVSeries|Movie|TVMiniSeries)$/i.test(type)) continue;
+        const rawName = typeof row.name === "string" ? row.name.trim() : "";
+        if (rawName) title = rawName;
+        if (typeof row.description === "string" && row.description.trim()) overview = row.description.trim();
+        if (typeof row.image === "string" && /^https?:\/\//i.test(row.image)) poster = row.image;
+        const date =
+          typeof row.startDate === "string"
+            ? row.startDate
+            : typeof row.dateCreated === "string"
+              ? row.dateCreated
+              : "";
+        const yearMatch = date.match(/^(\d{4})/);
+        if (yearMatch?.[1]) year = Number(yearMatch[1]);
+        const genreValue = row.genre;
+        if (Array.isArray(genreValue)) {
+          genres = genreValue
+            .filter((name): name is string => typeof name === "string" && Boolean(name.trim()))
+            .slice(0, 8);
+        } else if (typeof genreValue === "string" && genreValue.trim()) {
+          genres = [genreValue.trim()];
+        }
+        const sameAs = Array.isArray(row.sameAs) ? row.sameAs : typeof row.sameAs === "string" ? [row.sameAs] : [];
+        for (const value of sameAs) {
+          if (typeof value !== "string") continue;
+          const imdb = value.match(/imdb\.com\/title\/(tt\d+)/i);
+          if (imdb?.[1]) imdbId = imdb[1].toLowerCase();
+        }
+        if (/^(?:adult|erotic|erotica)$/i.test(String((row as { contentRating?: unknown }).contentRating ?? "")))
+          adult = true;
+        if (genres.some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre))) adult = true;
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks; the page title below is still useful.
+    }
+  }
+  if (!title) {
+    const og = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i);
+    if (og?.[1]) title = og[1].trim();
+  }
+  if (!title) {
+    const pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+    if (pageTitle) title = pageTitle.replace(/\s*\([^)]*\d{4}[^)]*\)[\s\S]*$/i, "").trim();
+  }
+  if (!title) return undefined;
+  if (!imdbId) {
+    const imdb = html.match(/https?:\/\/(?:www\.)?imdb\.com\/title\/(tt\d+)/i);
+    if (imdb?.[1]) imdbId = imdb[1].toLowerCase();
+  }
+  if (!year) {
+    const yearMatch = html.match(/<title[^>]*>[^<]*\((?:[^)]*?)((?:19|20)\d{2})[^)]*\)/i);
+    if (yearMatch?.[1]) year = Number(yearMatch[1]);
+  }
+  const canonical =
+    html.match(/rel=["']canonical["'][^>]*href=["'][^"']*\/(?:tv|movie)\/\d+-([^"?#]+)/i) ??
+    html.match(/property=["']og:url["'][^>]*content=["'][^"']*\/(?:tv|movie)\/\d+-([^"?#]+)/i);
+  if (canonical?.[1]) {
+    try {
+      const slugTitle = decodeURIComponent(canonical[1]).replace(/[-_]+/g, " ").trim();
+      if (slugTitle && slugTitle.toLowerCase() !== title.toLowerCase()) originalTitle = slugTitle;
+    } catch {
+      // Keep the page title only.
+    }
+  }
+  return {
+    title,
+    ...(originalTitle ? { originalTitle } : {}),
+    ...(year ? { year } : {}),
+    ...(imdbId ? { imdbId } : {}),
+    genres,
+    ...(overview ? { overview: overview.slice(0, 2000) } : {}),
+    ...(poster ? { poster } : {}),
+    ...(background ? { background } : {}),
+    adult,
+  };
+}
+
+/**
+ * One work by its TMDB id: used when another addon's catalog item embeds a TMDB id (e.g. the
+ * `tmdb:<id>` addon or Tarboosh's `...-d<tmdb id>` series ids) instead of a Cinemeta IMDb id.
+ * Uses the TMDB API when a key is configured, and falls back to the public TMDB page (which
+ * carries the same title/year/IMDb link) so ids resolve even without a key.
+ */
+export async function tmdbMetaById(
+  http: HttpClient,
+  options: { id: number; type: MediaType; apiKey?: string; signal?: AbortSignal },
+): Promise<TmdbDetails | undefined> {
+  const apiKey = options.apiKey?.trim() || tmdbApiKey();
+  const id = Math.trunc(options.id);
+  if (!Number.isFinite(id) || id <= 0) return undefined;
+  const kind = options.type === "series" ? "tv" : "movie";
+  const key = cacheKey(["tmdb-meta", kind, id]);
+  return detailsCache.getOrSet(key, 6 * 60 * 60_000, async () => {
+    const deadline = options.signal
+      ? AbortSignal.any([AbortSignal.timeout(TOTAL_TIMEOUT_MS), options.signal])
+      : AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+    if (apiKey) {
+      try {
+        const data = await http.json<TmdbDetailsResponse>(
+          `${BASE}/${kind}/${id}?api_key=${encodeURIComponent(apiKey)}&language=en-US&append_to_response=external_ids`,
+          { timeoutMs: REQUEST_TIMEOUT_MS, retries: 0, signal: deadline },
+        );
+        const title =
+          (kind === "tv" ? data.name : data.title)?.trim() ||
+          (kind === "tv" ? data.original_name : data.original_title)?.trim();
+        if (title) {
+          const originalTitle = (kind === "tv" ? data.original_name : data.original_title)?.trim() || undefined;
+          const date = (kind === "tv" ? data.first_air_date : data.release_date)?.trim();
+          const yearMatch = date?.match(/^(\d{4})/);
+          const rawImdb = data.imdb_id?.trim() || data.external_ids?.imdb_id?.trim();
+          const imdbId = rawImdb && /^tt\d+$/i.test(rawImdb) ? rawImdb.toLowerCase() : undefined;
+          const genres = (data.genres ?? [])
+            .map((genre) => genre.name?.trim())
+            .filter((name): name is string => Boolean(name))
+            .slice(0, 8);
+          const poster = tmdbImage(data.poster_path, "w500");
+          const background = tmdbImage(data.backdrop_path, "w1280");
+          return {
+            title,
+            ...(originalTitle ? { originalTitle } : {}),
+            ...(yearMatch?.[1] ? { year: Number(yearMatch[1]) } : {}),
+            ...(imdbId ? { imdbId } : {}),
+            genres,
+            ...(data.overview?.trim() ? { overview: data.overview.trim().slice(0, 2000) } : {}),
+            ...(poster ? { poster } : {}),
+            ...(background ? { background } : {}),
+            adult: data.adult === true || genres.some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre)),
+          };
+        }
+      } catch {
+        // Fall through to the public page below.
+      }
+    }
+    try {
+      const response = await http.text(`https://www.themoviedb.org/${kind}/${id}?language=en-US`, {
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        retries: 0,
+        headers: { accept: "text/html" },
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      if (response.status >= 200 && response.status < 300 && response.body) {
+        return tmdbPageMeta(response.body);
+      }
+    } catch {
+      // No metadata source could resolve this id.
+    }
+    return undefined;
   });
 }
 

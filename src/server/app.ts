@@ -218,7 +218,13 @@ function parseExtra(req: FastifyRequest): CatalogExtra {
 }
 
 function asMediaType(value: string): MediaType | undefined {
-  return value === "movie" || value === "series" ? value : undefined;
+  const lower = value.trim().toLowerCase();
+  if (lower === "movie" || lower === "series") return lower;
+  // Adult addons (e.g. TPB Porn) use `Porn` as their catalog type; Quantum treats its entries
+  // as films so their ids can be resolved like any other movie catalog item.
+  if (lower === "porn" || lower === "adult" || lower === "xxx" || lower === "other") return "movie";
+  if (lower === "tv" || lower === "anime") return "series";
+  return undefined;
 }
 
 function sendJson(reply: FastifyReply, body: unknown): void {
