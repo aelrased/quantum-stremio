@@ -81,7 +81,8 @@ All notable changes to this project are documented here. The format is based on
   debrid cache-check budget is 1.5 s, and known non-Arabic/Turkish works skip the alternative-title
   lookup entirely. No-key profiles read TMDB's public `/titles` page for release-friendly
   transliterations (`Tale' Nazel`), and NZB Atlas pages are cached for five minutes with one fast
-  TV-search attempt before the free-text fallback.
+  TV-search attempt before the free-text fallback; inside a fallback pair, a slow sibling query is
+  aborted as soon as the other returns a relevant release.
 
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so

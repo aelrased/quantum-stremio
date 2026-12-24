@@ -1516,6 +1516,58 @@ test("Newznab/Atlas ignores unrelated free-text hits and strips apostrophes from
   );
 });
 
+test("Newznab/Atlas does not let a slow sibling title block a relevant fallback", async () => {
+  const hitXml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+    <title>Tale.Nazel.El.Hob.Elli.Kan.S01E03.2160p.SHAHID.WEB-DL.MULTI.AAC2.0.H.265-POWER.mkv</title>
+    <guid>nzb-talea-3</guid>
+    <link>https://nzbatlas.com/getnzb/talea-3.nzb</link>
+    <category>5000</category>
+  </item></channel></rss>`;
+  const emptyXml = `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`;
+  const http: HttpClient = {
+    async json() {
+      throw new Error("unexpected json");
+    },
+    async text(url) {
+      const parsed = new URL(url);
+      const q = parsed.searchParams.get("q") ?? "";
+      if (parsed.searchParams.get("t") === "tvsearch") {
+        return { status: 200, headers: new Headers(), body: emptyXml, url };
+      }
+      if (q.includes("El Hob Elli Kan")) return new Promise(() => {});
+      return { status: 200, headers: new Headers(), body: q === "Tale Nazel S01E03" ? hitXml : emptyXml, url };
+    },
+    async buffer() {
+      return { data: Buffer.from(""), headers: new Headers(), status: 200 };
+    },
+    async raw() {
+      return new Response("");
+    },
+  };
+  const source = createNewznabSource({ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" });
+  const rows = await Promise.race([
+    source.search(
+      {
+        type: "series",
+        title: "Up and Down",
+        year: 2026,
+        season: 1,
+        episode: 3,
+        altTitles: ["Tale' Nazel: El Hob Elli Kan", "Tale' Nazel"],
+        arabicAudio: true,
+      },
+      ctx(http),
+      10,
+    ),
+    new Promise<never>((_, reject) => {
+      const timer = setTimeout(() => reject(new Error("slow sibling title blocked the fallback")), 1_000);
+      timer.unref?.();
+    }),
+  ]);
+  assert.equal(rows.length, 1);
+  assert.match(rows[0]?.title ?? "", /S01E03/);
+});
+
 test("Newznab/Atlas finds dubbed series episodes via free-text SxxEyy when tvsearch is empty", async () => {
   const requests: Array<{ q: string; t: string }> = [];
   const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>

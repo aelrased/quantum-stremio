@@ -303,16 +303,32 @@ export function createNewznabSource(indexer: {
         for (let index = 0; index < fallbackQueries.length; index += 2) {
           if (deadline.signal.aborted || ctx.signal?.aborted) break;
           const batch = fallbackQueries.slice(index, index + 2);
-          const settled = await Promise.allSettled(
-            batch.map((fallbackTitle) => searchOne({ titleQuery: fallbackTitle, generic: true }, deadline.signal)),
-          );
-          const rows = settled
-            .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
-            .filter(
-              (candidate) =>
-                titleMatches(matchBases, candidate.title) &&
-                timingMatches(parseReleaseTiming(candidate.title), query.season, query.episode, query.year),
-            );
+          const isRelevant = (candidate: Candidate) =>
+            titleMatches(matchBases, candidate.title) &&
+            timingMatches(parseReleaseTiming(candidate.title), query.season, query.episode, query.year);
+          const rows = await new Promise<Candidate[]>((resolve) => {
+            const local = new AbortController();
+            const signal = AbortSignal.any([local.signal, deadline.signal]);
+            let left = batch.length;
+            let settled = false;
+            const finish = (value: Candidate[]) => {
+              if (settled) return;
+              settled = true;
+              local.abort();
+              resolve(value);
+            };
+            for (const fallbackTitle of batch) {
+              searchOne({ titleQuery: fallbackTitle, generic: true }, signal)
+                .then((found) => {
+                  const relevant = found.filter(isRelevant);
+                  if (relevant.length) finish(relevant);
+                  else if (--left === 0) finish([]);
+                })
+                .catch(() => {
+                  if (--left === 0) finish([]);
+                });
+            }
+          });
           if (rows.length && addRows(rows)) break;
           if (out.length) break;
         }
