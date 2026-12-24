@@ -569,6 +569,44 @@ test("NZB Atlas movies fall back to a bare Easynews title when the release year 
   assert.match(resolved.url, /members\.easynews\.com\/dl\/auto\/443\/h-feel-bare\.mkv/);
 });
 
+test("NZB Atlas releases fall back to Easynews NNTP when the web index has no copy", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const { openEasynewsNntpToken } = await import("../src/sources/easynews-nntp.js");
+  const title = "Tale.Nazel.El.Hob.Elli.Kan.S01E03.1080p.SHAHID.WEB-DL.MULTI.AAC2.0.H.264-POWER.mkv";
+  const nzb = {
+    key: "nzb:talea",
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "nzb" as const,
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/9f14452186057863625fed045dcc47cd.nzb&i=8035",
+    size: 1_400_000_000,
+  };
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://members.easynews.com/")) return { json: { data: [] } };
+    if (url.includes("api.torbox.app"))
+      throw new Error("TorBox should not be called when Easynews NNTP is the fallback");
+    return {};
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    debrid: { torbox: "TB-ESSENTIAL" },
+  });
+  const resolved = await resolveCandidate(
+    config,
+    nzb as never,
+    { type: "series", title: "Up and Down", season: 1, episode: 3 },
+    { http, logger, baseUrl: "https://qntm.sh" },
+  );
+  assert.match(resolved.url, /^https:\/\/qntm\.sh\/n\//);
+  const token = resolved.url.slice("https://qntm.sh/n/".length);
+  const payload = openEasynewsNntpToken(token);
+  assert.equal(payload.p, "en");
+  assert.equal(payload.k.nzbUrl, nzb.nzbUrl);
+  assert.equal(payload.q.episode, 3);
+});
+
 test("NZB Atlas releases missing by exact name still fall back to the closest Easynews episode", async () => {
   const { resolveCandidate } = await import("../src/pipeline/resolve.js");
   const title = "Al.Hayba.S01E01.1080p.NF.WEB-DL.DDP2.0.x264-KAiZEN.1832718548.mkv";

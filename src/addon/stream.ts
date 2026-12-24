@@ -598,11 +598,16 @@ export async function handleStream(
     });
     if (library.length) {
       const ranked = rankCandidates([...candidates, ...library], query, config);
-      const libraryKeys = new Set(library.map((candidate) => candidate.key));
-      candidates = [
-        ...ranked.filter((candidate) => libraryKeys.has(candidate.key)),
-        ...ranked.filter((candidate) => !libraryKeys.has(candidate.key)),
-      ];
+      const existingKeys = new Set(candidates.map((candidate) => candidate.key));
+      // Keep Usenet/Easynews results they found first; cached library releases stay below as a
+      // fallback for plans where the Usenet article cannot be fetched.
+      candidates =
+        candidates.length > 0
+          ? [
+              ...ranked.filter((candidate) => existingKeys.has(candidate.key)),
+              ...ranked.filter((candidate) => !existingKeys.has(candidate.key)),
+            ]
+          : ranked;
     }
   }
 

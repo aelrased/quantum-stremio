@@ -35,6 +35,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Easynews NNTP fallback for Atlas NZBs:** if an NZB Atlas/Newznab release is missing from the
+  Easynews web search index, Quantum reads the NZB, selects the matching video file and streams its
+  yEnc segments through the visitor's Easynews NNTP account with HTTP Range support. Atlas releases
+  such as `طالع نازل` now play through Easynews even on debrid plans without Usenet downloads.
 - **Cached debrid library fallback:** when a stream search finds no playable result or only Usenet
   releases (for example on TorBox plans without Usenet and titles missing from Easynews), Quantum
   reads the visitor's own debrid library as a read-only fallback. Season packs are matched down to

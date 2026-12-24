@@ -11,6 +11,7 @@ import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, resolveHoster } from "../sources/hosters/index.js";
 import { webdavAuthHeaders } from "../sources/files/webdav.js";
 import { easynewsAuth, findEasynewsRelease, isEasynewsUrl } from "../sources/easynews.js";
+import { easynewsNntpUrl } from "../sources/easynews-nntp.js";
 
 export interface ResolveContext {
   http: HttpClient;
@@ -99,6 +100,14 @@ export async function resolveCandidate(
         headers: easynewsAuth(config.easynews),
         filename: candidate.title,
         ...(easy.size ? { size: easy.size } : {}),
+      };
+    }
+    // The release is not in Easynews' web search index, but its Usenet articles may still be
+    // available over the account's NNTP access. Stream them through a local Range endpoint.
+    if (!candidate.adult && candidate.nzbUrl) {
+      return {
+        url: easynewsNntpUrl(ctx.baseUrl, config, candidate, query),
+        filename: candidate.title,
       };
     }
   }
