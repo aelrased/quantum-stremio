@@ -55,7 +55,7 @@ test("custom stream templates from Configure override the built-in layout", () =
   assert.match(out.title, /^Bluray · 2 GB · ⇄ 500$/);
 });
 
-test("NZB cards name a Usenet-capable provider instead of Real-Debrid", () => {
+test("NZB cards carry the Usenet badge instead of a debrid provider badge", () => {
   const nzb: Candidate = {
     key: "nzb:1",
     title: "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv",
@@ -83,9 +83,8 @@ test("NZB cards name a Usenet-capable provider instead of Real-Debrid", () => {
     "Quantum 1080p",
     "old",
   );
-  assert.match(out.name, /❌ Not ready/);
-  assert.match(out.name, /🛰 TB/, "the NZB card is labelled with TorBox");
-  assert.ok(!/🛰 RD/.test(out.name), "Real-Debrid is not a Usenet provider");
+  assert.match(out.name, /🛰 Usenet/, "the NZB card carries the Usenet badge");
+  assert.ok(!/🛰 (?:RD|TB|OC)/.test(out.name), "the NZB card does not pretend to come from a debrid provider");
 });
 
 test("stream templates round-trip through the addon config and appear on Configure", () => {

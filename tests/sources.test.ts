@@ -411,6 +411,58 @@ test("NZB Atlas releases resolve through Easynews when TorBox cannot fetch Usene
   );
 });
 
+test("NZB stream and download cards carry the Usenet badge instead of TB/RD", async () => {
+  const { handleStream } = await import("../src/addon/stream.js");
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt0051390.json")) {
+      return {
+        json: {
+          meta: { id: "tt0051390", type: "movie", name: "Cairo Station", year: "1958", runtime: "1h 17min" },
+        },
+      };
+    }
+    if (url.startsWith("https://nzbatlas.com/api")) {
+      return {
+        text: `<?xml version="1.0"?><rss version="2.0"><channel><item>
+          <title>Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv</title>
+          <guid>cairo-atlas</guid>
+          <link>https://nzbatlas.com/getnzb/cairo.nzb</link>
+          <category>2000</category>
+        </item></channel></rss>`,
+      };
+    }
+    if (url.startsWith("https://members.easynews.com/")) return { json: { data: [] } };
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    newznab: [{ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" }],
+    torrent: {
+      apibay: false,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+    playback: { autoCache: false },
+  });
+  const result = await handleStream(config, "movie", "tt0051390", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  const play = result.streams.find((stream) => stream.url?.includes("/p/") && stream.name.includes("Usenet"));
+  const download = result.streams.find((stream) => stream.name === "Quantum ⬇");
+  assert.ok(play, "the stream card is present and labelled Usenet");
+  assert.ok(!/🛰 (?:RD|TB|OC)/.test(play.name), "no debrid provider badge on an NZB stream card");
+  assert.ok(download, "the download card is present");
+  assert.match(String(download.title), /🛰 Usenet/, "the download card is labelled Usenet too");
+});
+
 test("Easynews credentials follow the key-sharing rules", async () => {
   const { withoutCredentials } = await import("../src/core/config.js");
   const env = normalizeConfig({ easynews: { username: "op", password: "oppass" } });

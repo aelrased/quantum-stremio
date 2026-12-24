@@ -5,7 +5,7 @@
 import type { Candidate, Config, MediaType, SearchQuery } from "../core/types.js";
 import { configuredDebrids, resolveFilters } from "../core/config.js";
 import { languageName } from "../core/languages.js";
-import { providerBadge, providerSupportsUsenet } from "../debrid/types.js";
+import { providerBadge } from "../debrid/types.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from "../sources/hosters/index.js";
 
 const REMOVE_LINE = "\u0000REMOVE_LINE\u0000";
@@ -1277,13 +1277,9 @@ function buildQuantumContext(
   const hoster = candidate.hoster && candidate.hoster !== "generic" ? candidate.hoster : undefined;
   const hosterName = hoster ? hosterLabel(hoster) : undefined;
   const unlockers = hoster && hosterNeedsDebrid(hoster) ? hosterUnlockers(hoster, debrids) : [];
-  let provider = candidate.cachedBy?.[0];
-  if (candidate.protocol === "nzb") {
-    // NZBs need a Usenet-capable account; Real-Debrid and the other torrent-only services
-    // cannot fetch them and must not be shown as the provider badge.
-    const usenet = debrids.filter(providerSupportsUsenet);
-    provider = candidate.cachedBy?.find(providerSupportsUsenet) ?? usenet[0];
-  } else {
+  const isUsenet = candidate.protocol === "nzb";
+  let provider = isUsenet ? undefined : candidate.cachedBy?.[0];
+  if (!isUsenet) {
     if (!provider && (candidate.warming || candidate.protocol === "torrent") && debrids.length) provider = debrids[0];
     if (!provider && unlockers.length) provider = unlockers[0];
   }
@@ -1455,9 +1451,11 @@ function buildQuantumContext(
     config: { addonName },
     stream: streamFields,
     service: {
-      id: provider,
-      shortName: provider ? providerBadge(provider) : undefined,
-      name: provider ?? undefined,
+      id: provider ?? (isUsenet ? "usenet" : undefined),
+      // Usenet releases are not cache-checked through a debrid provider; label their source
+      // with the Usenet badge instead of a misleading TorBox/Offcloud/RD badge.
+      shortName: isUsenet ? "Usenet" : provider ? providerBadge(provider) : undefined,
+      name: provider ?? (isUsenet ? "Usenet" : undefined),
       cached: provider ? cached : undefined,
     },
     addon: { name: addonName },
