@@ -1,8 +1,3 @@
-import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { open as openFile, type FileHandle } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import tls from "node:tls";
 import { XMLParser } from "fast-xml-parser";
 import { parseReleaseTiming, timingMatches } from "../core/arabic.js";
@@ -15,9 +10,11 @@ import type { HttpClient } from "../core/http.js";
  * Easynews NNTP fallback for NZB releases that are not present in Easynews' own web search index.
  *
  * The visitor's Easynews account has NNTP access to Usenet articles. For an NZB Atlas/Newznab
- * result, we read the NZB, select the matching video file, and stream its yEnc-encoded segments
- * from news.easynews.com into a local cache file while serving HTTP Range requests. This keeps
- * playback on the visitor's Easynews account even on debrid plans that do not include Usenet.
+ * result, we read the NZB, select the matching video file, and relay its yEnc-encoded segments
+ * directly from news.easynews.com as a bounded, on-demand HTTP Range stream. Nothing is written to
+ * disk and no background download continues after the player disconnects, so a small addon server
+ * is not used to store the video. This keeps playback on the visitor's Easynews account even on
+ * debrid plans that do not include Usenet.
  */
 
 const NNTP_HOST = "news.easynews.com";
@@ -366,7 +363,7 @@ class NntpConnection {
   }
 }
 
-export interface EasynewsNntpJob {
+export interface EasynewsNntpStream {
   filename: string;
   totalSize: number;
   contentType: string;
@@ -395,17 +392,6 @@ export function openEasynewsNntpToken(token: string): EasynewsNntpPayload {
   return payload;
 }
 
-interface InternalJob extends EasynewsNntpJob {
-  downloaded: number;
-  finished: boolean;
-  failure?: Error;
-  markUsed(): void;
-}
-
-const jobs = new Map<string, Promise<InternalJob>>();
-const liveJobs = new Map<string, InternalJob>();
-const MAX_CACHED_JOBS = 12;
-
 function contentTypeFor(filename: string): string {
   const ext = filename.toLowerCase().split(".").pop() ?? "";
   if (ext === "mp4" || ext === "m4v") return "video/mp4";
@@ -416,24 +402,17 @@ function contentTypeFor(filename: string): string {
   return "application/octet-stream";
 }
 
-function pruneJobs(): void {
-  if (liveJobs.size <= MAX_CACHED_JOBS) return;
-  const oldest = [...liveJobs.entries()]
-    .sort((a, b) => a[1].totalSize - b[1].totalSize)
-    .slice(0, liveJobs.size - MAX_CACHED_JOBS);
-  for (const [key, job] of oldest) {
-    if (job.totalSize <= 0) continue;
-    job.close();
-    liveJobs.delete(key);
-  }
-}
-
-async function createJob(
+/**
+ * Start an on-demand NNTP stream: only the first segment is decoded up front to learn the total
+ * size; all later segments are fetched one at a time while the player reads and the connection is
+ * closed as soon as the response ends or the client disconnects.
+ */
+export async function startEasynewsNntpStream(
   config: Config,
   candidate: Candidate,
   query: SearchQuery,
   ctx: { http: HttpClient; logger: Logger },
-): Promise<InternalJob> {
+): Promise<EasynewsNntpStream> {
   const account = config.easynews;
   if (!account) throw new Error("Easynews is not configured for this account");
   if (!candidate.nzbUrl) throw new Error("NZB candidate has no URL");
@@ -448,204 +427,76 @@ async function createJob(
   const segments = file.segments;
   if (!segments.length) throw new Error("NZB video has no segments");
 
-  const key = createHash("sha256")
-    .update(`${candidate.nzbUrl}|${file.name}|${query.season ?? ""}|${query.episode ?? ""}`)
-    .digest("hex")
-    .slice(0, 32);
-  const dir = join(tmpdir(), "quantum-easynews");
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, `${key}.bin`);
-  let handle: FileHandle | undefined = await openFile(path, "w+");
-
-  let totalSize = 0;
-  let contiguous = 0;
-  let downloaded = 0;
-  let finished = false;
-  let failure: Error | undefined;
-  const done = new Uint8Array(segments.length);
-  const ends = new Array<number>(segments.length).fill(0);
-  const progressWaiters = new Set<() => void>();
-  const wake = () => {
-    for (const waiter of [...progressWaiters]) waiter();
-    progressWaiters.clear();
-  };
-  const fail = (error: Error) => {
-    failure = error;
-    wake();
-  };
-  const updateProgress = () => {
-    while (contiguous < segments.length && done[contiguous]) {
-      downloaded = Math.max(downloaded, ends[contiguous] ?? downloaded);
-      contiguous++;
-    }
-    if (contiguous >= segments.length) finished = true;
-    wake();
-  };
-  let resolveReady!: () => void;
-  let rejectReady!: (error: Error) => void;
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
-
-  let nextIndex = 0;
-  const worker = async () => {
-    let connection = new NntpConnection();
-    let connected = false;
-    try {
-      while (true) {
-        const index = nextIndex++;
-        if (index >= segments.length) break;
-        const segment = segments[index]!;
-        let raw: Buffer | undefined;
-        let lastError: Error | undefined;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            if (!connected) {
-              await connection.connect(account);
-              connected = true;
-            }
-            raw = await connection.body(segment.messageId);
-            break;
-          } catch (error) {
-            lastError = error instanceof Error ? error : new Error(String(error));
-            connection.close();
-            connection = new NntpConnection();
-            connected = false;
-            if (/article not found/i.test(lastError.message)) break;
-            await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
-          }
-        }
-        if (!raw) throw lastError ?? new Error("Easynews segment download failed");
-        const decoded = decodeYenc(raw);
-        if (!totalSize && decoded.size) totalSize = decoded.size;
-        const offset = decoded.begin !== undefined ? decoded.begin - 1 : index === 0 ? 0 : undefined;
-        if (offset === undefined) throw new Error("Easynews segment has no file offset");
-        if (!handle) throw new Error("Easynews cache file is closed");
-        await handle.write(decoded.data, 0, decoded.data.length, offset);
-        ends[index] = offset + decoded.data.length;
-        done[index] = 1;
-        if (index === 0) resolveReady();
-        updateProgress();
-      }
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      fail(err);
-      rejectReady(err);
-    } finally {
+  const connection = new NntpConnection();
+  let firstDecoded: DecodedYenc;
+  try {
+    await connection.connect(account);
+    const firstRaw = await connection.body(segments[0]!.messageId);
+    firstDecoded = decodeYenc(firstRaw);
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
+  const totalSize = firstDecoded.size;
+  if (!totalSize || totalSize <= 0) {
+    connection.close();
+    throw new Error("Easynews did not report the video size");
+  }
+  const firstSize = Math.max(1, firstDecoded.data.length);
+  const firstOffset = firstDecoded.begin !== undefined ? firstDecoded.begin - 1 : 0;
+  let closed = false;
+  const close = () => {
+    if (!closed) {
+      closed = true;
       connection.close();
     }
   };
-  const workers = Array.from({ length: Math.min(NNTP_CONNECTIONS, segments.length) }, () => worker());
 
-  try {
-    await ready;
-  } catch (error) {
-    await Promise.allSettled(workers);
-    await handle?.close().catch(() => undefined);
-    throw error;
-  }
-
-  if (!totalSize) {
-    totalSize = Math.max(...ends, 0);
-  }
-  if (!totalSize) {
-    await Promise.allSettled(workers);
-    await handle?.close().catch(() => undefined);
-    throw new Error("Easynews did not report the video size");
-  }
-
-  const waitForProgress = (signal?: AbortSignal): Promise<void> =>
-    new Promise<void>((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(new Error("Easynews stream aborted"));
-        return;
+  const read = async function* (start: number, end: number, signal?: AbortSignal): AsyncGenerator<Buffer> {
+    let position = Math.max(0, start);
+    const limit = Math.min(end, totalSize - 1);
+    if (position > limit) {
+      close();
+      return;
+    }
+    let index = Math.max(0, Math.min(segments.length - 1, Math.floor(position / firstSize)));
+    let cached: DecodedYenc | undefined = index === 0 ? firstDecoded : undefined;
+    try {
+      while (position <= limit) {
+        if (signal?.aborted) return;
+        let decoded = cached;
+        cached = undefined;
+        if (!decoded) {
+          const segment = segments[index];
+          if (!segment) break;
+          const raw = await connection.body(segment.messageId, signal);
+          decoded = decodeYenc(raw);
+        }
+        const offset = decoded.begin !== undefined ? decoded.begin - 1 : firstOffset + index * firstSize;
+        const segEnd = offset + decoded.data.length - 1;
+        if (position < offset) {
+          if (index === 0) break;
+          index--;
+          continue;
+        }
+        if (position <= segEnd) {
+          const from = position - offset;
+          const to = Math.min(decoded.data.length, limit - offset + 1);
+          if (to > from) yield decoded.data.subarray(from, to);
+          position = offset + to;
+        }
+        index++;
       }
-      const onAbort = () => {
-        cleanup();
-        reject(new Error("Easynews stream aborted"));
-      };
-      const cleanup = () => {
-        progressWaiters.delete(wakeWaiter);
-        signal?.removeEventListener("abort", onAbort);
-      };
-      const wakeWaiter = () => {
-        cleanup();
-        resolve();
-      };
-      progressWaiters.add(wakeWaiter);
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
+    } finally {
+      close();
+    }
+  };
 
-  const job: InternalJob = {
+  return {
     filename: file.name,
     totalSize,
     contentType: contentTypeFor(file.name),
-    get downloaded() {
-      return downloaded;
-    },
-    get finished() {
-      return finished;
-    },
-    markUsed() {},
-    close() {
-      if (handle) {
-        void handle.close().catch(() => undefined);
-        handle = undefined;
-      }
-    },
-    async *read(start: number, end: number, signal?: AbortSignal): AsyncGenerator<Buffer> {
-      let position = start;
-      const limit = Math.min(end, totalSize - 1);
-      while (position <= limit) {
-        if (failure) throw failure;
-        if (position >= downloaded) {
-          if (finished && position >= totalSize) return;
-          await waitForProgress(signal);
-          continue;
-        }
-        if (!handle) throw new Error("Easynews cache file is closed");
-        const available = Math.min(downloaded, limit + 1);
-        const length = available - position;
-        if (length <= 0) continue;
-        const buffer = Buffer.allocUnsafe(length);
-        const { bytesRead } = await handle.read(buffer, 0, length, position);
-        if (bytesRead <= 0) {
-          await waitForProgress(signal);
-          continue;
-        }
-        position += bytesRead;
-        yield buffer.subarray(0, bytesRead);
-      }
-    },
+    read,
+    close,
   };
-  void Promise.allSettled(workers);
-  liveJobs.set(key, job);
-  pruneJobs();
-  return job;
-}
-
-export function startEasynewsNntpJob(
-  config: Config,
-  candidate: Candidate,
-  query: SearchQuery,
-  ctx: { http: HttpClient; logger: Logger },
-): Promise<InternalJob> {
-  const key = createHash("sha256")
-    .update(`${candidate.nzbUrl ?? ""}|${candidate.title}|${query.season ?? ""}|${query.episode ?? ""}`)
-    .digest("hex");
-  const existing = jobs.get(key);
-  if (existing) return existing;
-  const pending = createJob(config, candidate, query, ctx).catch((error) => {
-    jobs.delete(key);
-    throw error;
-  });
-  jobs.set(key, pending);
-  return pending;
-}
-
-export function resetEasynewsNntpJobsForTests(): void {
-  for (const job of liveJobs.values()) job.close();
-  liveJobs.clear();
-  jobs.clear();
 }

@@ -66,7 +66,7 @@ import { checkDebridKeys, checkOtherAccounts } from "../debrid/account.js";
 import { providerBadge, providerLabel } from "../debrid/types.js";
 import { unrestrictWithDebrid } from "../debrid/index.js";
 import { resolveWebUrl } from "../sources/adult/web.js";
-import { openEasynewsNntpToken, startEasynewsNntpJob } from "../sources/easynews-nntp.js";
+import { openEasynewsNntpToken, startEasynewsNntpStream } from "../sources/easynews-nntp.js";
 import { recordRoute, routeHealth, routeKind } from "./route-stats.js";
 import {
   type AlertEvent,
@@ -1047,7 +1047,7 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
       return reply.code(400).send("Easynews is not configured for this stream");
     }
     try {
-      const job = await startEasynewsNntpJob(config, payload.k, payload.q, {
+      const job = await startEasynewsNntpStream(config, payload.k, payload.q, {
         http,
         logger: logger.child({ route: "easynews-nntp" }),
       });
