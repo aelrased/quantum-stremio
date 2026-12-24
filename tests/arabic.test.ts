@@ -1368,24 +1368,24 @@ test("Newznab/Atlas finds dubbed series episodes via free-text SxxEyy when tvsea
     const q = parsed.searchParams.get("q") ?? "";
     const t = parsed.searchParams.get("t") ?? "";
     requests.push({ q, t });
-    return { text: t === "search" && q === "Magnificent Century S01E01" ? xml : emptyXml };
+    return { text: t === "search" && q === "The Magnificent Century S01E01" ? xml : emptyXml };
   });
   const source = createNewznabSource({ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" });
   const rows = await source.search(
     {
       type: "series",
-      title: "Magnificent Century",
+      title: "The Magnificent Century",
       year: 2011,
       season: 1,
       episode: 1,
-      altTitles: ["Muhtesem Yuzyil"],
+      altTitles: ["حريم السلطان", "Muhteşem Yüzyıl"],
       arabicAudio: true,
     },
     ctx(http),
     10,
   );
   assert.ok(
-    requests.some((request) => request.t === "search" && request.q === "Magnificent Century S01E01"),
+    requests.some((request) => request.t === "search" && request.q === "The Magnificent Century S01E01"),
     JSON.stringify(requests),
   );
   assert.equal(rows.length, 1);

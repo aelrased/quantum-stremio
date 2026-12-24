@@ -1,4 +1,4 @@
-import { containsArabic, originalTitleForms, variants } from "../../core/arabic.js";
+import { containsArabic, latinFolded, originalTitleForms, variants } from "../../core/arabic.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { buildMagnet, normalizeHash, parseDate, parseSize } from "../../core/util.js";
@@ -41,12 +41,21 @@ export function prioritizedQueryTitles(query: SearchQuery, max = MAX_QUERY_TITLE
   if (!arabicFocus) return queryTitles(query, max);
   const titles = queryTitles(query, Math.max(max, 20));
   const canonicalKey = query.title.trim().toLowerCase();
+  const explicitKeys = new Set([query.title, ...(query.altTitles ?? [])].map((title) => title.trim().toLowerCase()));
+  const foldedExplicitKeys = new Set(
+    [query.title, ...(query.altTitles ?? [])].map((title) => latinFolded(title).toLowerCase()),
+  );
   return [...titles]
     .sort((a, b) => {
       const rank = (title: string): number => {
-        const canonical = title.trim().toLowerCase() === canonicalKey;
+        const key = title.trim().toLowerCase();
+        const canonical = key === canonicalKey;
         if (containsArabic(title)) return canonical ? 0 : 1;
-        return canonical ? 3 : 2;
+        // Explicit translated/original titles and their diacritic-folded spelling (e.g.
+        // `Muhteşem Yüzyıl` -> `muhtesem yuzyil`) are more useful than generated Franco
+        // variants, while keeping the canonical English catalog title as a fallback.
+        if (!canonical && (explicitKeys.has(key) || foldedExplicitKeys.has(key))) return 2;
+        return canonical ? 3 : 4;
       };
       return rank(a) - rank(b);
     })
