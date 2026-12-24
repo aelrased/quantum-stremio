@@ -117,7 +117,7 @@ function buildItem(item: NewznabItem, indexerName: string, query: SearchQuery): 
   const categoryIds = normalizeCategoryIds(category.match(/\b\d{4,7}\b/g)?.join(","));
   const adultCategory = categoryIds.some((id) => id >= 6000 && id < 7000) || /\bxxx\b|adult|porn/i.test(category);
   const adult = adultCategory || looksAdult(title);
-  if (query.adult ? !adult : adultCategory) return undefined;
+  if (query.adult ? !adult : !query.includeAdult && adultCategory) return undefined;
   const nzbUrl = nzbLink(item);
   if (!nzbUrl) return undefined;
   const size = parseSizeFromItem(item, attrs);
@@ -171,10 +171,11 @@ export function createNewznabSource(indexer: {
         /** A plain `t=search` fallback for Arabic `الحلقة N` release names that TV search misses. */
         generic?: boolean;
       }
-      const searchOne = async (request: SearchRequest | string): Promise<Candidate[]> => {
+      const searchOne = async (request: SearchRequest | string, signal?: AbortSignal): Promise<Candidate[]> => {
         const spec: SearchRequest = typeof request === "string" ? { titleQuery: request } : request;
         const generic = spec.generic === true;
         const titleQuery = spec.titleQuery;
+        const requestSignal = signal && ctx.signal ? AbortSignal.any([signal, ctx.signal]) : (signal ?? ctx.signal);
         const out: Candidate[] = [];
         const seen = new Set<string>();
         let offset = 0;
@@ -196,8 +197,8 @@ export function createNewznabSource(indexer: {
           }
           if (indexer.categories?.length) url.searchParams.set("cat", indexer.categories.join(","));
           const response = await ctx.http.text(url.toString(), {
-            timeoutMs: 14_000,
-            signal: ctx.signal,
+            timeoutMs: 10_000,
+            ...(requestSignal ? { signal: requestSignal } : {}),
             publicOnly: true,
             headers: { accept: "application/rss+xml, application/xml, application/json" },
           });
@@ -222,37 +223,79 @@ export function createNewznabSource(indexer: {
       };
       const titles = prioritizedQueryTitles(query, arabicFocus ? 6 : 4);
       if (!titles.length) return [];
-      const searchTitle = async (title: string): Promise<Candidate[]> => {
-        const primary = await searchOne({ titleQuery: title });
-        if (primary.length || !series || query.season === undefined) return primary;
-        // Many indexers (NZB Atlas included) do not expose dubbed/Arabic series through
-        // tvsearch's separate season/ep fields, but their free-text search finds the exact
-        // `Title SxxEyy` / `Title الحلقة N` release names.
-        const base = searchTitleText(title);
-        const fallbackQueries: string[] = [];
-        const label = seasonEpisodeLabel(query.season, query.episode);
-        if (label) fallbackQueries.push(`${base} ${label}`.trim());
-        if (containsArabic(title) && query.episode !== undefined) {
-          fallbackQueries.push(`${base} الحلقة ${query.episode}`.trim());
-        }
-        for (const fallbackTitle of fallbackQueries) {
-          if (!fallbackTitle) continue;
-          const fallback = await searchOne({ titleQuery: fallbackTitle, generic: true });
-          if (fallback.length) return fallback;
-        }
-        return primary;
-      };
-      const settled = await Promise.allSettled(titles.map((title) => searchTitle(title)));
       const out: Candidate[] = [];
       const seen = new Set<string>();
-      for (const result of settled) {
-        if (result.status !== "fulfilled") continue;
-        for (const candidate of result.value) {
+      const addRows = (rows: Candidate[]) => {
+        for (const candidate of rows) {
           if (seen.has(candidate.key)) continue;
           seen.add(candidate.key);
           out.push(candidate);
-          if (out.length >= limit) return out;
+          if (out.length >= limit) return true;
         }
+        return false;
+      };
+      if (!series) {
+        const settled = await Promise.allSettled(titles.map((title) => searchOne({ titleQuery: title })));
+        for (const result of settled) {
+          if (result.status !== "fulfilled") continue;
+          if (addRows(result.value)) return out;
+        }
+        return out;
+      }
+      // TV search is indexed and fast; run the title queries one at a time so indexers such as
+      // NZB Atlas do not queue parallel requests behind a multi-second delay.
+      for (const title of titles) {
+        try {
+          if (addRows(await searchOne({ titleQuery: title })) || out.length >= limit) return out;
+        } catch (error) {
+          ctx.logger.debug({ err: String(error), source: `newznab:${indexer.name}` }, "newznab title search failed");
+        }
+      }
+      if (out.length || query.season === undefined) return out;
+
+      // Many indexers (NZB Atlas included) do not expose dubbed/Arabic series through tvsearch's
+      // separate season/ep fields, but their free-text search finds the exact `Title SxxEyy` /
+      // `Title الحلقة N` release names. Free-text search is much slower, so try the canonical and
+      // original Latin titles first, then Arabic forms, and abandon the slowest request once a
+      // sibling query in the pair returns results.
+      const label = seasonEpisodeLabel(query.season, query.episode);
+      const canonicalKey = query.title.trim().toLowerCase();
+      const latinTitles = titles.filter((title) => !containsArabic(title));
+      const canonicalTitle = latinTitles.find((title) => title.trim().toLowerCase() === canonicalKey);
+      const latinOrder = canonicalTitle
+        ? [canonicalTitle, ...latinTitles.filter((title) => title !== canonicalTitle)]
+        : latinTitles;
+      const arabicTitles = titles.filter((title) => containsArabic(title)).sort((a, b) => a.length - b.length);
+      const fallbackQueries: string[] = [];
+      const pushFallback = (value: string) => {
+        const trimmed = value.replace(/\s+/g, " ").trim();
+        if (trimmed && !fallbackQueries.includes(trimmed)) fallbackQueries.push(trimmed);
+      };
+      for (const title of latinOrder) {
+        const base = searchTitleText(title);
+        if (label) pushFallback(`${base} ${label}`);
+      }
+      for (const title of arabicTitles) {
+        const base = searchTitleText(title);
+        if (query.episode !== undefined) pushFallback(`${base} الحلقة ${query.episode}`);
+        if (label) pushFallback(`${base} ${label}`);
+      }
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), 12_000);
+      timer.unref?.();
+      try {
+        for (let index = 0; index < fallbackQueries.length; index += 2) {
+          if (deadline.signal.aborted || ctx.signal?.aborted) break;
+          const batch = fallbackQueries.slice(index, index + 2);
+          const settled = await Promise.allSettled(
+            batch.map((fallbackTitle) => searchOne({ titleQuery: fallbackTitle, generic: true }, deadline.signal)),
+          );
+          const rows = settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+          if (rows.length && addRows(rows)) break;
+          if (out.length) break;
+        }
+      } finally {
+        clearTimeout(timer);
       }
       return out;
     },
@@ -310,7 +353,7 @@ export function createProwlarrSource(config: { url: string; key: string; indexer
               return (id !== undefined && id >= 6000 && id < 7000) || /\bxxx\b|adult|porn/i.test(name);
             });
             const adult = adultCategory || looksAdult(title);
-            if (query.adult ? !adult : adultCategory) continue;
+            if (query.adult ? !adult : !query.includeAdult && adultCategory) continue;
             const parsed = parseReleaseName(title);
             let candidate: Candidate | undefined;
             if (isUsenet) {

@@ -56,7 +56,7 @@ export const knabenSource: Source = {
           from,
           size: pageSize,
           hide_unsafe: true,
-          hide_xxx: !query.adult,
+          hide_xxx: !query.adult && !query.includeAdult,
         };
         const response = await ctx.http.json<KnabenResponse>("https://api.knaben.org/v1", {
           method: "POST",
@@ -75,7 +75,7 @@ export const knabenSource: Source = {
             categories.some((id) => id >= ADULT_CATEGORY_MIN && id < ADULT_CATEGORY_MAX) ||
             (typeof hit.category === "string" && /\b(?:xxx|porn|adult)\b/i.test(hit.category));
           const adult = adultCategory || looksAdult(hit.title);
-          if (query.adult ? !adult : adultCategory) continue;
+          if (query.adult ? !adult : !query.includeAdult && adultCategory) continue;
           const hash = normalizeHash(hit.hash) ?? (hit.magnetUrl ? normalizeHash(hit.magnetUrl) : undefined);
           if (!hash || seen.has(hash)) continue;
           seen.add(hash);

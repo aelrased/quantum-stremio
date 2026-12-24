@@ -39,27 +39,68 @@ export function queryTitles(query: SearchQuery, max = MAX_QUERY_TITLES): string[
 export function prioritizedQueryTitles(query: SearchQuery, max = MAX_QUERY_TITLES): string[] {
   const arabicFocus = query.arabicAudio === true || containsArabic(query.title);
   if (!arabicFocus) return queryTitles(query, max);
-  const titles = queryTitles(query, Math.max(max, 20));
+  const rawTitles = queryTitles(query, Math.max(max, 20));
   const canonicalKey = query.title.trim().toLowerCase();
+  // Latin transliterations differing only by diacritics ("Mehmed Fetihler Sultanı" / "Sultani")
+  // are the same query for trackers; keep one so useful aliases fit the budget.
+  const titles: string[] = [];
+  for (const title of rawTitles) {
+    if (!containsArabic(title)) {
+      const plain = searchTitleText(title).toLowerCase();
+      const folded = latinFolded(plain).toLowerCase();
+      const existingIndex = titles.findIndex(
+        (existing) => !containsArabic(existing) && latinFolded(searchTitleText(existing)).toLowerCase() === folded,
+      );
+      if (existingIndex >= 0) {
+        const existing = titles[existingIndex] ?? "";
+        const existingIsCanonical = existing.trim().toLowerCase() === canonicalKey;
+        const currentIsCanonical = title.trim().toLowerCase() === canonicalKey;
+        // Prefer the plain ASCII spelling (Easynews/trackers match `Muhtemel Ask` but not
+        // `Muhtemel Aşk`) without letting it replace the canonical catalog title.
+        if (!existingIsCanonical && (currentIsCanonical || (plain === folded && existing.toLowerCase() !== folded))) {
+          titles[existingIndex] = title;
+        }
+        continue;
+      }
+    }
+    titles.push(title);
+  }
   const explicitKeys = new Set([query.title, ...(query.altTitles ?? [])].map((title) => title.trim().toLowerCase()));
   const foldedExplicitKeys = new Set(
     [query.title, ...(query.altTitles ?? [])].map((title) => latinFolded(title).toLowerCase()),
   );
-  return [...titles]
-    .sort((a, b) => {
-      const rank = (title: string): number => {
-        const key = title.trim().toLowerCase();
-        const canonical = key === canonicalKey;
-        if (containsArabic(title)) return canonical ? 0 : 1;
-        // Explicit translated/original titles and their diacritic-folded spelling (e.g.
-        // `Muhteşem Yüzyıl` -> `muhtesem yuzyil`) are more useful than generated Franco
-        // variants, while keeping the canonical English catalog title as a fallback.
-        if (!canonical && (explicitKeys.has(key) || foldedExplicitKeys.has(key))) return 2;
-        return canonical ? 3 : 4;
-      };
-      return rank(a) - rank(b);
-    })
-    .slice(0, max);
+  // A work can carry many Arabic aliases (full title, short title, subtitle, variants). Keep the
+  // first two ahead of Latin spellings, then let original/English titles use the budget too.
+  const earlyArabic = new Set<string>();
+  for (const title of titles) {
+    const key = title.trim().toLowerCase();
+    if (key === canonicalKey || !containsArabic(title)) continue;
+    if (earlyArabic.size >= 2) break;
+    earlyArabic.add(key);
+  }
+  const ordered = [...titles].sort((a, b) => {
+    const rank = (title: string): number => {
+      const key = title.trim().toLowerCase();
+      const canonical = key === canonicalKey;
+      if (containsArabic(title)) return canonical ? 0 : earlyArabic.has(key) ? 1 : 5;
+      // Explicit multi-word titles are more useful than generic one-word aliases; keep the
+      // catalog title after real aliases but ahead of generated Franco spellings.
+      if (!canonical && (explicitKeys.has(key) || foldedExplicitKeys.has(key))) {
+        return searchTitleText(title).split(/\s+/).filter(Boolean).length > 1 ? 2 : 3;
+      }
+      return canonical ? 4 : 5;
+    };
+    return rank(a) - rank(b);
+  });
+  const out = ordered.slice(0, max);
+  // The catalog title must always reach source search: a flood of translated aliases must never
+  // push it out of the budget (NZB Atlas and torrent trackers often name releases with it).
+  if (out.length && !out.includes(query.title.trim())) {
+    const canonical = titles.find((title) => title.trim().toLowerCase() === canonicalKey) ?? query.title.trim();
+    if (out.length >= max) out[out.length - 1] = canonical;
+    else out.push(canonical);
+  }
+  return out;
 }
 
 /** Punctuation-free search text for trackers whose title search is a literal filename match. */

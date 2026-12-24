@@ -1,4 +1,4 @@
-import { parseReleaseName } from "../../core/title.js";
+import { looksAdult, parseReleaseName } from "../../core/title.js";
 import type { Candidate, Config, SearchQuery } from "../../core/types.js";
 import { configuredDebrids } from "../../core/config.js";
 import { DEBRID_ONLY_HOSTERS, hosterPlayable, type HosterId } from "../hosters/index.js";
@@ -89,9 +89,9 @@ export const indexSource: Source = {
       // Only links this visitor can actually open (their debrid account or their host login) enter
       // the search pool at all: filtering after scoring could let a FileJoker-heavy top window
       // push playable K2S/Rapidgator mirrors out of the result slice.
-      const pool = (query.adult ? await entries() : safeIndexEntries(await entries())).filter(
-        (entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId) && hosterPlayable(entry.hoster, ctx.config),
-      );
+      const pool = (
+        query.adult ? await entries() : query.includeAdult ? await entries() : safeIndexEntries(await entries())
+      ).filter((entry) => PLAYABLE_HOSTS.has(entry.hoster as HosterId) && hosterPlayable(entry.hoster, ctx.config));
       const seen = new Set<string>();
       hits = [];
       for (const title of queryTitles(query, 4)) {
@@ -119,7 +119,9 @@ export const indexSource: Source = {
         webUrl: entry.url,
         hoster: entry.hoster,
         webExtractor: entry.hoster,
-        ...(query.adult ? { adult: true } : {}),
+        ...(query.adult || (query.includeAdult && (parseReleaseName(entry.title).adult || looksAdult(entry.title)))
+          ? { adult: true }
+          : {}),
       }),
     );
   },

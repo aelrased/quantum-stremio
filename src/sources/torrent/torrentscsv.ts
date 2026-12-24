@@ -49,7 +49,7 @@ export const torrentsCsvSource: Source = {
       for (const row of rows) {
         if (!row?.infohash || !row.name) continue;
         const adult = looksAdult(row.name);
-        if (query.adult ? !adult : adult) continue;
+        if (query.adult ? !adult : !query.includeAdult && adult) continue;
         const candidate = makeTorrentCandidate({
           title: row.name,
           sourceId: "torrentscsv",

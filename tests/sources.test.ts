@@ -342,6 +342,40 @@ test("Easynews searches with Basic auth, skips samples and passworded posts, and
   );
 });
 
+test("Easynews caches identical searches per client", async () => {
+  const { easynewsSource } = await import("../src/sources/easynews.js");
+  let calls = 0;
+  const http = fakeHttp((url) => {
+    if (!url.startsWith("https://members.easynews.com/")) return {};
+    calls += 1;
+    return {
+      json: {
+        downURL: "https://members.easynews.com/dl",
+        dlFarm: "auto",
+        dlPort: 443,
+        data: [
+          {
+            "0": "cached-cairo",
+            "4": "5.0 GB",
+            "10": "Cairo.Station.1958.1080p.WEB-DL",
+            "11": ".mkv",
+            "14": "1h:17m:00s",
+            type: "VIDEO",
+          },
+        ],
+      },
+    };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const query = { type: "movie" as const, title: "Cairo Station", year: 1958 };
+  const first = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.equal(first.length, 1);
+  const afterFirst = calls;
+  const second = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.equal(calls, afterFirst, "repeat searches use the cached Easynews result");
+  assert.equal(second.length, 1);
+});
+
 test("NZB Atlas releases resolve through Easynews when TorBox cannot fetch Usenet", async () => {
   const { resolveCandidate } = await import("../src/pipeline/resolve.js");
   const title = "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv";
@@ -409,6 +443,72 @@ test("NZB Atlas releases resolve through Easynews when TorBox cannot fetch Usene
     `Basic ${Buffer.from("me:secret").toString("base64")}`,
     "Easynews auth is attached server-side for the proxy",
   );
+});
+
+test("NZB Atlas releases missing by exact name still fall back to the closest Easynews episode", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const title = "Al.Hayba.S01E01.1080p.NF.WEB-DL.DDP2.0.x264-KAiZEN.1832718548.mkv";
+  const nzb = {
+    key: "nzb:alhayba",
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "nzb" as const,
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/alhayba.nzb",
+    size: 2_020_000_000,
+  };
+  const terms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://members.easynews.com/")) {
+      terms.push(new URL(url).searchParams.get("gps") ?? "");
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-hayba",
+              "4": "1.1 GB",
+              "10": "Al.Hayba.S01E01.1080p.NF.WEB-DL.DD+2.0.x264-cfandora",
+              "11": ".mkv",
+              "14": "45m:00s",
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("api.torbox.app")) throw new Error("TorBox should not be called when Easynews has the episode");
+    return {};
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    debrid: { torbox: "TB-NORMAL" },
+  });
+  const query = {
+    type: "series" as const,
+    title: "Al Hayba",
+    year: 2017,
+    season: 1,
+    episode: 1,
+    altTitles: ["The Prestige", "الهيبة"],
+    includeAdult: true,
+    arabicAudio: true,
+  };
+  const resolved = await resolveCandidate(config, nzb as never, query, {
+    http,
+    logger,
+    baseUrl: "http://x",
+  });
+  assert.ok(terms.length > 0, JSON.stringify(terms));
+  assert.match(
+    resolved.url,
+    /members\.easynews\.com\/dl\/auto\/443\/h-hayba\.mkv\/Al\.Hayba\.S01E01/,
+    `Easynews fallback URL: ${resolved.url}; terms: ${JSON.stringify(terms)}`,
+  );
+  assert.ok(resolved.headers?.authorization, "Easynews auth stays server-side");
 });
 
 test("NZB stream and download cards carry the Usenet badge instead of TB/RD", async () => {
@@ -548,11 +648,7 @@ test("ArabP2P logs in, searches, downloads the torrent file and exposes its priv
     },
   };
   const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-pass" } });
-  const rows = await arabp2pSource.search(
-    { type: "movie", title: "Cairo Station", year: 1958 },
-    ctx(http, config),
-    5,
-  );
+  const rows = await arabp2pSource.search({ type: "movie", title: "Cairo Station", year: 1958 }, ctx(http, config), 5);
   assert.equal(rows.length, 1);
   const row = rows[0];
   assert.equal(row?.infoHash, hash);

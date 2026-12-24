@@ -332,6 +332,7 @@ export async function handleStream(
   let fixed: Candidate | undefined;
   let titleMeta: AddonMeta | undefined;
   let adultScene: AdultScene | undefined;
+  let explicitAdultWork = false;
   const embeddedCandidates = [
     ...candidatesFromPackedAddonId(baseId),
     ...(await candidatesFromPornrips(deps.http, baseId, {
@@ -343,6 +344,7 @@ export async function handleStream(
     const scene = await findScene(config, id, deps);
     if (!scene) return { streams: [] };
     adultScene = scene;
+    explicitAdultWork = true;
     query = {
       type: "movie",
       title: scene.title,
@@ -359,6 +361,7 @@ export async function handleStream(
   } else if (id.startsWith("quantum:w:")) {
     const scene = unpackWebScene(id);
     if (!scene) return { streams: [] };
+    explicitAdultWork = true;
     query = { type: "movie", title: scene.title, adult: true };
     fixed = {
       key: `web:${scene.url}`,
@@ -391,6 +394,7 @@ export async function handleStream(
   } else if (id.startsWith("quantum:r:")) {
     fixed = unpackReleaseMeta(id);
     if (!fixed) return { streams: [] };
+    explicitAdultWork = Boolean(fixed.parsed.adult || fixed.adult);
     const baseTitle = fixed.parsed.cleanTitle || fixed.title;
     query = {
       type,
@@ -442,7 +446,8 @@ export async function handleStream(
     // must not leak them into normal searches.
     const explicitAdult =
       resolvedAdult || (meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title);
-    const adultQuery = adultEnabled(config) && (explicitAdult || config.adult?.showInMain === true);
+    explicitAdultWork = explicitAdult;
+    const adultQuery = adultEnabled(config) && explicitAdult;
     query = {
       type: animeId !== undefined ? (meta?.type ?? type) : type,
       title,
@@ -458,11 +463,22 @@ export async function handleStream(
   }
 
   if (!query) return { streams: [] };
+  // `showInMain` opts ordinary searches into the adult pool alongside mainstream sources, never
+  // replacing them (an ordinary Arabic film must still search NZB Atlas/Easynews normally).
+  if (
+    !explicitAdultWork &&
+    !query.anime &&
+    query.adult !== true &&
+    adultEnabled(config) &&
+    config.adult?.showInMain === true
+  ) {
+    query = { ...query, includeAdult: true };
+  }
 
   // Arabic works keep Arabic audio releases and drop explicitly foreign-audio ones by default;
   // a visitor who chose a preferred language in Configure keeps that explicit choice instead.
   let arabicWorkContext = false;
-  if (!query.adult && !query.anime && resolveFilters(config).languages.length === 0) {
+  if (!explicitAdultWork && !query.anime && resolveFilters(config).languages.length === 0) {
     let arabicWork =
       containsArabic(query.title) ||
       (query.altTitles ?? []).some((title) => containsArabic(title)) ||
@@ -502,7 +518,7 @@ export async function handleStream(
 
   // Arabic/Franco and elCinema spellings join the search for the same work, so a Latin Cinemeta
   // title also finds Arabic-named releases (and an Arabic title finds Latin ones).
-  if (!query.adult && !query.anime) {
+  if (!explicitAdultWork && !query.anime) {
     const altTitles = await alternativeTitles(deps.http, query.title, {
       ...(query.year !== undefined ? { year: query.year } : {}),
       ...(query.imdbId ? { imdbId: query.imdbId } : {}),

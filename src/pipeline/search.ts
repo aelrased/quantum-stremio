@@ -99,24 +99,25 @@ export async function collectCandidates(
   // Adult queries also search the tube sites (yt-dlp) — in parallel with the other sources, behind
   // a hard deadline: the fan-out can run a minute cold, and a stream request must answer within the
   // search budget. Whatever finishes late still lands in the provider's 8-minute search cache.
-  const tubeScenes: Promise<AdultScene[]> = query.adult
-    ? (async () => {
-        const web = buildAdultProviders(config).find((provider) => provider.id === "web");
-        if (!web) return [];
-        try {
-          return await Promise.race([
-            web.search(query.title, sourceCtx, 12).catch((error) => {
-              ctx.logger.debug({ err: String(error) }, "adult web search failed");
-              return [] as AdultScene[];
-            }),
-            sleep(10_000).then(() => [] as AdultScene[]),
-          ]);
-        } catch (error) {
-          ctx.logger.debug({ err: String(error) }, "adult web search failed");
-          return [];
-        }
-      })()
-    : Promise.resolve([]);
+  const tubeScenes: Promise<AdultScene[]> =
+    query.adult === true
+      ? (async () => {
+          const web = buildAdultProviders(config).find((provider) => provider.id === "web");
+          if (!web) return [];
+          try {
+            return await Promise.race([
+              web.search(query.title, sourceCtx, 12).catch((error) => {
+                ctx.logger.debug({ err: String(error) }, "adult web search failed");
+                return [] as AdultScene[];
+              }),
+              sleep(10_000).then(() => [] as AdultScene[]),
+            ]);
+          } catch (error) {
+            ctx.logger.debug({ err: String(error) }, "adult web search failed");
+            return [];
+          }
+        })()
+      : Promise.resolve([]);
   // The visitor's own debrid libraries (opt-in via `library: true`) join the search as already
   // cached releases, so content they already downloaded can play without waiting on a download.
   const library: Promise<Candidate[]> =

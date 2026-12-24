@@ -103,8 +103,7 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
   const candidateTokens = new Set(significantTokens(candidateText));
-  const arabicQuery =
-    !query.adult && (containsArabic(query.title) || (query.altTitles ?? []).some((title) => containsArabic(title)));
+  const arabicQuery = containsArabic(query.title) || (query.altTitles ?? []).some((title) => containsArabic(title));
 
   if (!baseTokenSets.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
 
@@ -126,7 +125,7 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
     return wantedPhrase.length >= 3 && candidateNormalized.includes(wantedPhrase);
   });
   if (exactPhrase) coverage = Math.min(1, coverage + 0.12);
-  if (query.adult && candidate.adult) coverage = Math.min(1, coverage + 0.03);
+  if ((query.adult || query.includeAdult) && candidate.adult) coverage = Math.min(1, coverage + 0.03);
   // Franco/Arabic spelling differences can leave token coverage low even when the release is the
   // same work (e.g. "El Heiba" vs "Al Hayba"); the consonant skeleton decides those.
   if (
@@ -263,7 +262,12 @@ export function rankCandidates(
     if (!candidateLooksPlayable(candidate)) continue;
     // Adult releases stay out of ordinary movie/series searches unless the viewer explicitly
     // opted into adult pools (`query.adult`).
-    if (!query.adult && (candidate.adult || candidate.parsed.adult || looksAdult(candidate.title))) continue;
+    if (
+      !query.adult &&
+      !query.includeAdult &&
+      (candidate.adult || candidate.parsed.adult || looksAdult(candidate.title))
+    )
+      continue;
     if (arabicAudio && !isArabicSubtitlesOnly(candidate.title)) {
       // Drop releases explicitly tagged with another audio language unless they carry Arabic
       // subtitles. Untagged releases and multi-audio stay (Arabic movies are often untagged).

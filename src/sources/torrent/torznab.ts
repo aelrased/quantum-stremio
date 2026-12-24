@@ -98,7 +98,7 @@ export function createTorznabSource(indexer: TorznabIndexerConfig): Source {
                 : undefined;
             if (!infoHash && !magnet && !enclosureUrl) continue;
             const adult = /\bxxx\b|adult|porn/i.test(title) || looksAdult(title);
-            if (query.adult ? !adult : adult) continue;
+            if (query.adult ? !adult : !query.includeAdult && adult) continue;
             const parsedName = parseReleaseName(title);
             const size = firstNumber(attrs.get("size"), item.size, parseSize(firstString(item.size)));
             const seeders = firstNumber(attrs.get("seeders"), attrs.get("seed"));

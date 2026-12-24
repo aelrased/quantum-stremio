@@ -308,6 +308,8 @@ export interface SearchQuery {
   imdbId?: string;
   tvdbId?: string;
   adult?: boolean;
+  /** Ordinary search that also includes adult sources (the visitor opted in via showInMain). */
+  includeAdult?: boolean;
   /** AniList-backed anime lookup. */
   anime?: boolean;
   animeId?: number;

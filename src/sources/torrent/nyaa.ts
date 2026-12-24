@@ -78,7 +78,7 @@ export const nyaaSource: Source = {
         const key = `t:${hash.toLowerCase()}`;
         if (seen.has(key)) continue;
         const adult = looksAdult(title) || /hentai/i.test(firstString(item["nyaa:category"]) ?? "");
-        if (query.adult ? !adult : adult) continue;
+        if (query.adult ? !adult : !query.includeAdult && adult) continue;
         seen.add(key);
         const parsedName = parseReleaseName(title);
         const seeders = firstNumber(item["nyaa:seeders"]);

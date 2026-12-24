@@ -126,6 +126,43 @@ function pickSearchResult(results: TmdbTitle[] | undefined, year?: number): Tmdb
   return bestDiff <= 1 ? best : undefined;
 }
 
+/** Release trackers use Latin/Arabic names; translations in other scripts only waste query budget. */
+function isLatinOrArabicTitle(value: string): boolean {
+  for (const char of value) {
+    if (!/\p{Letter}/u.test(char)) continue;
+    if (!/[\p{Script=Latin}\p{Script=Arabic}]/u.test(char)) return false;
+  }
+  return true;
+}
+
+const ARABIC_COUNTRIES = new Set([
+  "AE",
+  "BH",
+  "DZ",
+  "EG",
+  "IQ",
+  "JO",
+  "KW",
+  "LB",
+  "LY",
+  "MA",
+  "OM",
+  "PS",
+  "QA",
+  "SA",
+  "SD",
+  "SY",
+  "TN",
+  "YE",
+]);
+const ENGLISH_COUNTRIES = new Set(["AU", "CA", "GB", "IE", "NZ", "US"]);
+const USEFUL_TRANSLATION_LANGUAGES = new Set(["ar", "en", "tr"]);
+
+function isUsefulAltCountry(country: string | undefined): boolean {
+  const code = country?.trim().toUpperCase() ?? "";
+  return ARABIC_COUNTRIES.has(code) || ENGLISH_COUNTRIES.has(code) || code === "TR";
+}
+
 function addRanked(
   english: string[],
   latin: string[],
@@ -134,7 +171,7 @@ function addRanked(
   englishHint: boolean,
 ): void {
   const trimmed = value?.trim();
-  if (!trimmed) return;
+  if (!trimmed || !isLatinOrArabicTitle(trimmed)) return;
   const key = trimmed.toLowerCase();
   if ([...english, ...latin, ...other].some((existing) => existing.toLowerCase() === key)) return;
   if (containsArabic(trimmed)) other.push(trimmed);
@@ -159,15 +196,18 @@ export function collectTmdbNames(
   for (const row of altRows) {
     if (typeof row.title !== "string") continue;
     const country = row.iso_3166_1 ?? "";
-    const englishHint = ["US", "GB", "AU", "CA", "NZ", "IE"].includes(country);
+    if (!isUsefulAltCountry(country)) continue;
+    const englishHint = ENGLISH_COUNTRIES.has(country.toUpperCase());
     addRanked(english, latin, other, row.title, englishHint);
   }
   for (const row of translations?.translations ?? []) {
     const title = row.data?.title ?? row.data?.name;
     if (typeof title !== "string") continue;
-    addRanked(english, latin, other, title, (row.iso_639_1 ?? "").toLowerCase() === "en");
+    const language = (row.iso_639_1 ?? "").toLowerCase();
+    if (!USEFUL_TRANSLATION_LANGUAGES.has(language)) continue;
+    addRanked(english, latin, other, title, language === "en");
   }
-  return [...english, ...latin, ...other].slice(0, 8);
+  return [...english.slice(0, 3), ...latin.slice(0, 2), ...other.slice(0, 3)].slice(0, 8);
 }
 
 /**

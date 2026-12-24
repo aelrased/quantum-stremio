@@ -80,7 +80,7 @@ export async function libraryCandidates(
   const byHash = new Map<string, Candidate>();
   const titleBases = [query.title, ...(query.altTitles ?? [])].filter((value) => value.trim());
   for (const { provider, item } of available) {
-    if (!query.adult && looksAdult(item.name)) continue;
+    if (!query.adult && !query.includeAdult && looksAdult(item.name)) continue;
     if (!titleBases.some((base) => queryMatches(base, [item.name]))) continue;
     const hash = item.hash ? normalizeHash(item.hash) : undefined;
     if (!hash) continue;

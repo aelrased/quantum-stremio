@@ -35,14 +35,15 @@ import {
   workYear,
 } from "../src/meta/elcinema.js";
 import { searchCinemeta } from "../src/meta/cinemeta.js";
-import { resetTmdbCache } from "../src/meta/tmdb.js";
-import { resetTvdbCache } from "../src/meta/tvdb.js";
+import { collectTmdbNames, resetTmdbCache } from "../src/meta/tmdb.js";
+import { collectTvdbNames, resetTvdbCache } from "../src/meta/tvdb.js";
 import { createNewznabSource } from "../src/sources/nzb/newznab.js";
 import { searchFileIndex, type FileIndexEntry } from "../src/sources/files/index-store.js";
 import { easynewsSource } from "../src/sources/easynews.js";
 import { arabP2PSearchPhrases, arabp2pSource, resetArabP2PSessionsForTests } from "../src/sources/torrent/arabp2p.js";
 import { apibaySource } from "../src/sources/torrent/apibay.js";
 import { knabenSource } from "../src/sources/torrent/knaben.js";
+import { prioritizedQueryTitles } from "../src/sources/torrent/common.js";
 import type { SourceContext } from "../src/sources/types.js";
 
 const logger = createLogger({ module: "test" });
@@ -535,6 +536,112 @@ test("TMDB alternative titles come first without waiting for a slow elCinema loo
   }
 });
 
+test("TMDB aliases drop non-Latin/Arabic translations and query budgets keep the catalog title", () => {
+  const names = collectTmdbNames(
+    { id: 84299, name: "Al Hayba" },
+    {
+      titles: [
+        { iso_3166_1: "US", title: "The Prestige" },
+        { iso_3166_1: "IL", title: "אל חייבה" },
+      ],
+    },
+    {
+      translations: [
+        { iso_639_1: "ar", data: { name: "الهيبة" } },
+        { iso_639_1: "ja", data: { name: "アル・ハイバ" } },
+        { iso_639_1: "ko", data: { name: "알 하이바" } },
+        { iso_639_1: "th", data: { name: "เจ้าพ่อตระกูลเถื่อน" } },
+        { iso_639_1: "zh", data: { name: "望族" } },
+        { iso_639_1: "fi", data: { name: "Kairossema" } },
+      ],
+    },
+  );
+  assert.ok(names.includes("Al Hayba"));
+  assert.ok(names.includes("الهيبة"));
+  assert.ok(!names.includes("Kairossema"), "unrelated translations stay out of query budgets");
+  assert.ok(
+    !names.some((name) => /[\u0590-\u05ff\u3040-\u30ff\uac00-\ud7af\u0e00-\u0e7f\u4e00-\u9fff]/.test(name)),
+    JSON.stringify(names),
+  );
+
+  const prioritized = prioritizedQueryTitles(
+    {
+      type: "series",
+      title: "Al Hayba",
+      year: 2017,
+      season: 1,
+      episode: 1,
+      arabicAudio: true,
+      altTitles: ["The Prestige", "الهيبة", "אל חייבה", "アル・ハイバ", "알 하이바"],
+    },
+    3,
+  );
+  assert.ok(prioritized.includes("Al Hayba"), JSON.stringify(prioritized));
+  assert.ok(prioritized.includes("الهيبة"), JSON.stringify(prioritized));
+
+  const mehmed = prioritizedQueryTitles(
+    {
+      type: "series",
+      title: "Mehmed: Sultan of Conquests",
+      year: 2024,
+      season: 1,
+      episode: 1,
+      arabicAudio: true,
+      altTitles: [
+        "Mehmed: Fetihler Sultanı",
+        "Mehmed",
+        "Mehmed Fetihler Sultani",
+        "Fatih: Sultan Of Conquests",
+        "Fatih",
+        "محمد الفاتح",
+        "محمد الثاني",
+        "السلطان الفاتح",
+      ],
+    },
+    5,
+  );
+  assert.ok(mehmed.includes("Fatih: Sultan Of Conquests"), JSON.stringify(mehmed));
+  assert.ok(mehmed.includes("Mehmed: Sultan of Conquests"), JSON.stringify(mehmed));
+  assert.equal(
+    mehmed.filter((title) => /fetihler sultani/i.test(title)).length,
+    1,
+    "folded duplicate aliases do not take budget",
+  );
+
+  const possibleLove = prioritizedQueryTitles(
+    {
+      type: "series",
+      title: "Possible Love",
+      year: 2026,
+      season: 1,
+      episode: 1,
+      arabicAudio: true,
+      altTitles: ["احتمال حب!", "Muhtemel Aşk", "Love Probably"],
+    },
+    5,
+  );
+  assert.ok(possibleLove.includes("muhtemel ask"), "ASCII spelling replaces the accented duplicate");
+  assert.ok(!possibleLove.includes("Muhtemel Aşk"));
+
+  const tvdbNames = collectTvdbNames(
+    {
+      name: "Al Hayba",
+      aliases: ["The prestige", "אל חייבה", "アル・ハイバ"],
+      translations: [
+        { language: "ara", name: "الهيبة" },
+        { language: "jpn", name: "アル・ハイバ" },
+        { language: "fin", name: "Kairossema" },
+      ],
+    },
+    undefined,
+    undefined,
+  );
+  assert.ok(tvdbNames.includes("Al Hayba"));
+  assert.ok(tvdbNames.includes("الهيبة"));
+  assert.ok(!tvdbNames.includes("Kairossema"));
+  assert.ok(!tvdbNames.some((name) => /[\u0590-\u05ff\u3040-\u30ff]/.test(name)), JSON.stringify(tvdbNames));
+});
+
 test("TMDB search titles drive Cinemeta Arabic catalog search when a key is configured", async () => {
   const previousKey = process.env.TMDB_API_KEY;
   process.env.TMDB_API_KEY = "tmdb-test-key";
@@ -930,7 +1037,7 @@ test("Easynews Arabic-audio search reaches original-title aliases before the Eng
   const found = await easynewsSource.search(query, ctx(http, config), 10);
   assert.ok(seen.includes("yalan S01E01"), JSON.stringify(seen));
   assert.ok(!seen.includes("Lie S01E01"), "the budget is not spent on the English catalog title");
-  assert.equal(seen.length, 5, JSON.stringify(seen));
+  assert.ok(seen.length <= 5, JSON.stringify(seen));
   assert.equal(found[0]?.title, "Yalan.S01E01.1080p.WEB-DL.Arabic.Dubbed.mkv");
 });
 

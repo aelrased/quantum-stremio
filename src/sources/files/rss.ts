@@ -175,7 +175,7 @@ export function createRssSource(feed: RssFeedConfig): Source {
     protocol: "web",
     adultOnly: feed.adult === true,
     supports(query) {
-      if (feed.adult && !query.adult) return false;
+      if (feed.adult && !query.adult && !query.includeAdult) return false;
       return Boolean(query.title);
     },
     async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {

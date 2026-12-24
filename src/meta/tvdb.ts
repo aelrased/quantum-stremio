@@ -1,5 +1,5 @@
 import { createCache, cacheKey } from "../core/cache.js";
-import { containsArabic } from "../core/arabic.js";
+import { containsArabic, latinFolded } from "../core/arabic.js";
 import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
 
@@ -126,6 +126,20 @@ async function login(
   }
 }
 
+/** Release trackers use Latin/Arabic names; aliases in other scripts only waste query budget. */
+function isLatinOrArabicTitle(value: string): boolean {
+  for (const char of value) {
+    if (!/\p{Letter}/u.test(char)) continue;
+    if (!/[\p{Script=Latin}\p{Script=Arabic}]/u.test(char)) return false;
+  }
+  return true;
+}
+
+function isUsefulTranslationLanguage(value: unknown): boolean {
+  const language = String(value ?? "").toLowerCase();
+  return language.startsWith("en") || language.startsWith("ar") || language.startsWith("tr");
+}
+
 function addRanked(
   english: string[],
   latin: string[],
@@ -134,9 +148,19 @@ function addRanked(
   englishHint: boolean,
 ): void {
   const trimmed = value?.trim();
-  if (!trimmed) return;
+  if (!trimmed || !isLatinOrArabicTitle(trimmed)) return;
   const key = trimmed.toLowerCase();
   if ([...english, ...latin, ...other].some((existing) => existing.toLowerCase() === key)) return;
+  if (!containsArabic(trimmed)) {
+    const folded = latinFolded(trimmed).toLowerCase();
+    if (
+      [...english, ...latin].some(
+        (existing) => !containsArabic(existing) && latinFolded(existing).toLowerCase() === folded,
+      )
+    ) {
+      return;
+    }
+  }
   if (containsArabic(trimmed)) other.push(trimmed);
   else if (englishHint) english.push(trimmed);
   else latin.push(trimmed);
@@ -152,7 +176,10 @@ function addAliases(
   if (!Array.isArray(aliases)) return;
   for (const alias of aliases) {
     const value = typeof alias === "string" ? alias : alias?.name;
-    if (typeof value === "string") addRanked(english, latin, other, value, englishHint);
+    if (typeof value !== "string") continue;
+    const language = typeof alias === "string" ? undefined : (alias as { language?: string }).language;
+    if (language && !isUsefulTranslationLanguage(language)) continue;
+    addRanked(english, latin, other, value, englishHint || Boolean(language?.toLowerCase().startsWith("en")));
   }
 }
 
@@ -162,9 +189,19 @@ function addTranslations(english: string[], latin: string[], other: string[], tr
     for (const entry of translations) {
       if (!entry || typeof entry !== "object") continue;
       const row = entry as Record<string, unknown>;
+      const language = row.language ?? row.iso_639_1;
+      if (!isUsefulTranslationLanguage(language)) continue;
       const name = row.name ?? row.title;
       if (typeof name === "string") {
-        addRanked(english, latin, other, name, String(row.language ?? row.iso_639_1 ?? "").startsWith("en"));
+        addRanked(
+          english,
+          latin,
+          other,
+          name,
+          String(language ?? "")
+            .toLowerCase()
+            .startsWith("en"),
+        );
       }
       addAliases(english, latin, other, row.aliases as TvdbSeries["aliases"], false);
     }
@@ -172,7 +209,7 @@ function addTranslations(english: string[], latin: string[], other: string[], tr
   }
   if (typeof translations === "object") {
     for (const [language, value] of Object.entries(translations as Record<string, unknown>)) {
-      if (typeof value !== "string") continue;
+      if (typeof value !== "string" || !isUsefulTranslationLanguage(language)) continue;
       addRanked(english, latin, other, value, language.toLowerCase().startsWith("en"));
     }
   }
@@ -229,7 +266,7 @@ export function collectTvdbNames(
   addAliases(orderedEnglish, orderedLatin, other, english?.aliases as TvdbSeries["aliases"], true);
   if (arabic?.name) addRanked(orderedEnglish, orderedLatin, other, arabic.name, false);
   addAliases(orderedEnglish, orderedLatin, other, arabic?.aliases as TvdbSeries["aliases"], false);
-  return [...orderedEnglish, ...orderedLatin, ...other].slice(0, 8);
+  return [...orderedEnglish.slice(0, 4), ...other.slice(0, 3), ...orderedLatin.slice(0, 1)].slice(0, 8);
 }
 
 /**

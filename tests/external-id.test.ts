@@ -15,6 +15,7 @@ import {
   titleFromCustomId,
   titleFromPackedAddonId,
 } from "../src/meta/external-id.js";
+import { resetElcinemaCache } from "../src/meta/elcinema.js";
 import { resetTmdbCache } from "../src/meta/tmdb.js";
 
 const logger = createLogger({ module: "test" });
@@ -595,6 +596,85 @@ test("ordinary films only include the adult pool when showInMain is enabled", as
     if (previous === undefined) delete process.env.YTDLP_PATH;
     else process.env.YTDLP_PATH = previous;
   }
+});
+
+test("showInMain keeps mainstream Atlas/Easynews results for Arabic films", async () => {
+  resetElcinemaCache();
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt3461252.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt3461252",
+            type: "movie",
+            name: "الفيل الأزرق",
+            year: "2014",
+            country: "EG",
+            language: "ar",
+          },
+        },
+      };
+    }
+    if (url.startsWith("https://nzbatlas.com/api")) {
+      return {
+        text: `<?xml version="1.0"?><rss version="2.0"><channel><item>
+          <title>الفيل.الأزرق.2014.1080p.WEB-DL.mkv</title>
+          <guid>blue-elephant-atlas</guid>
+          <link>https://nzbatlas.com/getnzb/blue-elephant.nzb</link>
+          <category>2000</category>
+        </item></channel></rss>`,
+      };
+    }
+    if (url.startsWith("https://members.easynews.com/")) {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "blue-elephant-easy",
+              "4": "2.0 GB",
+              "10": "الفيل الأزرق 2014 1080p WEB-DL",
+              "11": ".mkv",
+              "14": "2h:10m:00s",
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    newznab: [{ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" }],
+    torrent: {
+      apibay: false,
+      knaben: false,
+      bitsearch: false,
+      yts: false,
+      eztv: false,
+      torrentscsv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+    adult: { enabled: true, showInMain: true, web: { enabled: false } },
+  });
+  const result = await handleStream(config, "movie", "tt3461252", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    result.streams.some((stream) => stream.name.includes("Usenet") && /NZB\/nzbatlas/i.test(stream.title ?? "")),
+    `Atlas NZB stays available with showInMain: ${JSON.stringify(result.streams)}`,
+  );
+  assert.ok(
+    result.streams.some((stream) => /Easynews/i.test(`${stream.name} ${stream.title ?? ""}`)),
+    `Easynews stays available with showInMain: ${JSON.stringify(result.streams)}`,
+  );
 });
 
 test("TMDB ids still resolve from the public page when no API key is configured", async () => {

@@ -63,7 +63,7 @@ export const apibaySource: Source = {
         const adultCategory = isAdultCategory(row.category);
         if (!isVideoCategory(row.category) && !adultCategory) continue;
         const adult = adultCategory || looksAdult(row.name);
-        if (query.adult ? !adult && !adultCategory : adultCategory) continue;
+        if (query.adult ? !adult && !adultCategory : !query.includeAdult && adultCategory) continue;
         const candidate = makeTorrentCandidate({
           title: row.name,
           sourceId: "apibay",

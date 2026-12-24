@@ -55,6 +55,20 @@ All notable changes to this project are documented here. The format is based on
   packed `jstrm:`/`jstrg:` entries use their embedded info hashes, and `pornrips:` entries resolve
   the PornRips page's public `.torrent` info hashes (so TorBox-cached scenes appear in Quantum).
 
+- **Ordinary searches with `showInMain`:** enabling "Include adult sources in ordinary
+  searches" now adds the adult pool alongside mainstream sources instead of turning the whole
+  query adult-only, so Arabic films and series still reach NZB Atlas and Easynews while adult
+  catalog items keep finding their sources.
+- **Arabic search speed and aliases:** TMDB/TVDB alternative titles now drop translations in
+  unrelated scripts/languages (Hebrew/CJK/Thai/Finnish/etc.) and keep Arabic/English/Turkish
+  names within a small budget, source title budgets always keep the catalog title even when many
+  aliases exist, and NZB Atlas playback falls back to the closest Easynews episode release when the
+  exact NZB name is absent, so Usenet streams play through Easynews instead of hitting a TorBox
+  plan error. Easynews caches search terms per server client for 10 minutes, bounds Arabic
+  searches to a small spelling budget, and stops on HTTP 429 instead of retrying the quota; NZB
+  Atlas TV searches run sequentially and its slow free-text episode fallback pairs the
+  canonical/original Latin titles first and combines both results.
+
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so
   Arabic-audio filtering applies to dubbed Turkish catalog entries.

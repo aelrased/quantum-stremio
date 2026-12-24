@@ -58,7 +58,7 @@ export const bitsearchSource: Source = {
           const adultCategory = Number(hit.category) === ADULT_CATEGORY;
           const adult = adultCategory || looksAdult(hit.title);
           // Adult queries only take adult releases; ordinary queries never see the XXX category.
-          if (query.adult ? !adult : adultCategory) continue;
+          if (query.adult ? !adult : !query.includeAdult && adultCategory) continue;
           const hash = normalizeHash(hit.infohash);
           if (!hash || seen.has(hash)) continue;
           seen.add(hash);
