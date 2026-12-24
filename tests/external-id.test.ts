@@ -101,6 +101,12 @@ test("catalog id parsers extract TMDB, MAL and readable slug titles", () => {
     titleFromCustomId("krmzy:series~%D9%85%D8%B3%D9%84%D8%B3%D9%84-%D8%AD%D9%83%D8%A7%D9%8A%D8%AA%D9%86%D8%A7"),
     "حكايتنا",
   );
+  assert.equal(
+    titleFromCustomId(
+      "cnc:QWt3YW06Omh0dHBzOi8vYWt3YW0uc3Mvc2VyaWVzLzU3MjEv2KfZhNi12YfYsS3Yp9mE2LnZiNiv2Kkt2YXYr9io2YTYrCNodHRwczovL2ltZy5kb3duZXQubmV0L3RodW1iLzE3OHgyNjAvdXBsb2Fkcy94WFFSUy53ZWJw",
+    ),
+    "الصهر العودة",
+  );
   assert.equal(titleFromCustomId("tarboosh3939-d252791"), undefined);
   assert.equal(titleFromCustomId("tmdb:307825"), undefined);
   assert.equal(titleFromCustomId("mal:34572"), undefined);

@@ -133,19 +133,29 @@ export async function resolveCandidate(
     );
   }
   const playback = resolvePlayback(config);
-  return resolveWithFallback(
-    config,
-    candidate,
-    query,
-    chain,
-    {
-      http: ctx.http,
-      logger: ctx.logger,
-      key: "",
-      baseUrl: ctx.baseUrl,
-      ...(ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
-    },
-    playback.resolveTimeoutMs,
-  );
+  try {
+    return await resolveWithFallback(
+      config,
+      candidate,
+      query,
+      chain,
+      {
+        http: ctx.http,
+        logger: ctx.logger,
+        key: "",
+        baseUrl: ctx.baseUrl,
+        ...(ctx.clientIp ? { clientIp: ctx.clientIp } : {}),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      },
+      playback.resolveTimeoutMs,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (candidate.protocol === "nzb" && config.easynews && /usenet downloads|upgrade your plan/i.test(message)) {
+      throw new Error(
+        "This NZB is not available through Easynews, and your TorBox plan does not include Usenet downloads. Enable Usenet on TorBox or pick a release that Easynews can stream.",
+      );
+    }
+    throw error;
+  }
 }

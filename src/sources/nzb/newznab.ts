@@ -222,24 +222,27 @@ export function createNewznabSource(indexer: {
       };
       const titles = prioritizedQueryTitles(query, arabicFocus ? 6 : 4);
       if (!titles.length) return [];
-      const requests: SearchRequest[] = [];
-      let arabicFallbacks = 0;
-      for (const title of titles) {
-        requests.push({ titleQuery: title });
-        if (
-          series &&
-          arabicFocus &&
-          query.season !== undefined &&
-          query.episode !== undefined &&
-          containsArabic(title) &&
-          arabicFallbacks < 2
-        ) {
-          requests.push({ titleQuery: `${searchTitleText(title)} الحلقة ${query.episode}`, generic: true });
-          arabicFallbacks += 1;
+      const searchTitle = async (title: string): Promise<Candidate[]> => {
+        const primary = await searchOne({ titleQuery: title });
+        if (primary.length || !series || query.season === undefined) return primary;
+        // Many indexers (NZB Atlas included) do not expose dubbed/Arabic series through
+        // tvsearch's separate season/ep fields, but their free-text search finds the exact
+        // `Title SxxEyy` / `Title الحلقة N` release names.
+        const base = searchTitleText(title);
+        const fallbackQueries: string[] = [];
+        const label = seasonEpisodeLabel(query.season, query.episode);
+        if (label) fallbackQueries.push(`${base} ${label}`.trim());
+        if (containsArabic(title) && query.episode !== undefined) {
+          fallbackQueries.push(`${base} الحلقة ${query.episode}`.trim());
         }
-      }
-      if (requests.length === 1 && requests[0]) return searchOne(requests[0]);
-      const settled = await Promise.allSettled(requests.map((request) => searchOne(request)));
+        for (const fallbackTitle of fallbackQueries) {
+          if (!fallbackTitle) continue;
+          const fallback = await searchOne({ titleQuery: fallbackTitle, generic: true });
+          if (fallback.length) return fallback;
+        }
+        return primary;
+      };
+      const settled = await Promise.allSettled(titles.map((title) => searchTitle(title)));
       const out: Candidate[] = [];
       const seen = new Set<string>();
       for (const result of settled) {

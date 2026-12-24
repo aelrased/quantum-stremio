@@ -54,10 +54,11 @@ export function isEasynewsUrl(url: string): boolean {
 }
 
 function searchTerms(query: SearchQuery, title = query.title): string {
+  const base = searchTitleText(title);
   if (query.type === "series" && query.season !== undefined) {
-    return `${title} ${seasonEpisodeLabel(query.season, query.episode)}`;
+    return `${base} ${seasonEpisodeLabel(query.season, query.episode)}`.trim();
   }
-  return query.year ? `${title} ${query.year}` : title;
+  return query.year ? `${base} ${query.year}`.trim() : base;
 }
 
 /**
@@ -121,7 +122,7 @@ async function searchEasynews(
   query: SearchQuery,
   http: HttpClient,
   logger: Logger,
-  opts: { limit?: number; signal?: AbortSignal } = {},
+  opts: { limit?: number; signal?: AbortSignal; preferredTerms?: string[] } = {},
 ): Promise<Candidate[]> {
   const account = config.easynews;
   const limit = Math.max(1, opts.limit ?? 30);
@@ -158,11 +159,22 @@ async function searchEasynews(
       gps: terms,
     };
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-    const data = await http.json<EasynewsResponse>(url.toString(), {
+    const response = await http.text(url.toString(), {
       headers: { ...easynewsAuth(account), accept: "application/json" },
       timeoutMs: 12_000,
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
+    let data: EasynewsResponse = {};
+    if (response.body.trim()) {
+      try {
+        data = JSON.parse(response.body) as EasynewsResponse;
+      } catch {
+        // Easynews sometimes answers an unsupported phrase with a 200 empty/HTML body; treat it
+        // like no results instead of aborting the rest of the spellings.
+        logger.debug({ source: "easynews" }, "easynews returned non-JSON body");
+        return [];
+      }
+    }
     const base = (data.downURL ?? "https://members.easynews.com/dl").replace(/\/+$/, "");
     const farm = data.dlFarm ?? "auto";
     const port = String(data.dlPort ?? 443);
@@ -197,7 +209,9 @@ async function searchEasynews(
     }
     return out;
   };
-  if (!arabicFocus && titles.length === 1 && titles[0]) return searchOne(searchTerms(query, titles[0]));
+  const preferredTerms = (opts.preferredTerms ?? [])
+    .map((term) => term.replace(/\s+/g, " ").trim())
+    .filter((term, index, all) => term && all.indexOf(term) === index);
   const matchesQuery = (candidate: Candidate): boolean => {
     const timing = parseReleaseTiming(candidate.title);
     return timingMatches(timing, query.season, query.episode, query.year) && titleMatches(allTitles, candidate.title);
@@ -205,10 +219,13 @@ async function searchEasynews(
   if (!arabicFocus) {
     const out: Candidate[] = [];
     const seen = new Set<string>();
-    for (const titleQuery of titles) {
+    const attempted = titles.map((titleQuery) => searchTerms(query, titleQuery));
+    if (attempted.length === 1 && attempted[0]) return searchOne(attempted[0]);
+    for (const term of attempted) {
+      if (!term) continue;
       let rows: Candidate[];
       try {
-        rows = await searchOne(searchTerms(query, titleQuery));
+        rows = await searchOne(term);
       } catch (error) {
         logger.debug({ err: String(error), source: "easynews" }, "easynews search failed");
         continue;
@@ -228,6 +245,7 @@ async function searchEasynews(
   const seen = new Set<string>();
   const maxRequests = 10;
   let requests = 0;
+  const preferredSet = new Set(preferredTerms);
   const tryTerm = async (term: string): Promise<boolean> => {
     if (requests >= maxRequests || opts.signal?.aborted) return false;
     requests += 1;
@@ -239,13 +257,15 @@ async function searchEasynews(
       return false;
     }
     let strong = false;
+    let matched = 0;
     for (const candidate of rows) {
       if (!matchesQuery(candidate) || seen.has(candidate.key)) continue;
       seen.add(candidate.key);
       out.push(candidate);
+      matched += 1;
       if (hasArabicAudio(candidate)) strong = true;
     }
-    return strong;
+    return strong || (matched > 0 && preferredSet.has(term));
   };
   const primaryTerms: string[] = [];
   const fallbackTerms: string[] = [];
@@ -254,6 +274,7 @@ async function searchEasynews(
     const trimmed = value.replace(/\s+/g, " ").trim();
     if (trimmed && !planned().includes(trimmed)) list.push(trimmed);
   };
+  for (const term of preferredTerms) addTerm(primaryTerms, term);
   for (const titleQuery of titles) {
     addTerm(primaryTerms, searchTerms(query, titleQuery));
     const extras = extraSearchTerms(query, titleQuery);
@@ -339,6 +360,13 @@ export async function findEasynewsRelease(
     ...(season !== undefined ? { season } : {}),
     ...(episode !== undefined ? { episode } : {}),
   };
+  const preferredTerms = [
+    candidate.title
+      .replace(/\.[a-z0-9]{2,4}$/i, "")
+      .replace(/[._]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ].filter((term) => term.length >= 3);
   const cacheId = cacheKey([
     "easynews-release",
     baseTitle,
@@ -353,6 +381,7 @@ export async function findEasynewsRelease(
   try {
     const found = await searchEasynews(config, lookupQuery, ctx.http, ctx.logger, {
       limit: 30,
+      preferredTerms,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     if (!found.length) {

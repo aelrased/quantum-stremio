@@ -142,6 +142,7 @@ const NOISE_SEGMENTS = new Set([
   "arabseed",
   "asa",
   "cimaclub",
+  "cnc",
   "egybest",
   "embed",
   "fansdb",
@@ -205,6 +206,35 @@ function cleanDerivedTitle(value: string): string | undefined {
   return title;
 }
 
+function titleFromUrlSlugs(value: string): string | undefined {
+  for (const match of value.matchAll(/https?:\/\/[^\s#]+/gi)) {
+    try {
+      const url = new URL(match[0]);
+      const segments = url.pathname.split("/").filter(Boolean);
+      for (let index = segments.length - 1; index >= 0; index--) {
+        const segment = decodeURIComponent(segments[index] ?? "");
+        if (!segment || /^\d+$/.test(segment)) continue;
+        const title = cleanDerivedTitle(segment.replace(/[-_]+/g, " "));
+        if (title) return title;
+      }
+    } catch {
+      // Try the next URL.
+    }
+  }
+  return undefined;
+}
+
+function decodeCncPayload(id: string): string | undefined {
+  const payload = id.trim().match(/^cnc:([A-Za-z0-9_-]+)/i)?.[1];
+  if (!payload) return undefined;
+  try {
+    const text = Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    return text && !text.includes("\uFFFD") ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Human-readable title hidden in another addon's id, e.g.
  * `arabcity:akoam:movie:the-punisher-one-last-kill:https://...` or
@@ -213,7 +243,13 @@ function cleanDerivedTitle(value: string): string | undefined {
  */
 export function titleFromCustomId(id: string): string | undefined {
   if (/^quantum:/i.test(id.trim())) return undefined;
-  const decoded = decodeId(id.trim());
+  const trimmed = id.trim();
+  if (/^cnc:/i.test(trimmed)) {
+    const decodedCnc = decodeCncPayload(trimmed);
+    const urlTitle = decodedCnc ? titleFromUrlSlugs(decodedCnc) : undefined;
+    if (urlTitle) return urlTitle;
+  }
+  const decoded = decodeId(trimmed);
   if (!decoded) return undefined;
   const parts = decoded.split(":");
   const candidates: Array<{ title: string; score: number }> = [];

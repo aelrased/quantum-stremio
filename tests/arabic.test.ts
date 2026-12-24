@@ -1354,6 +1354,44 @@ test("Easynews reaches Arabic الحلقة releases for a title with a colon sub
   assert.equal(found[0]?.title, "طالع نازل الحلقة 1 1080p WEB-DL مدبلج.mkv");
 });
 
+test("Newznab/Atlas finds dubbed series episodes via free-text SxxEyy when tvsearch is empty", async () => {
+  const requests: Array<{ q: string; t: string }> = [];
+  const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+    <title>Muhtesem.Yuzyil.AKA.The.Magnificent.Century.Ara.Dub.Arabic.Dub.S01E01.1080p.AAC2.0.H.264.mkv</title>
+    <guid>nzb-dub-1</guid>
+    <link>https://nzbatlas.com/getnzb/dub-1.nzb</link>
+    <category>5000</category>
+  </item></channel></rss>`;
+  const emptyXml = `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`;
+  const http = fakeHttp((url) => {
+    const parsed = new URL(url);
+    const q = parsed.searchParams.get("q") ?? "";
+    const t = parsed.searchParams.get("t") ?? "";
+    requests.push({ q, t });
+    return { text: t === "search" && q === "Magnificent Century S01E01" ? xml : emptyXml };
+  });
+  const source = createNewznabSource({ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" });
+  const rows = await source.search(
+    {
+      type: "series",
+      title: "Magnificent Century",
+      year: 2011,
+      season: 1,
+      episode: 1,
+      altTitles: ["Muhtesem Yuzyil"],
+      arabicAudio: true,
+    },
+    ctx(http),
+    10,
+  );
+  assert.ok(
+    requests.some((request) => request.t === "search" && request.q === "Magnificent Century S01E01"),
+    JSON.stringify(requests),
+  );
+  assert.equal(rows.length, 1);
+  assert.match(rows[0]?.title ?? "", /Arabic\.Dub\.S01E01/);
+});
+
 test("stream search for tt48434821 resolves the full Arabic title and checks ArabP2P, Atlas and Usenet", async () => {
   const previousKey = process.env.TMDB_API_KEY;
   delete process.env.TMDB_API_KEY;
@@ -1442,6 +1480,30 @@ test("stream search for tt48434821 resolves the full Arabic title and checks Ara
           return { status: 200, headers: new Headers(), body: elEnglish, url };
         }
         if (url.startsWith("https://elcinema.com/")) return { status: 404, headers: new Headers(), body: "", url };
+        if (url.startsWith("https://members.easynews.com/")) {
+          const terms = new URL(url).searchParams.get("gps") ?? "";
+          easyTerms.push(terms);
+          const body =
+            terms === "طالع نازل الحلقة 1"
+              ? {
+                  downURL: "https://members.easynews.com/dl",
+                  dlFarm: "auto",
+                  dlPort: 443,
+                  data: [
+                    {
+                      "0": "h-easy-ar",
+                      "4": "1.2 GB",
+                      "10": easyTitle,
+                      "11": ".mkv",
+                      "14": "45m:00s",
+                      rawSize: 1_200_000_000,
+                      type: "VIDEO",
+                    },
+                  ],
+                }
+              : { data: [] };
+          return { status: 200, headers: new Headers(), body: JSON.stringify(body), url };
+        }
         if (url.startsWith("https://nzbatlas.com/api")) {
           const parsed = new URL(url);
           const q = parsed.searchParams.get("q") ?? "";
