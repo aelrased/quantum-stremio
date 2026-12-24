@@ -1278,6 +1278,10 @@ function buildQuantumContext(
   const hosterName = hoster ? hosterLabel(hoster) : undefined;
   const unlockers = hoster && hosterNeedsDebrid(hoster) ? hosterUnlockers(hoster, debrids) : [];
   const isUsenet = candidate.protocol === "nzb";
+  // When the visitor has an Easynews account, NZB Atlas / Newznab releases are resolved through
+  // Easynews first (even on TorBox plans without Usenet downloads), so label the backend truthfully.
+  const usenetBackend = isUsenet ? (config.easynews ? "Easynews" : "Usenet") : undefined;
+  const usenetId = isUsenet ? (config.easynews ? "easynews" : "usenet") : undefined;
   let provider = isUsenet ? undefined : candidate.cachedBy?.[0];
   if (!isUsenet) {
     if (!provider && (candidate.warming || candidate.protocol === "torrent") && debrids.length) provider = debrids[0];
@@ -1451,11 +1455,11 @@ function buildQuantumContext(
     config: { addonName },
     stream: streamFields,
     service: {
-      id: provider ?? (isUsenet ? "usenet" : undefined),
+      id: provider ?? usenetId,
       // Usenet releases are not cache-checked through a debrid provider; label their source
-      // with the Usenet badge instead of a misleading TorBox/Offcloud/RD badge.
-      shortName: isUsenet ? "Usenet" : provider ? providerBadge(provider) : undefined,
-      name: provider ?? (isUsenet ? "Usenet" : undefined),
+      // with the Easynews/Usenet badge instead of a misleading TorBox/Offcloud/RD badge.
+      shortName: usenetBackend ?? (provider ? providerBadge(provider) : undefined),
+      name: usenetBackend ?? provider ?? undefined,
       cached: provider ? cached : undefined,
     },
     addon: { name: addonName },

@@ -85,6 +85,18 @@ test("NZB cards carry the Usenet badge instead of a debrid provider badge", () =
   );
   assert.match(out.name, /🛰 Usenet/, "the NZB card carries the Usenet badge");
   assert.ok(!/🛰 (?:RD|TB|OC)/.test(out.name), "the NZB card does not pretend to come from a debrid provider");
+
+  const withEasynews = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const easyOut = formatStreamText(
+    withEasynews,
+    { type: "movie", title: "Cairo Station", year: 1958 },
+    "movie",
+    nzb,
+    "Quantum 1080p",
+    "old",
+  );
+  assert.match(easyOut.name, /🛰 Easynews/, "an Easynews-backed NZB card names Easynews");
+  assert.ok(!/🛰 (?:RD|TB|OC)/.test(easyOut.name));
 });
 
 test("stream templates round-trip through the addon config and appear on Configure", () => {

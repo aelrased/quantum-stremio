@@ -668,7 +668,7 @@ test("showInMain keeps mainstream Atlas/Easynews results for Arabic films", asyn
     baseUrl: "https://qntm.sh",
   });
   assert.ok(
-    result.streams.some((stream) => stream.name.includes("Usenet") && /NZB\/nzbatlas/i.test(stream.title ?? "")),
+    result.streams.some((stream) => /Easynews/i.test(stream.name) && /NZB\/nzbatlas/i.test(stream.title ?? "")),
     `Atlas NZB stays available with showInMain: ${JSON.stringify(result.streams)}`,
   );
   assert.ok(

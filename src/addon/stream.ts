@@ -205,7 +205,7 @@ function streamEntry(
   if (candidate.cachedBy?.length) {
     details.push(`💾 ${candidate.cachedBy.map(providerBadge).join("+")}`);
   }
-  if (candidate.protocol === "nzb") details.push("🛰 Usenet");
+  if (candidate.protocol === "nzb") details.push(config.easynews ? "🛰 Easynews" : "🛰 Usenet");
   if (candidate.warming) details.push("⏳ caching");
   if (candidate.parsed.adult || candidate.adult) details.push("Adult");
   if (candidate.hoster && candidate.hoster !== "generic") {

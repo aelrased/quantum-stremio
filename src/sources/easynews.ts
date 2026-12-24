@@ -136,7 +136,13 @@ async function searchEasynews(
   query: SearchQuery,
   http: HttpClient,
   logger: Logger,
-  opts: { limit?: number; signal?: AbortSignal; preferredTerms?: string[] } = {},
+  opts: {
+    limit?: number;
+    signal?: AbortSignal;
+    preferredTerms?: string[];
+    /** NZB Atlas release being looked up: its own release name may differ from the catalogue title. */
+    matchCandidate?: Candidate;
+  } = {},
 ): Promise<Candidate[]> {
   const account = config.easynews;
   const limit = Math.max(1, opts.limit ?? 30);
@@ -229,15 +235,29 @@ async function searchEasynews(
   const preferredTerms = (opts.preferredTerms ?? [])
     .map((term) => term.replace(/\s+/g, " ").trim())
     .filter((term, index, all) => term && all.indexOf(term) === index);
+  const target = opts.matchCandidate;
+  const matchesTarget = (candidate: Candidate): boolean => {
+    if (!target) return false;
+    const timing = parseReleaseTiming(candidate.title);
+    const season = target.parsed.season ?? query.season;
+    const episode = target.parsed.episode ?? query.episode;
+    const year = target.parsed.year ?? query.year;
+    if (!timingMatches(timing, season, episode, year)) return false;
+    const targetBases = [target.title.replace(/\.[a-z0-9]{2,4}$/i, ""), target.parsed.cleanTitle ?? ""].filter(Boolean);
+    if (targetBases.length && titleMatches(targetBases, candidate.title)) return true;
+    return releaseMatchScore(target, candidate) >= 30;
+  };
   const matchesQuery = (candidate: Candidate): boolean => {
+    if (matchesTarget(candidate)) return true;
     const timing = parseReleaseTiming(candidate.title);
     return timingMatches(timing, query.season, query.episode, query.year) && titleMatches(matchTitles, candidate.title);
   };
   if (!arabicFocus) {
     const out: Candidate[] = [];
     const seen = new Set<string>();
-    const attempted = titles.map((titleQuery) => searchTerms(query, titleQuery));
-    if (attempted.length === 1 && attempted[0]) return searchOne(attempted[0]);
+    const attempted = [...titles.map((titleQuery) => searchTerms(query, titleQuery)), ...preferredTerms].filter(
+      (term, index, all) => Boolean(term) && all.indexOf(term) === index,
+    );
     for (const term of attempted) {
       if (!term) continue;
       let rows: Candidate[];
@@ -416,6 +436,7 @@ export async function findEasynewsRelease(
     const found = await searchEasynews(config, lookupQuery, ctx.http, ctx.logger, {
       limit: 30,
       preferredTerms,
+      matchCandidate: candidate,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     if (!found.length) {

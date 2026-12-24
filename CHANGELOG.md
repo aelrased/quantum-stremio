@@ -35,6 +35,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Arabic catalog search and Easynews playback:** catalog search for an Arabic series with a
+  colon subtitle (`طالع نازل: الحب اللي كان`) now resolves the base title before querying
+  TVDB/TMDB, so it returns the right series instead of fuzzy unrelated matches. NZB Atlas playback
+  through Easynews also searches the Atlas release's own filename when catalogue aliases differ,
+  and NZB cards show Easynews as the Usenet backend when it is configured.
 - **Arabic series/movie results:** Cinemeta works with Arabic metadata now load their full Arabic
   title (including subtitles such as `طالع نازل: الحب اللي كان`) from the public TMDB page by id
   without an API key, keep the short/original title forms and use the Cinemeta release year, so

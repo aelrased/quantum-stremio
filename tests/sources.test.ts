@@ -458,6 +458,63 @@ test("NZB Atlas releases resolve through Easynews when TorBox cannot fetch Usene
   );
 });
 
+test("NZB Atlas releases resolve through Easynews by their own release title when catalogue titles differ", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const title = "El.Feel.El.Azraq.2019.1080p.WEB-DL";
+  const nzb = {
+    key: "nzb:feel",
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "nzb" as const,
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/feel.nzb",
+    size: 2_000_000_000,
+  };
+  const terms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://members.easynews.com/")) {
+      const query = new URL(url).searchParams.get("gps") ?? "";
+      terms.push(query);
+      if (!query.includes("El Feel El Azraq")) return { json: { data: [] } };
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-feel",
+              "4": "1.8 GB",
+              "10": "El.Feel.El.Azraq.2019.1080p.WEB-DL",
+              "11": ".mkv",
+              "14": "1h:45m:00s",
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("api.torbox.app")) throw new Error("TorBox should not be called when Easynews has the release");
+    return {};
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    debrid: { torbox: "TB-ESSENTIAL" },
+  });
+  const resolved = await resolveCandidate(
+    config,
+    nzb as never,
+    { type: "movie", title: "The Blue Elephant", year: 2019 },
+    { http, logger, baseUrl: "http://x" },
+  );
+  assert.ok(
+    terms.some((term) => term.includes("El Feel El Azraq")),
+    JSON.stringify(terms),
+  );
+  assert.match(resolved.url, /members\.easynews\.com\/dl\/auto\/443\/h-feel\.mkv\/El\.Feel\.El\.Azraq\.2019/);
+});
+
 test("NZB Atlas releases missing by exact name still fall back to the closest Easynews episode", async () => {
   const { resolveCandidate } = await import("../src/pipeline/resolve.js");
   const title = "Al.Hayba.S01E01.1080p.NF.WEB-DL.DDP2.0.x264-KAiZEN.1832718548.mkv";
@@ -568,12 +625,15 @@ test("NZB stream and download cards carry the Usenet badge instead of TB/RD", as
     logger,
     baseUrl: "https://qntm.sh",
   });
-  const play = result.streams.find((stream) => stream.url?.includes("/p/") && stream.name.includes("Usenet"));
+  const play = result.streams.find(
+    (stream) => stream.url?.includes("/p/") && /🛰 (?:Easynews|Usenet)/.test(stream.name),
+  );
   const download = result.streams.find((stream) => stream.name === "Quantum ⬇");
-  assert.ok(play, "the stream card is present and labelled Usenet");
+  assert.ok(play, "the stream card is present and labelled Easynews/Usenet");
+  assert.match(play.name, /🛰 Easynews/, "Easynews is the Usenet backend when configured");
   assert.ok(!/🛰 (?:RD|TB|OC)/.test(play.name), "no debrid provider badge on an NZB stream card");
   assert.ok(download, "the download card is present");
-  assert.match(String(download.title), /🛰 Usenet/, "the download card is labelled Usenet too");
+  assert.match(String(download.title), /🛰 Easynews/, "the download card is labelled Easynews too");
 });
 
 test("ArabP2P logs in, searches, downloads the torrent file and exposes its private tracker", async () => {

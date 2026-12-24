@@ -819,6 +819,62 @@ test("TVDB search titles drive Cinemeta Arabic series search", async () => {
   resetElcinemaCache();
 });
 
+test("Cinemeta Arabic series search resolves the base title before a colon subtitle", async () => {
+  resetTvdbCache();
+  resetTmdbCache();
+  resetElcinemaCache();
+  const tvdbQueries: string[] = [];
+  const cinemetaSearches: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.endsWith("/login")) return { json: { data: { token: "tvdb-token" } } };
+    if (url.includes("/search?") && url.includes("api4.thetvdb.com")) {
+      const q = new URL(url).searchParams.get("query") ?? "";
+      tvdbQueries.push(q);
+      if (q === "طالع نازل") {
+        return { json: { data: [{ tvdb_id: "294897", name: "Talae Nazil" }] } };
+      }
+      if (q === "طالع نازل: الحب اللي كان") {
+        return { json: { data: [{ tvdb_id: "999", name: "Up and Down" }] } };
+      }
+      return { json: { data: [] } };
+    }
+    if (url.includes("v3-cinemeta.strem.io/catalog/series/top/search=")) {
+      const q = decodeURIComponent(url.slice(url.indexOf("search=") + "search=".length, -".json".length));
+      cinemetaSearches.push(q);
+      if (q === "Talae Nazil") {
+        return {
+          json: {
+            metas: [{ id: "tt48434821", type: "series", name: "Talae Nazil", releaseInfo: "2026" }],
+          },
+        };
+      }
+      if (q === "Up and Down") {
+        return {
+          json: {
+            metas: [{ id: "tt13594058", type: "series", name: "Up&Down", releaseInfo: "2021" }],
+          },
+        };
+      }
+      return { json: { metas: [] } };
+    }
+    return { json: {} };
+  });
+  const metas = await searchCinemeta(http, "series", "طالع نازل: الحب اللي كان", undefined, {
+    tvdbApiKey: "tvdb-key",
+  });
+  assert.deepEqual(
+    metas.map((meta) => meta.id),
+    ["tt48434821"],
+  );
+  assert.equal(tvdbQueries[0], "طالع نازل");
+  assert.ok(!tvdbQueries.includes("طالع نازل: الحب اللي كان"));
+  assert.ok(cinemetaSearches.includes("Talae Nazil"));
+  assert.ok(!cinemetaSearches.includes("Up and Down"));
+  resetTvdbCache();
+  resetTmdbCache();
+  resetElcinemaCache();
+});
+
 test("apibay searches Arabic alt titles and Franco variants and dedupes rows", async () => {
   const queries: string[] = [];
   const http = fakeHttp((url) => {

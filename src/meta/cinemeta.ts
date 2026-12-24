@@ -1,6 +1,6 @@
 import type { AddonMeta, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
-import { containsArabic, variants } from "../core/arabic.js";
+import { containsArabic, originalTitleForms, variants } from "../core/arabic.js";
 import { elcinemaNames } from "./elcinema.js";
 import { tmdbSearchTitles } from "./tmdb.js";
 import { tvdbSearchTitles } from "./tvdb.js";
@@ -168,21 +168,28 @@ export async function searchCinemeta(
     if (!candidate || queries.length >= 5) return;
     if (!queries.some((existing) => existing.toLowerCase() === candidate.toLowerCase())) queries.push(candidate);
   };
-  push(trimmed);
+  // Catalog rows often carry a subtitle (`طالع نازل: الحب اللي كان`); the bridged metadata lookup
+  // must try the short title first, because a fuzzy search on the full subtitle can land on a
+  // different show ("Up and Down") while the base title resolves the right one.
+  const forms = originalTitleForms(trimmed);
+  const orderedForms = forms.length > 1 ? [...forms.slice(1), trimmed] : [trimmed];
+  for (const form of orderedForms) push(form);
   if (containsArabic(trimmed)) {
     // Cinemeta indexes Arabic works under Latin/Franco names or English translations. Series use
     // TheTVDB first (better English titles), movies use TMDB first; TMDB is the series fallback
     // and elCinema is only queried when the primary source returns no usable name.
     const lookupOptions = { ...(signal ? { signal } : {}) };
-    const lookupTmdb = () =>
-      tmdbSearchTitles(http, trimmed, {
+    const isDistinct = (name: string, compare: string) =>
+      Boolean(name.trim()) && name.trim().toLowerCase() !== compare.trim().toLowerCase();
+    const lookupTmdb = (form: string) =>
+      tmdbSearchTitles(http, form, {
         type,
         ...lookupOptions,
         waitMs: 900,
         ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
       });
-    const lookupTvdb = () =>
-      tvdbSearchTitles(http, trimmed, {
+    const lookupTvdb = (form: string) =>
+      tvdbSearchTitles(http, form, {
         type,
         ...lookupOptions,
         waitMs: 900,
@@ -190,18 +197,31 @@ export async function searchCinemeta(
         ...(options.tvdbPin ? { pin: options.tvdbPin } : {}),
       });
     let names: string[] = [];
-    if (type === "series") {
-      names = await lookupTvdb();
-      if (!names.some((name) => name.trim().toLowerCase() !== trimmed.toLowerCase())) {
-        names = await lookupTmdb();
+    for (const form of orderedForms) {
+      let found: string[] = [];
+      if (type === "series") {
+        found = await lookupTvdb(form);
+        if (!found.some((name) => isDistinct(name, form))) found = await lookupTmdb(form);
+      } else {
+        found = await lookupTmdb(form);
       }
-    } else {
-      names = await lookupTmdb();
+      if (found.some((name) => isDistinct(name, form))) {
+        names = found;
+        break;
+      }
+      if (!names.length) names = found;
     }
-    const hasNames = names.some((name) => name.trim().toLowerCase() !== trimmed.toLowerCase());
+    const hasNames = names.some((name) => orderedForms.some((form) => isDistinct(name, form)));
     let elNames: string[] = [];
     if (!hasNames) {
-      elNames = await elcinemaNames(http, trimmed, { ...lookupOptions, waitMs: 900 });
+      for (const form of orderedForms) {
+        const found = await elcinemaNames(http, form, { ...lookupOptions, waitMs: 900 });
+        if (found.some((name) => isDistinct(name, form))) {
+          elNames = found;
+          break;
+        }
+        if (!elNames.length) elNames = found;
+      }
     }
     for (const name of names) {
       push(name);
@@ -211,7 +231,9 @@ export async function searchCinemeta(
       push(name);
       if (name.includes("-")) push(name.replace(/-/g, " "));
     }
-    for (const variant of variants(trimmed).slice(1)) push(variant);
+    for (const form of orderedForms) {
+      for (const variant of variants(form).slice(1)) push(variant);
+    }
   }
   if (queries.length === 1 && queries[0]) {
     return catalog(http, type, "top", `search=${encodeURIComponent(queries[0])}`, signal);
