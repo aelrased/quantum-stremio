@@ -1,9 +1,17 @@
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../../core/arabic.js";
 import type { ArabP2PConfig, Candidate, SearchQuery } from "../../core/types.js";
 import { buildMagnet, decodeHtmlEntities, parseSize, pickVideoFile } from "../../core/util.js";
 import type { Source, SourceContext } from "../types.js";
-import { makeTorrentCandidate, queryTitles, searchPhraseFor, titleOnly } from "./common.js";
+import {
+  makeTorrentCandidate,
+  prioritizedQueryTitles,
+  queryTitles,
+  searchPhraseFor,
+  searchTitleText,
+  titleOnly,
+} from "./common.js";
 
 export const ARABP2P_BASE = "https://www.arabp2p.net";
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -453,6 +461,62 @@ async function mapLimit<T, R>(items: T[], concurrency: number, worker: (item: T)
   return results;
 }
 
+function searchWordCount(value: string): number {
+  return searchTitleText(value).split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * ArabP2P stores Arabic episodes as `... الحلقة 1` and often inserts the subtitle between the
+ * short title and the episode marker. Querying only `Title S01E01` misses all of them, so try the
+ * short/punctuation-free Arabic title, Arabic episode forms and bare title before Latin forms.
+ */
+export function arabP2PSearchPhrases(query: SearchQuery, titles: readonly string[]): string[] {
+  const arabicFocus = query.arabicAudio === true || titles.some((title) => containsArabic(title));
+  const ordered = arabicFocus
+    ? [...titles].sort((a, b) => {
+        const aArabic = containsArabic(a);
+        const bArabic = containsArabic(b);
+        if (aArabic !== bArabic) return Number(bArabic) - Number(aArabic);
+        // The short core title (`طالع نازل`) is a prefix of release names that also contain the
+        // subtitle, so query it before the longer form.
+        if (aArabic) return searchWordCount(a) - searchWordCount(b);
+        return 0;
+      })
+    : [...titles];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string) => {
+    const trimmed = value.replace(/\s+/g, " ").trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) return;
+    seen.add(key);
+    out.push(trimmed);
+  };
+  for (const title of ordered) {
+    if (query.type !== "series" || query.season === undefined) {
+      push(titleOnly({ ...query, title }));
+      continue;
+    }
+    const forms: string[] = [];
+    const pushForm = (value: string) => {
+      const trimmed = value.replace(/\s+/g, " ").trim();
+      if (trimmed && !forms.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) forms.push(trimmed);
+    };
+    pushForm(title);
+    if (arabicFocus || containsArabic(title)) pushForm(searchTitleText(title));
+    if (query.episode !== undefined) {
+      for (const form of forms) {
+        if (arabicFocus || containsArabic(form)) push(`${form} الحلقة ${query.episode}`);
+      }
+    }
+    for (const form of forms) push(searchPhraseFor(query, form));
+    for (const form of forms) {
+      if (arabicFocus || containsArabic(form)) push(form);
+    }
+  }
+  return out.slice(0, arabicFocus ? 8 : 4);
+}
+
 export const arabp2pSource: Source = {
   id: "arabp2p",
   label: "ArabP2P",
@@ -463,13 +527,22 @@ export const arabp2pSource: Source = {
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
     const account = ctx.config.arabp2p;
     if (!account) return [];
-    const titles = queryTitles(query, 4);
+    const arabicFocus =
+      query.arabicAudio === true ||
+      containsArabic(query.title) ||
+      (query.altTitles ?? []).some((title) => containsArabic(title));
+    const titles = prioritizedQueryTitles(query, arabicFocus ? 6 : 4);
     if (!titles.length) return [];
+    const phrases = arabP2PSearchPhrases(query, titles);
+    const matchBases = queryTitles(query, 16);
+    const isRelevant = (title: string) =>
+      titleMatches(matchBases, title) &&
+      timingMatches(parseReleaseTiming(title), query.season, query.episode, query.year);
     const base = ARABP2P_BASE;
     const rows: ArabP2PRow[] = [];
     const seen = new Set<string>();
-    for (const title of titles) {
-      const phrase = query.type === "series" ? searchPhraseFor(query, title) : titleOnly({ ...query, title });
+    const relevant = new Set<string>();
+    for (const phrase of phrases) {
       const url = new URL(`${base}/index.php`);
       url.searchParams.set("page", "torrents");
       url.searchParams.set("search", phrase);
@@ -482,15 +555,18 @@ export const arabp2pSource: Source = {
           if (seen.has(row.detailUrl)) continue;
           seen.add(row.detailUrl);
           rows.push(row);
-          if (rows.length >= MAX_RESULTS) break;
+          if (isRelevant(row.title)) relevant.add(row.detailUrl);
         }
       } catch (error) {
         ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p search failed");
       }
-      if (rows.length >= Math.min(limit, 8)) break;
+      if (relevant.size >= Math.min(Math.max(1, limit), 4)) break;
     }
     if (!rows.length) return [];
-    const selected = rows.slice(0, Math.min(MAX_RESULTS, Math.max(1, limit)));
+    // Put rows that name the requested work/episode first so a generic foreign hit cannot push the
+    // Arabic result past the result cap.
+    const orderedRows = [...rows].sort((a, b) => Number(relevant.has(b.detailUrl)) - Number(relevant.has(a.detailUrl)));
+    const selected = orderedRows.slice(0, Math.min(MAX_RESULTS, Math.max(1, limit)));
     const candidates = await mapLimit(selected, 3, async (row): Promise<Candidate | undefined> => {
       let detail: ArabP2PDetail = {};
       let detailHtml = "";

@@ -4,7 +4,7 @@ import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from 
 import { isArabicSubtitlesOnly } from "../core/languages.js";
 import { normalizeText, parseReleaseName, seasonEpisodeLabel, significantTokens } from "../core/title.js";
 import type { Candidate, Config, EasynewsConfig, Logger, SearchQuery } from "../core/types.js";
-import { queryTitles } from "./torrent/common.js";
+import { prioritizedQueryTitles, searchTitleText } from "./torrent/common.js";
 import type { Source, SourceContext } from "./types.js";
 
 /**
@@ -71,14 +71,19 @@ function extraSearchTerms(query: SearchQuery, title: string): string[] {
     const trimmed = value.replace(/\s+/g, " ").trim();
     if (trimmed && !out.includes(trimmed)) out.push(trimmed);
   };
+  const forms = [title, searchTitleText(title)].filter(
+    (value, index, all) => value && all.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index,
+  );
   if (query.type === "series" && query.season !== undefined) {
     if (query.episode !== undefined) {
-      if (containsArabic(title)) push(`${title} الحلقة ${query.episode}`);
-      push(`${title} EP${String(query.episode).padStart(2, "0")}`);
+      for (const form of forms) {
+        if (containsArabic(form)) push(`${form} الحلقة ${query.episode}`);
+      }
+      for (const form of forms) push(`${form} EP${String(query.episode).padStart(2, "0")}`);
     }
-    push(title);
+    for (const form of forms) push(form);
   } else if (query.year) {
-    push(title);
+    for (const form of forms) push(form);
   }
   return out;
 }
@@ -124,22 +129,14 @@ async function searchEasynews(
   const arabicFocus = query.arabicAudio === true;
   // Arabic-audio searches need more spellings (Arabic-script title, its normalized form and the
   // Latin/Turkish aliases) to reach a dubbed release; other queries keep the 6-title budget.
-  const allTitles = queryTitles(query, arabicFocus ? 10 : 6);
+  const allTitles = prioritizedQueryTitles(query, arabicFocus ? 10 : 6);
   if (!allTitles.length) return [];
   // Latin spellings first: they match Easynews' release names most reliably, and the loop stops
   // once a spelling returns a release that passes title and timing checks. Arabic-audio searches
   // put Arabic-script titles first, then original-title aliases ahead of the canonical (often
   // English) catalog title, so dubbed releases are not crowded out by foreign-audio results.
-  const canonicalKey = query.title.trim().toLowerCase();
   const titles = arabicFocus
-    ? [...allTitles].sort((a, b) => {
-        const rank = (title: string): number => {
-          const canonical = title.trim().toLowerCase() === canonicalKey;
-          if (containsArabic(title)) return canonical ? 0 : 1;
-          return canonical ? 3 : 2;
-        };
-        return rank(a) - rank(b);
-      })
+    ? allTitles
     : allTitles.length > 1
       ? [...allTitles].sort((a, b) => Number(containsArabic(a)) - Number(containsArabic(b)))
       : allTitles;

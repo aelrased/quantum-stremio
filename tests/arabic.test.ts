@@ -17,7 +17,7 @@ import type { HttpClient, HttpOptions } from "../src/core/http.js";
 import { createLogger } from "../src/core/logger.js";
 import { maskSecrets, restoreSecrets } from "../src/core/sealed-config.js";
 import { scoreCandidate } from "../src/core/scoring.js";
-import { normalizeText, queryMatches } from "../src/core/title.js";
+import { normalizeText, parseReleaseName, queryMatches } from "../src/core/title.js";
 import type { Candidate, SearchQuery } from "../src/core/types.js";
 import { handleStream } from "../src/addon/stream.js";
 import { configurePage } from "../src/server/pages.js";
@@ -38,6 +38,7 @@ import { resetTvdbCache } from "../src/meta/tvdb.js";
 import { createNewznabSource } from "../src/sources/nzb/newznab.js";
 import { searchFileIndex, type FileIndexEntry } from "../src/sources/files/index-store.js";
 import { easynewsSource } from "../src/sources/easynews.js";
+import { arabP2PSearchPhrases, arabp2pSource, resetArabP2PSessionsForTests } from "../src/sources/torrent/arabp2p.js";
 import { apibaySource } from "../src/sources/torrent/apibay.js";
 import { knabenSource } from "../src/sources/torrent/knaben.js";
 import type { SourceContext } from "../src/sources/types.js";
@@ -1096,4 +1097,434 @@ test("stream handler enables Arabic-audio search when alternative titles add the
     result.streams.some((stream) => stream.behaviorHints?.filename === "الفيل.الأزرق.2014.1080p.WEB-DL.مدبلج.mkv"),
     JSON.stringify(result.streams),
   );
+});
+
+test("Arabic episode names align with short titles while generic aliases do not pull in foreign films", () => {
+  assert.equal(titleMatches(["طالع نازل"], "طالع.نازل.الحلقة.1.1080p.WEB-DL.مدبلج"), true);
+  assert.equal(titleMatches(["طالع نازل: الحب اللي كان"], "طالع نازل الحلقة 1 1080p WEB-DL"), true);
+  assert.equal(titleMatches(["The Game"], "The.Game.S01E01.1080p"), true);
+  assert.equal(titleMatches(["The Game"], "Gummo.2020.1080p"), false, "short skeletons must not collide");
+  assert.equal(titleMatches(["Up"], "Up.in.the.Air.2009.1080p"), false);
+
+  const candidate = (title: string): Candidate => ({
+    key: title,
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "torrent",
+    sourceId: "knaben",
+    sourceLabel: "Knaben",
+    infoHash: "c".repeat(40),
+  });
+  const query: SearchQuery = {
+    type: "series",
+    title: "طالع نازل: الحب اللي كان",
+    year: 2026,
+    altTitles: ["Up and Down", "The Game", "طالع نازل", "Talae Nazil"],
+    arabicAudio: true,
+  };
+  assert.equal(scoreCandidate(candidate("Stand.Up.Guys.2026.1080p"), query).rejected, true);
+  assert.equal(scoreCandidate(candidate("Game.Night.2026.1080p"), query).rejected, true);
+  assert.equal(scoreCandidate(candidate("Up.And.Down.2010.1080p"), query).rejected, true);
+  assert.equal(scoreCandidate(candidate("Games.People.Play.2026"), query).rejected, true);
+  assert.equal(scoreCandidate(candidate("طالع.نازل.الحلقة.1.1080p.مدبلج"), query).rejected, false);
+  assert.equal(scoreCandidate(candidate("Talae.Nazil.S01E01.1080p.WEB-DL"), query).rejected, false);
+});
+
+test("alternative titles use the Arabic TMDB page by id and keep both elCinema spellings", async () => {
+  const previousKey = process.env.TMDB_API_KEY;
+  delete process.env.TMDB_API_KEY;
+  resetTmdbCache();
+  resetElcinemaCache();
+  try {
+    const requests: Array<{ url: string; headers?: Record<string, string> }> = [];
+    const tmdbPage = `<!doctype html><html><head>
+      <title>طالع نازل: الحب اللي كان (TV Series 2026) — The Movie Database (TMDB)</title>
+      <script type="application/ld+json">{"@type":"TVSeries","name":"طالع نازل: الحب اللي كان","countryOfOrigin":[{"@type":"Country","name":"مصر"}],"startDate":"2026-10-10T00:00:00.000Z","sameAs":["https://www.imdb.com/title/tt48434821"]}</script>
+    </head></html>`;
+    const elSearch = '<ul><li><a href="/en/work/2100300/">Talae Nazil</a></li></ul>';
+    const elArabic =
+      "<html><head><title>مسلسل - طالع نازل - 2026 مشاهدة اونلاين</title></head><body><h1>طالع نازل (2026) Talae Nazil</h1></body></html>";
+    const elEnglish =
+      "<html><head><title>Series - Normal - Talae Nazil - 2026 Watch Online</title></head><body><h1>Talae Nazil (2026) Up and Down</h1></body></html>";
+    const http = fakeHttp((url, opts) => {
+      if (url.startsWith("https://www.themoviedb.org/tv/294897")) {
+        requests.push({ url, ...(opts?.headers ? { headers: opts.headers } : {}) });
+        return { text: tmdbPage };
+      }
+      if (url.startsWith("https://elcinema.com/en/search/")) return { text: elSearch };
+      if (url === "https://elcinema.com/work/2100300/") return { text: elArabic };
+      if (url === "https://elcinema.com/en/work/2100300/") return { text: elEnglish };
+      if (url.startsWith("https://elcinema.com/")) return { status: 404, text: "" };
+      return { json: {} };
+    });
+    const alt = await alternativeTitles(http, "Up and Down", {
+      type: "series",
+      year: 2026,
+      tmdbId: 294897,
+    });
+    assert.match(requests[0]?.url ?? "", /language=ar/);
+    assert.match(String(requests[0]?.headers?.["user-agent"] ?? ""), /QuantumStremio/);
+    assert.deepEqual(alt.slice(0, 3), ["طالع نازل: الحب اللي كان", "طالع نازل", "Talae Nazil"]);
+  } finally {
+    resetTmdbCache();
+    resetElcinemaCache();
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});
+
+test("ArabP2P searches the short Arabic title and الحلقة forms instead of forcing SxxExx", () => {
+  const phrases = arabP2PSearchPhrases(
+    {
+      type: "series",
+      title: "Up and Down",
+      year: 2026,
+      season: 1,
+      episode: 1,
+      altTitles: ["طالع نازل: الحب اللي كان", "طالع نازل", "Talae Nazil"],
+      arabicAudio: true,
+    },
+    ["Up and Down", "طالع نازل: الحب اللي كان", "طالع نازل", "Talae Nazil"],
+  );
+  assert.equal(phrases[0], "طالع نازل الحلقة 1");
+  assert.ok(phrases.includes("طالع نازل الحب اللي كان الحلقة 1"), JSON.stringify(phrases));
+  assert.ok(phrases.includes("طالع نازل S01E01"), JSON.stringify(phrases));
+  assert.ok(!phrases.slice(0, 3).some((phrase) => /Up and Down/i.test(phrase)), JSON.stringify(phrases));
+});
+
+test("ArabP2P returns the matching Arabic episode and prioritizes it over generic foreign hits", async () => {
+  resetArabP2PSessionsForTests();
+  const hash = "d".repeat(40);
+  const foreignHash = "e".repeat(40);
+  const searches: string[] = [];
+  const loginPage = '<form action="index.php?page=login" method="post"><input name="uid"><input name="pwd"></form>';
+  const targetTitle = "طالع نازل الحلقة 1 1080p WEB-DL";
+  const targetRow = `<table><tr><td><a href="index.php?page=torrent-details&amp;id=${hash}">${targetTitle}</a></td><td>2.00 GB</td><td>Seeders: 15</td></tr></table>`;
+  const foreignRow = `<table><tr><td><a href="index.php?page=torrent-details&amp;id=${foreignHash}">Up.And.Down.2010.1080p.WEB-DL</a></td><td>2.00 GB</td><td>Seeders: 99</td></tr></table>`;
+  const http: HttpClient = {
+    json: async () => {
+      throw new Error("unexpected json");
+    },
+    text: async () => {
+      throw new Error("unexpected text");
+    },
+    buffer: async () => {
+      throw new Error("unexpected buffer");
+    },
+    raw: async (url, opts = {}) => {
+      const method = opts.method ?? "GET";
+      if (url.includes("page=login") && method === "GET") {
+        const headers = new Headers();
+        headers.append("set-cookie", "xbtit_sid=sid123; path=/; HttpOnly");
+        return new Response(loginPage, { status: 200, headers });
+      }
+      if (url.includes("page=login") && method === "POST") {
+        const headers = new Headers({ location: "index.php" });
+        headers.append("set-cookie", "uid=42; path=/");
+        return new Response("", { status: 302, headers });
+      }
+      if (url.includes("page=torrents")) {
+        const search = new URL(url).searchParams.get("search") ?? "";
+        searches.push(search);
+        if (search.includes("طالع نازل")) return new Response(targetRow, { status: 200 });
+        return new Response(foreignRow, { status: 200 });
+      }
+      if (url.includes("page=torrent-details")) {
+        const detail = `<html><body><h1>${targetTitle}</h1><p>Seeders: 15</p><a href="magnet:?xt=urn:btih:${hash}&amp;dn=target">magnet</a></body></html>`;
+        return new Response(detail, { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-pass" } });
+  const rows = await arabp2pSource.search(
+    {
+      type: "series",
+      title: "Up and Down",
+      year: 2026,
+      season: 1,
+      episode: 1,
+      altTitles: ["طالع نازل: الحب اللي كان", "طالع نازل", "Talae Nazil"],
+      arabicAudio: true,
+    },
+    ctx(http, config),
+    1,
+  );
+  assert.equal(searches[0], "طالع نازل الحلقة 1");
+  assert.equal(rows[0]?.infoHash, hash);
+  assert.ok(!rows.some((row) => row.infoHash === foreignHash), "the wrong foreign row is not first");
+});
+
+test("Newznab/Atlas searches Arabic episode forms in addition to TV search", async () => {
+  const requests: Array<{ q: string; t: string; season: string | null; ep: string | null }> = [];
+  const targetTitle = "طالع نازل الحلقة 1 1080p WEB-DL";
+  const targetXml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+    <title>${targetTitle}</title>
+    <guid>nzb-ar-1</guid>
+    <link>https://nzbatlas.com/getnzb/ar-1.nzb</link>
+    <category>5000</category>
+  </item></channel></rss>`;
+  const emptyXml = `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`;
+  const http = fakeHttp((url) => {
+    const parsed = new URL(url);
+    const q = parsed.searchParams.get("q") ?? "";
+    const t = parsed.searchParams.get("t") ?? "";
+    requests.push({ q, t, season: parsed.searchParams.get("season"), ep: parsed.searchParams.get("ep") });
+    return { text: q === "طالع نازل الحلقة 1" ? targetXml : emptyXml };
+  });
+  const source = createNewznabSource({ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" });
+  const rows = await source.search(
+    {
+      type: "series",
+      title: "طالع نازل: الحب اللي كان",
+      year: 2026,
+      season: 1,
+      episode: 1,
+      altTitles: ["طالع نازل", "Talae Nazil"],
+      arabicAudio: true,
+    },
+    ctx(http),
+    10,
+  );
+  assert.ok(
+    requests.some((request) => request.q === "طالع نازل الحلقة 1" && request.t === "search"),
+    JSON.stringify(requests),
+  );
+  assert.ok(
+    requests.some(
+      (request) =>
+        request.q === "طالع نازل: الحب اللي كان" &&
+        request.t === "tvsearch" &&
+        request.season === "1" &&
+        request.ep === "1",
+    ),
+    JSON.stringify(requests),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.nzbUrl, "https://nzbatlas.com/getnzb/ar-1.nzb");
+});
+
+test("Easynews reaches Arabic الحلقة releases for a title with a colon subtitle", async () => {
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    const terms = new URL(url).searchParams.get("gps") ?? "";
+    seen.push(terms);
+    if (terms === "طالع نازل الحلقة 1") {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-ar-ep",
+              "4": "1.2 GB",
+              "10": "طالع نازل الحلقة 1 1080p WEB-DL مدبلج",
+              "11": ".mkv",
+              "14": "45m:00s",
+              rawSize: 1_200_000_000,
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    return { json: { data: [] } };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const found = await easynewsSource.search(
+    {
+      type: "series",
+      title: "Up and Down",
+      year: 2026,
+      season: 1,
+      episode: 1,
+      altTitles: ["طالع نازل: الحب اللي كان", "طالع نازل", "Talae Nazil"],
+      arabicAudio: true,
+    },
+    ctx(http, config),
+    10,
+  );
+  assert.ok(seen.includes("طالع نازل الحلقة 1"), JSON.stringify(seen));
+  assert.equal(found[0]?.title, "طالع نازل الحلقة 1 1080p WEB-DL مدبلج.mkv");
+});
+
+test("stream search for tt48434821 resolves the full Arabic title and checks ArabP2P, Atlas and Usenet", async () => {
+  const previousKey = process.env.TMDB_API_KEY;
+  delete process.env.TMDB_API_KEY;
+  resetTmdbCache();
+  resetElcinemaCache();
+  resetTvdbCache();
+  resetArabP2PSessionsForTests();
+  try {
+    const hash = "f".repeat(40);
+    const targetTitle = "طالع نازل الحلقة 1 1080p WEB-DL";
+    const nzbTitle = "طالع نازل الحلقة 1 1080p WEB-DL-TEST";
+    const easyTitle = "طالع نازل الحلقة 1 1080p WEB-DL مدبلج";
+    const tmdbPage = `<!doctype html><html><head>
+      <title>طالع نازل: الحب اللي كان (TV Series 2026) — The Movie Database (TMDB)</title>
+      <script type="application/ld+json">{"@type":"TVSeries","name":"طالع نازل: الحب اللي كان","countryOfOrigin":[{"@type":"Country","name":"مصر"}],"startDate":"2026-10-10T00:00:00.000Z","sameAs":["https://www.imdb.com/title/tt48434821"]}</script>
+    </head></html>`;
+    const elSearch = '<ul><li><a href="/en/work/2100300/">Talae Nazil</a></li></ul>';
+    const elArabic =
+      "<html><head><title>مسلسل - طالع نازل - 2026 مشاهدة اونلاين</title></head><body><h1>طالع نازل (2026) Talae Nazil</h1></body></html>";
+    const elEnglish =
+      "<html><head><title>Series - Normal - Talae Nazil - 2026 Watch Online</title></head><body><h1>Talae Nazil (2026) Up and Down</h1></body></html>";
+    const arabp2pSearches: string[] = [];
+    const nzbRequests: Array<{ q: string; t: string }> = [];
+    const easyTerms: string[] = [];
+    const loginPage = '<form action="index.php?page=login" method="post"><input name="uid"><input name="pwd"></form>';
+    const targetRow = `<table><tr><td><a href="index.php?page=torrent-details&amp;id=${hash}">${targetTitle}</a></td><td>2.00 GB</td><td>Seeders: 15</td></tr></table>`;
+    const nzbXml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+      <title>${nzbTitle}</title>
+      <guid>nzb-tt48434821</guid>
+      <link>https://nzbatlas.com/getnzb/tt48434821.nzb</link>
+      <category>5000</category>
+    </item></channel></rss>`;
+    const emptyNzbXml = `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`;
+    const http: HttpClient = {
+      async json<T>(url: string): Promise<T> {
+        if (url.includes("v3-cinemeta.strem.io/meta/series/tt48434821.json")) {
+          return {
+            meta: {
+              id: "tt48434821",
+              type: "series",
+              name: "Up and Down",
+              releaseInfo: "2026–2026",
+              country: "Egypt",
+              language: "Arabic",
+              moviedb_id: 294897,
+              genres: ["Drama"],
+            },
+          } as T;
+        }
+        if (url.startsWith("https://members.easynews.com/")) {
+          const terms = new URL(url).searchParams.get("gps") ?? "";
+          easyTerms.push(terms);
+          if (terms === "طالع نازل الحلقة 1") {
+            return {
+              downURL: "https://members.easynews.com/dl",
+              dlFarm: "auto",
+              dlPort: 443,
+              data: [
+                {
+                  "0": "h-easy-ar",
+                  "4": "1.2 GB",
+                  "10": easyTitle,
+                  "11": ".mkv",
+                  "14": "45m:00s",
+                  rawSize: 1_200_000_000,
+                  type: "VIDEO",
+                },
+              ],
+            } as T;
+          }
+          return { data: [] } as T;
+        }
+        return {} as T;
+      },
+      async text(url: string) {
+        if (url.startsWith("https://www.themoviedb.org/tv/294897")) {
+          return { status: 200, headers: new Headers(), body: tmdbPage, url };
+        }
+        if (url.startsWith("https://elcinema.com/en/search/")) {
+          return { status: 200, headers: new Headers(), body: elSearch, url };
+        }
+        if (url === "https://elcinema.com/work/2100300/") {
+          return { status: 200, headers: new Headers(), body: elArabic, url };
+        }
+        if (url === "https://elcinema.com/en/work/2100300/") {
+          return { status: 200, headers: new Headers(), body: elEnglish, url };
+        }
+        if (url.startsWith("https://elcinema.com/")) return { status: 404, headers: new Headers(), body: "", url };
+        if (url.startsWith("https://nzbatlas.com/api")) {
+          const parsed = new URL(url);
+          const q = parsed.searchParams.get("q") ?? "";
+          const t = parsed.searchParams.get("t") ?? "";
+          nzbRequests.push({ q, t });
+          return {
+            status: 200,
+            headers: new Headers(),
+            body: q === "طالع نازل الحلقة 1" ? nzbXml : emptyNzbXml,
+            url,
+          };
+        }
+        return { status: 404, headers: new Headers(), body: "", url };
+      },
+      async buffer() {
+        throw new Error("unexpected buffer");
+      },
+      async raw(url: string, opts = {}) {
+        const method = opts.method ?? "GET";
+        if (url.includes("page=login") && method === "GET") {
+          const headers = new Headers();
+          headers.append("set-cookie", "xbtit_sid=sid123; path=/; HttpOnly");
+          return new Response(loginPage, { status: 200, headers });
+        }
+        if (url.includes("page=login") && method === "POST") {
+          const headers = new Headers({ location: "index.php" });
+          headers.append("set-cookie", "uid=42; path=/");
+          return new Response("", { status: 302, headers });
+        }
+        if (url.includes("page=torrents")) {
+          const search = new URL(url).searchParams.get("search") ?? "";
+          arabp2pSearches.push(search);
+          if (search.includes("طالع نازل")) return new Response(targetRow, { status: 200 });
+          return new Response("<table></table>", { status: 200 });
+        }
+        if (url.includes("page=torrent-details")) {
+          const detail = `<html><body><h1>${targetTitle}</h1><p>Seeders: 15</p><a href="magnet:?xt=urn:btih:${hash}&amp;dn=target">magnet</a></body></html>`;
+          return new Response(detail, { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    };
+    const config = normalizeConfig({
+      arabp2p: { username: "ap-user", password: "ap-pass" },
+      easynews: { username: "me", password: "secret" },
+      newznab: [{ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" }],
+      torrent: {
+        apibay: false,
+        knaben: false,
+        bitsearch: false,
+        torrentscsv: false,
+        yts: false,
+        eztv: false,
+        nyaa: false,
+        archive: false,
+      },
+      files: { enabled: false },
+      playback: { autoCache: false },
+    });
+    const result = await handleStream(config, "series", "tt48434821:1:1", {
+      http,
+      logger,
+      baseUrl: "https://qntm.sh",
+    });
+    assert.equal(arabp2pSearches[0], "طالع نازل الحلقة 1");
+    assert.ok(
+      nzbRequests.some((request) => request.q === "طالع نازل الحلقة 1"),
+      JSON.stringify(nzbRequests),
+    );
+    assert.ok(easyTerms.includes("طالع نازل الحلقة 1"), JSON.stringify(easyTerms));
+    assert.ok(
+      result.streams.some((stream) => stream.infoHash === hash),
+      JSON.stringify(result.streams),
+    );
+    assert.ok(
+      result.streams.some((stream) => stream.behaviorHints?.filename === nzbTitle),
+      JSON.stringify(result.streams),
+    );
+    assert.ok(
+      result.streams.some((stream) => stream.behaviorHints?.filename === `${easyTitle}.mkv`),
+      JSON.stringify(result.streams),
+    );
+  } finally {
+    resetTmdbCache();
+    resetElcinemaCache();
+    resetTvdbCache();
+    resetArabP2PSessionsForTests();
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
 });

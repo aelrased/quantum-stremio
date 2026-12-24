@@ -14,6 +14,9 @@ function queryTitleBases(query: SearchQuery): string[] {
   push(query.title);
   for (const alt of query.altTitles ?? []) {
     push(alt);
+    if (!query.adult) {
+      for (const form of originalTitleForms(alt)) push(form);
+    }
     for (const variant of variants(alt)) push(variant);
   }
   for (const variant of variants(query.title)) push(variant);
@@ -100,6 +103,8 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
   const candidateTokens = new Set(significantTokens(candidateText));
+  const arabicQuery =
+    !query.adult && (containsArabic(query.title) || (query.altTitles ?? []).some((title) => containsArabic(title)));
 
   if (!baseTokenSets.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };
 
@@ -137,6 +142,13 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   let score = coverage;
   if (exactPhrase) score += 0.08;
 
+  // Arabic/alternative-title queries must align with one of the known title forms. Sharing one
+  // generic word with a translated alias ("The Game", "Up and Down") is not enough; otherwise
+  // unrelated foreign releases leak into Arabic film/series searches.
+  if (arabicQuery && !titleMatches(bases, candidate.title)) {
+    return { score, coverage, rejected: true, reason: "title mismatch" };
+  }
+
   // Year checks. A release with a different year is usually a remake or a
   // sequel, so reject it unless it is clearly the same title and we have no
   // better signal.
@@ -145,7 +157,7 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
     if (diff === 0) score += 0.08;
     else if (diff === 1) score -= 0.06;
     else if (diff >= 2) {
-      if (!exactPhrase) return { score, coverage, rejected: true, reason: "year mismatch" };
+      if (!exactPhrase || arabicQuery) return { score, coverage, rejected: true, reason: "year mismatch" };
       score -= 0.18;
     }
   }

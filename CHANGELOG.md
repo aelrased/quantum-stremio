@@ -27,6 +27,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Arabic series/movie results:** Cinemeta works with Arabic metadata now load their full Arabic
+  title (including subtitles such as `طالع نازل: الحب اللي كان`) from the public TMDB page by id
+  without an API key, keep the short/original title forms and use the Cinemeta release year, so
+  ArabP2P, NZB Atlas and Easynews all receive the right Arabic aliases. ArabP2P no longer forces
+  only `SxxExx` for series: it searches the short Arabic title and `الحلقة N`/bare forms and puts
+  matching rows ahead of generic foreign hits. Newznab/Atlas adds Arabic episode-name fallback
+  queries, Easynews searches punctuation-free Arabic episode forms, and scoring rejects foreign
+  releases that only share a generic translated word, skeleton collision or wrong year.
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so
   Arabic-audio filtering applies to dubbed Turkish catalog entries.

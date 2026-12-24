@@ -90,7 +90,7 @@ async function findScene(config: Config, id: string, deps: StreamDeps): Promise<
 }
 
 function metaYear(meta: AddonMeta | undefined): number | undefined {
-  const match = meta?.year?.match(/\b(19\d{2}|20\d{2})\b/);
+  const match = (meta?.year ?? meta?.releaseInfo)?.match(/\b(19\d{2}|20\d{2})\b/);
   return match?.[1] ? Number(match[1]) : undefined;
 }
 
@@ -450,6 +450,7 @@ export async function handleStream(
 
   // Arabic works keep Arabic audio releases and drop explicitly foreign-audio ones by default;
   // a visitor who chose a preferred language in Configure keeps that explicit choice instead.
+  let arabicWorkContext = false;
   if (!query.adult && !query.anime && resolveFilters(config).languages.length === 0) {
     let arabicWork =
       containsArabic(query.title) ||
@@ -469,6 +470,7 @@ export async function handleStream(
         detail?.originalLanguage?.toLowerCase() === "ar" ||
         Boolean(detail?.countries?.some((country) => isArabicCountry(country)));
     }
+    arabicWorkContext = arabicWork;
     if (arabicWork) query = { ...query, arabicAudio: true };
   }
 
@@ -493,6 +495,7 @@ export async function handleStream(
     const altTitles = await alternativeTitles(deps.http, query.title, {
       ...(query.year !== undefined ? { year: query.year } : {}),
       ...(query.imdbId ? { imdbId: query.imdbId } : {}),
+      ...(arabicWorkContext && titleMeta?.tmdbId ? { tmdbId: titleMeta.tmdbId } : {}),
       ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
       ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),
       ...(config.tvdb?.pin ? { tvdbPin: config.tvdb.pin } : {}),

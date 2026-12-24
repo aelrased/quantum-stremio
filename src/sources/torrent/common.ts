@@ -1,4 +1,4 @@
-import { originalTitleForms, variants } from "../../core/arabic.js";
+import { containsArabic, originalTitleForms, variants } from "../../core/arabic.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
 import type { Candidate, SearchQuery } from "../../core/types.js";
 import { buildMagnet, normalizeHash, parseDate, parseSize } from "../../core/util.js";
@@ -19,13 +19,47 @@ export function queryTitles(query: SearchQuery, max = MAX_QUERY_TITLES): string[
     out.push(trimmed);
   };
   push(query.title);
-  for (const alt of query.altTitles ?? []) push(alt);
+  for (const form of originalTitleForms(query.title)) push(form);
+  for (const alt of query.altTitles ?? []) {
+    push(alt);
+    for (const form of originalTitleForms(alt)) push(form);
+  }
   for (const alt of query.altTitles ?? []) {
     for (const variant of variants(alt)) push(variant);
   }
   for (const variant of variants(query.title)) push(variant);
-  for (const form of originalTitleForms(query.title)) push(form);
   return out;
+}
+
+/**
+ * Query titles ordered for the work: Arabic-audio searches put Arabic-script titles first, then
+ * original-title/Latin aliases, and keep the canonical catalog title (often an English
+ * translation) last so a generic foreign match cannot crowd out the Arabic release.
+ */
+export function prioritizedQueryTitles(query: SearchQuery, max = MAX_QUERY_TITLES): string[] {
+  const arabicFocus = query.arabicAudio === true || containsArabic(query.title);
+  if (!arabicFocus) return queryTitles(query, max);
+  const titles = queryTitles(query, Math.max(max, 20));
+  const canonicalKey = query.title.trim().toLowerCase();
+  return [...titles]
+    .sort((a, b) => {
+      const rank = (title: string): number => {
+        const canonical = title.trim().toLowerCase() === canonicalKey;
+        if (containsArabic(title)) return canonical ? 0 : 1;
+        return canonical ? 3 : 2;
+      };
+      return rank(a) - rank(b);
+    })
+    .slice(0, max);
+}
+
+/** Punctuation-free search text for trackers whose title search is a literal filename match. */
+export function searchTitleText(title: string): string {
+  return title
+    .replace(/[:：|]/g, " ")
+    .replace(/\s+[-–—]\s+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function searchPhraseFor(query: SearchQuery, title: string): string {

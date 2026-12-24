@@ -265,6 +265,7 @@ function tmdbPageMeta(html: string): TmdbDetails | undefined {
   let background: string | undefined;
   let adult = false;
   let genres: string[] = [];
+  let countries: string[] = [];
   for (const match of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const parsed = JSON.parse(match[1] ?? "") as Record<string, unknown> | Array<Record<string, unknown>>;
@@ -301,6 +302,17 @@ function tmdbPageMeta(html: string): TmdbDetails | undefined {
         if (/^(?:adult|erotic|erotica)$/i.test(String((row as { contentRating?: unknown }).contentRating ?? "")))
           adult = true;
         if (genres.some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre))) adult = true;
+        const origin = row.countryOfOrigin;
+        const originRows = Array.isArray(origin) ? origin : origin ? [origin] : [];
+        const parsedCountries: string[] = [];
+        for (const entry of originRows) {
+          if (typeof entry === "string" && entry.trim()) parsedCountries.push(entry.trim());
+          else if (entry && typeof entry === "object") {
+            const name = (entry as { name?: unknown }).name;
+            if (typeof name === "string" && name.trim()) parsedCountries.push(name.trim());
+          }
+        }
+        if (parsedCountries.length) countries = parsedCountries.slice(0, 8);
       }
     } catch {
       // Ignore malformed JSON-LD blocks; the page title below is still useful.
@@ -340,6 +352,7 @@ function tmdbPageMeta(html: string): TmdbDetails | undefined {
     ...(year ? { year } : {}),
     ...(imdbId ? { imdbId } : {}),
     genres,
+    ...(countries.length ? { countries } : {}),
     ...(overview ? { overview: overview.slice(0, 2000) } : {}),
     ...(poster ? { poster } : {}),
     ...(background ? { background } : {}),

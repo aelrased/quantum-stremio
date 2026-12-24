@@ -464,11 +464,14 @@ const AUDIO_QUALIFIERS = new Set([
 ]);
 
 const RELEASE_PREFIX_WORDS = new Set(["فيلم", "افلام", "مسلسل", "مسلسلات", "مسرحيه", "برنامج", "وثائقي"]);
+const RELEASE_EPISODE_WORDS = new Set(["الحلقه", "حلقه", "الموسم", "موسم"]);
 
 function releaseTitleTokens(value: string): string[] {
   const out: string[] = [];
   for (const token of titleWordTokens(arabicNormalized(value))) {
-    if (isTechnicalToken(token)) break;
+    // Arabic episode/season markers follow the title (`طالع نازل الحلقة 1`) and must not become
+    // part of the title tokens, or short titles would fail to align with their episode releases.
+    if (isTechnicalToken(token) || RELEASE_EPISODE_WORDS.has(token)) break;
     if (!out.length && RELEASE_PREFIX_WORDS.has(token)) continue;
     out.push(token);
   }
@@ -506,7 +509,15 @@ export function titleMatches(bases: readonly string[], releaseTitle: string): bo
     if (!wanted.length || !rawWanted.length) return false;
     if (wanted.length === 1) {
       if (leading[0] !== wanted[0]) return false;
-      if (rawWanted.length > 1) return leading.length === 1;
+      if (rawWanted.length > 1) {
+        if (leading.length !== 1) return false;
+        // Two-letter consonant skeletons are too common ("The Game" -> gm collides with "Gummo");
+        // require the actual leading words to align when the skeleton has no spare letters.
+        if ([...wanted[0]!].length < 3 && !orderedPrefix(rawWanted, leadingTokens)) return false;
+      } else if (leadingTokens.length !== 1) {
+        // A one-word title ("Up", "Cairo") must not match a longer foreign title starting with it.
+        return false;
+      }
       return leading.filter((token) => token === wanted[0]).length === 1;
     }
     if (rawWanted.length > 1 && leading.length > wanted.length) return false;

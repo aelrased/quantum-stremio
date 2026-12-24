@@ -12,7 +12,7 @@ import {
 import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
 import { decodeHtmlEntities } from "../core/util.js";
-import { tmdbAlternativeTitles } from "./tmdb.js";
+import { tmdbAlternativeTitles, tmdbMetaById } from "./tmdb.js";
 import { tvdbAlternativeTitles } from "./tvdb.js";
 
 /**
@@ -43,6 +43,8 @@ export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
 export interface AlternativeTitleOptions extends ElcinemaTitleOptions {
   type?: MediaType;
   imdbId?: string;
+  /** TMDB id from Cinemeta metadata, used to resolve the Arabic title without an API key. */
+  tmdbId?: number;
   /** Per-profile TMDB key from Configure (movies; series fallback). */
   tmdbApiKey?: string;
   /** Per-profile TheTVDB v4 key from Configure (series first). */
@@ -416,9 +418,8 @@ export async function elcinemaArabicNames(
 /**
  * Alternative spellings to search for a title: TheTVDB English/Arabic names first for series,
  * TMDB English/Latin/translated names first for movies (TMDB is also the series fallback when
- * TVDB has no key/match), then local Arabic/Franco forms. elCinema is queried only when both
- * primary sources return no usable name — a successful TVDB/TMDB lookup never leaves an elCinema
- * request running.
+ * TVDB has no key/match), then local Arabic/Franco forms. When no API key yields names, the
+ * public TMDB page (Arabic title by id) and elCinema are queried together.
  */
 export async function alternativeTitles(
   http: HttpClient,
@@ -430,6 +431,12 @@ export async function alternativeTitles(
     const trimmed = value?.trim();
     if (!trimmed || trimmed.toLowerCase() === title.trim().toLowerCase()) return;
     if (!out.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) out.push(trimmed);
+  };
+  const pushName = (value: string | undefined) => {
+    push(value);
+    // Other addons/catalog rows often omit the subtitle (`طالع نازل: الحب اللي كان` -> `طالع نازل`);
+    // keep both forms so trackers named with either spelling are reached.
+    for (const form of originalTitleForms(value?.trim() ?? "")) push(form);
   };
   const allVariants = variants(title).slice(1);
   const forms = originalTitleForms(title).slice(1);
@@ -467,19 +474,48 @@ export async function alternativeTitles(
   const hasNames = names.some((name) => name.trim() && name.trim().toLowerCase() !== title.trim().toLowerCase());
   let elNames: string[] = [];
   if (!hasNames) {
-    elNames = await lookupElcinema(options);
+    const lookupPublicTmdb = async (): Promise<string[]> => {
+      if (!options.tmdbId) return [];
+      const pending = tmdbMetaById(http, {
+        id: options.tmdbId,
+        type,
+        ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
+        language: "ar",
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout =
+        options.waitMs === undefined
+          ? undefined
+          : new Promise<undefined>((resolve) => {
+              timer = setTimeout(() => resolve(undefined), Math.max(0, options.waitMs ?? 0));
+              timer.unref?.();
+            });
+      let detail: Awaited<typeof pending>;
+      try {
+        detail = timeout ? await Promise.race([pending, timeout]) : await pending;
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      if (!detail) return [];
+      return [detail.title, detail.originalTitle].filter((value): value is string => Boolean(value?.trim()));
+    };
+    const [publicResult, elResult] = await Promise.allSettled([lookupPublicTmdb(), lookupElcinema(options)]);
+    const publicNames = publicResult.status === "fulfilled" ? publicResult.value : [];
+    elNames = elResult.status === "fulfilled" ? elResult.value : [];
+    if (publicNames.length) names = [...publicNames, ...names];
   }
   if (containsArabic(title)) {
     // Keep the normalized Arabic spelling and the most useful Franco forms around the
     // TVDB/TMDB/elCinema Latin names, which are usually the exact release spelling.
     for (const variant of allVariants.slice(0, 1)) push(variant);
-    for (const name of names) push(name);
-    for (const name of elNames) push(name);
+    for (const name of names) pushName(name);
+    for (const name of elNames) pushName(name);
     for (const variant of allVariants.slice(1)) push(variant);
     for (const form of forms) push(form);
   } else {
-    for (const name of names) push(name);
-    for (const name of elNames) push(name);
+    for (const name of names) pushName(name);
+    for (const name of elNames) pushName(name);
     for (const variant of allVariants) push(variant);
     for (const form of forms) push(form);
   }

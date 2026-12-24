@@ -1,6 +1,7 @@
 import type { AddonMeta, Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { createCache, cacheKey } from "../core/cache.js";
+import { containsArabic, isArabicCountry, isArabicLanguage } from "../core/arabic.js";
 import { looksAdult, normalizeText } from "../core/title.js";
 import { adultTagLine, detectAdultRelease } from "../core/adult-detect.js";
 import { formatBytes } from "../core/util.js";
@@ -26,7 +27,7 @@ export interface MetaDeps {
 const releaseMetaCache = createCache<AddonMeta | undefined>({ max: 200, ttlMs: 6 * 60 * 60_000 });
 
 function metaYear(meta: AddonMeta | undefined): number | undefined {
-  const match = meta?.year?.match(/\b(19\d{2}|20\d{2})\b/);
+  const match = (meta?.year ?? meta?.releaseInfo)?.match(/\b(19\d{2}|20\d{2})\b/);
   return match?.[1] ? Number(match[1]) : undefined;
 }
 
@@ -40,9 +41,11 @@ function warmArabicTitles(config: Config, http: HttpClient, meta: AddonMeta | un
   if (looksAdult(meta.name)) return;
   const year = metaYear(meta);
   const imdbId = /^tt\d+$/i.test(meta.id) ? meta.id : undefined;
+  const arabicMeta = containsArabic(meta.name) || isArabicCountry(meta.country) || isArabicLanguage(meta.language);
   void alternativeTitles(http, meta.name, {
     type: meta.type,
     ...(imdbId ? { imdbId } : {}),
+    ...(arabicMeta && meta.tmdbId ? { tmdbId: meta.tmdbId } : {}),
     ...(year !== undefined ? { year } : {}),
     ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),
     ...(config.tvdb?.apiKey ? { tvdbApiKey: config.tvdb.apiKey } : {}),

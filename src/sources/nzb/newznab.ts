@@ -1,7 +1,15 @@
 import { XMLParser } from "fast-xml-parser";
+import { containsArabic } from "../../core/arabic.js";
 import type { Candidate, MediaType, SearchQuery } from "../../core/types.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
-import { asArray, firstNumber, firstString, normalizeCategoryIds, queryTitles } from "../torrent/common.js";
+import {
+  asArray,
+  firstNumber,
+  firstString,
+  normalizeCategoryIds,
+  prioritizedQueryTitles,
+  searchTitleText,
+} from "../torrent/common.js";
 import type { Source, SourceContext } from "../types.js";
 
 const xmlParser = new XMLParser({
@@ -156,25 +164,34 @@ export function createNewznabSource(indexer: {
     async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
       const base = normalizeBaseUrl(indexer.url);
       const series = query.type === "series";
+      const arabicFocus = query.arabicAudio === true;
       const pageSize = Math.min(100, Math.max(20, limit));
-      const searchOne = async (titleQuery: string): Promise<Candidate[]> => {
+      interface SearchRequest {
+        titleQuery: string;
+        /** A plain `t=search` fallback for Arabic `الحلقة N` release names that TV search misses. */
+        generic?: boolean;
+      }
+      const searchOne = async (request: SearchRequest | string): Promise<Candidate[]> => {
+        const spec: SearchRequest = typeof request === "string" ? { titleQuery: request } : request;
+        const generic = spec.generic === true;
+        const titleQuery = spec.titleQuery;
         const out: Candidate[] = [];
         const seen = new Set<string>();
         let offset = 0;
         for (let page = 0; page < 20 && out.length < limit; page++) {
           const url = new URL(base);
-          url.searchParams.set("t", series && query.season !== undefined ? "tvsearch" : "search");
+          url.searchParams.set("t", series && query.season !== undefined && !generic ? "tvsearch" : "search");
           url.searchParams.set("apikey", indexer.key);
           url.searchParams.set("extended", "1");
           url.searchParams.set("limit", String(pageSize));
           if (offset > 0) url.searchParams.set("offset", String(offset));
           if (titleQuery) url.searchParams.set("q", titleQuery);
-          if (series) {
+          if (series && !generic) {
             if (query.season !== undefined) url.searchParams.set("season", String(query.season));
             if (query.episode !== undefined) url.searchParams.set("ep", String(query.episode));
             if (query.imdbId && query.season === undefined)
               url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
-          } else if (query.imdbId) {
+          } else if (query.imdbId && !generic) {
             url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
           }
           if (indexer.categories?.length) url.searchParams.set("cat", indexer.categories.join(","));
@@ -203,10 +220,26 @@ export function createNewznabSource(indexer: {
         }
         return out;
       };
-      const titles = queryTitles(query, 4);
+      const titles = prioritizedQueryTitles(query, arabicFocus ? 6 : 4);
       if (!titles.length) return [];
-      if (titles.length === 1 && titles[0]) return searchOne(titles[0]);
-      const settled = await Promise.allSettled(titles.map(searchOne));
+      const requests: SearchRequest[] = [];
+      let arabicFallbacks = 0;
+      for (const title of titles) {
+        requests.push({ titleQuery: title });
+        if (
+          series &&
+          arabicFocus &&
+          query.season !== undefined &&
+          query.episode !== undefined &&
+          containsArabic(title) &&
+          arabicFallbacks < 2
+        ) {
+          requests.push({ titleQuery: `${searchTitleText(title)} الحلقة ${query.episode}`, generic: true });
+          arabicFallbacks += 1;
+        }
+      }
+      if (requests.length === 1 && requests[0]) return searchOne(requests[0]);
+      const settled = await Promise.allSettled(requests.map((request) => searchOne(request)));
       const out: Candidate[] = [];
       const seen = new Set<string>();
       for (const result of settled) {
@@ -328,10 +361,10 @@ export function createProwlarrSource(config: { url: string; key: string; indexer
         }
         return out;
       };
-      const titles = queryTitles(query, 4);
+      const titles = prioritizedQueryTitles(query, query.arabicAudio === true ? 6 : 4);
       if (!titles.length) return [];
       if (titles.length === 1 && titles[0]) return searchOne(titles[0]);
-      const settled = await Promise.allSettled(titles.map(searchOne));
+      const settled = await Promise.allSettled(titles.map((title) => searchOne(title)));
       const out: Candidate[] = [];
       const seen = new Set<string>();
       for (const result of settled) {
