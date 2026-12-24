@@ -86,3 +86,8 @@ export function supportsCandidate(provider: DebridProvider, candidate: Candidate
   if (candidate.protocol === "nzb") return provider.supportsUsenet;
   return false;
 }
+
+/** Debrid services that can fetch an NZB from Usenet. */
+export function providerSupportsUsenet(id: DebridId): boolean {
+  return id === "torbox" || id === "offcloud";
+}

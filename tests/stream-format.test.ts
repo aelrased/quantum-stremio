@@ -55,6 +55,39 @@ test("custom stream templates from Configure override the built-in layout", () =
   assert.match(out.title, /^Bluray · 2 GB · ⇄ 500$/);
 });
 
+test("NZB cards name a Usenet-capable provider instead of Real-Debrid", () => {
+  const nzb: Candidate = {
+    key: "nzb:1",
+    title: "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv",
+    parsed: {
+      title: "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv",
+      cleanTitle: "Cairo Station",
+      year: 1958,
+      quality: "1080p",
+      source: "Web-dl",
+      codec: "AVC",
+      group: "TEPES",
+    },
+    protocol: "nzb",
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/example.nzb",
+    size: 6_306_627_882,
+  };
+  const config = normalizeConfig({ debrid: { realdebrid: "RD", torbox: "TB" } });
+  const out = formatStreamText(
+    config,
+    { type: "movie", title: "Cairo Station", year: 1958 },
+    "movie",
+    nzb,
+    "Quantum 1080p",
+    "old",
+  );
+  assert.match(out.name, /❌ Not ready/);
+  assert.match(out.name, /🛰 TB/, "the NZB card is labelled with TorBox");
+  assert.ok(!/🛰 RD/.test(out.name), "Real-Debrid is not a Usenet provider");
+});
+
 test("stream templates round-trip through the addon config and appear on Configure", () => {
   const config = normalizeConfig({
     streamNameTemplate: "{stream.resolution} · {addon.name}",

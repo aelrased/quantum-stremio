@@ -919,7 +919,8 @@ export function buildServer(opts: ServerOptions = {}): FastifyInstance {
         clientIp: req.ip,
       });
       const proxyMode = resolvePlayback(config).proxy;
-      const forceProxy = mode === "d" || payload.k.protocol === "web" || proxyMode === "always";
+      const hasHeaders = Boolean(resolved.headers && Object.keys(resolved.headers).length > 0);
+      const forceProxy = mode === "d" || payload.k.protocol === "web" || hasHeaders || proxyMode === "always";
       if (forceProxy) {
         const target = proxyUrl(
           base,

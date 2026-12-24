@@ -342,6 +342,75 @@ test("Easynews searches with Basic auth, skips samples and passworded posts, and
   );
 });
 
+test("NZB Atlas releases resolve through Easynews when TorBox cannot fetch Usenet", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const title = "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv";
+  const nzb = {
+    key: "nzb:cairo",
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "nzb" as const,
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/example.nzb",
+    size: 5_700_000_000,
+  };
+  const terms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://members.easynews.com/")) {
+      terms.push(new URL(url).searchParams.get("gps") ?? "");
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-power",
+              "4": "3.0 GB",
+              "10": "Cairo.Station.1958.1080p.CRiT.WEB-DL.AAC2.0.H.264-POWER",
+              "11": ".mkv",
+              "14": "1h:17m:00s",
+              type: "VIDEO",
+            },
+            {
+              "0": "h-tapes",
+              "4": "5.3 GB",
+              "10": "Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES",
+              "11": ".mkv",
+              "14": "1h:17m:00s",
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("api.torbox.app")) throw new Error("TorBox should not be called when Easynews has the release");
+    return {};
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    debrid: { torbox: "TB-NORMAL" },
+  });
+  const query = { type: "movie" as const, title: "Cairo Station", year: 1958 };
+  const resolved = await resolveCandidate(config, nzb as never, query, {
+    http,
+    logger,
+    baseUrl: "http://x",
+  });
+  assert.equal(terms[0], "Cairo Station 1958");
+  assert.equal(
+    resolved.url,
+    "https://members.easynews.com/dl/auto/443/h-tapes.mkv/Cairo.Station.1958.1080p.AMZN.WEB-DL.DDP2.0.H.264-TEPES.mkv",
+    "the matching Easynews release is preferred over a smaller different encode",
+  );
+  assert.equal(
+    resolved.headers?.authorization,
+    `Basic ${Buffer.from("me:secret").toString("base64")}`,
+    "Easynews auth is attached server-side for the proxy",
+  );
+});
+
 test("Easynews credentials follow the key-sharing rules", async () => {
   const { withoutCredentials } = await import("../src/core/config.js");
   const env = normalizeConfig({ easynews: { username: "op", password: "oppass" } });

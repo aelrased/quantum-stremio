@@ -1,7 +1,7 @@
 import { languageMatch } from "./languages.js";
 import { resolveFilters } from "./config.js";
 import { containsArabic, originalTitleForms, titleMatches, variants } from "./arabic.js";
-import { significantTokens, normalizeText, seasonEpisodeLabel } from "./title.js";
+import { significantTokens, normalizeText, seasonEpisodeLabel, looksAdult } from "./title.js";
 import type { Candidate, Config, FiltersConfig, SearchQuery } from "./types.js";
 import { clamp, isVideoFile } from "./util.js";
 
@@ -243,6 +243,9 @@ export function rankCandidates(
   for (const candidate of candidates) {
     // Never surface a result we cannot turn into a playable link.
     if (!candidateLooksPlayable(candidate)) continue;
+    // Adult releases stay out of ordinary movie/series searches unless the viewer explicitly
+    // opted into adult pools (`query.adult`).
+    if (!query.adult && (candidate.adult || candidate.parsed.adult || looksAdult(candidate.title))) continue;
     if (candidate.protocol === "torrent") {
       if (candidate.seeders !== undefined && candidate.seeders < (filters.minSeeders ?? 0)) continue;
       if (!candidate.infoHash && !candidate.magnet) continue;

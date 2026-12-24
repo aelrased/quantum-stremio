@@ -1,7 +1,8 @@
-import { encodeBasic } from "../core/http.js";
+import { createCache, cacheKey } from "../core/cache.js";
+import { encodeBasic, type HttpClient } from "../core/http.js";
 import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../core/arabic.js";
-import { parseReleaseName, seasonEpisodeLabel } from "../core/title.js";
-import type { Candidate, EasynewsConfig, SearchQuery } from "../core/types.js";
+import { normalizeText, parseReleaseName, seasonEpisodeLabel, significantTokens } from "../core/title.js";
+import type { Candidate, Config, EasynewsConfig, Logger, SearchQuery } from "../core/types.js";
 import { queryTitles } from "./torrent/common.js";
 import type { Source, SourceContext } from "./types.js";
 
@@ -67,6 +68,211 @@ function durationSeconds(value: string | undefined): number | undefined {
   return total > 0 ? total : undefined;
 }
 
+function itemSize(item: EasynewsItem): number | undefined {
+  if (item.rawSize && item.rawSize > 0) return item.rawSize;
+  const match = item["4"]?.match(/([\d.,]+)\s*([KMGT]?B)/i);
+  if (!match?.[1] || !match[2]) return undefined;
+  const value = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(value)) return undefined;
+  const unit = match[2].toUpperCase();
+  const multiplier = unit === "TB" ? 1e12 : unit === "GB" ? 1e9 : unit === "MB" ? 1e6 : unit === "KB" ? 1e3 : 1;
+  return Math.round(value * multiplier);
+}
+
+async function searchEasynews(
+  config: Config,
+  query: SearchQuery,
+  http: HttpClient,
+  logger: Logger,
+  opts: { limit?: number; signal?: AbortSignal } = {},
+): Promise<Candidate[]> {
+  const account = config.easynews;
+  const limit = Math.max(1, opts.limit ?? 30);
+  if (!account) return [];
+  const allTitles = queryTitles(query, 6);
+  if (!allTitles.length) return [];
+  // Latin spellings first: they match Easynews' release names most reliably, and the loop stops
+  // once a spelling returns a release that passes title and timing checks.
+  const titles =
+    allTitles.length > 1 ? [...allTitles].sort((a, b) => Number(containsArabic(a)) - Number(containsArabic(b))) : allTitles;
+  const searchOne = async (titleQuery: string): Promise<Candidate[]> => {
+    const url = new URL(SEARCH_URL);
+    const params: Record<string, string> = {
+      st: "adv",
+      sb: "1",
+      fex: VIDEO_EXTENSIONS,
+      "fty[]": "VIDEO",
+      spamf: "1",
+      u: "1",
+      gx: "1",
+      pno: "1",
+      sS: "3",
+      s1: "relevance",
+      s1d: "-",
+      pby: String(Math.min(100, Math.max(10, limit * 2))),
+      gps: searchTerms(query, titleQuery),
+    };
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    const data = await http.json<EasynewsResponse>(url.toString(), {
+      headers: { ...easynewsAuth(account), accept: "application/json" },
+      timeoutMs: 12_000,
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    const base = (data.downURL ?? "https://members.easynews.com/dl").replace(/\/+$/, "");
+    const farm = data.dlFarm ?? "auto";
+    const port = String(data.dlPort ?? 443);
+    const out: Candidate[] = [];
+    for (const item of data.data ?? []) {
+      const hash = item["0"];
+      const name = item["10"];
+      const ext = item["11"] ?? ".mkv";
+      if (!hash || !name || item.passwd || item.virus) continue;
+      if (item.type && item.type.toUpperCase() !== "VIDEO") continue;
+      const seconds = durationSeconds(item["14"]);
+      // Trailers and samples are short; a real episode is at least ~10 minutes.
+      if ((seconds !== undefined && seconds < 600) || /\bsample\b/i.test(name)) continue;
+      const minutes = seconds ? Math.round(seconds / 60) : undefined;
+      const title = `${name}${ext}`;
+      const webUrl = `${base}/${encodeURIComponent(farm)}/${encodeURIComponent(port)}/${encodeURIComponent(hash + ext)}/${encodeURIComponent(title)}`;
+      if (!isEasynewsUrl(webUrl)) continue;
+      const size = itemSize(item);
+      out.push({
+        key: `easynews:${hash}`,
+        title,
+        parsed: parseReleaseName(title),
+        protocol: "web",
+        sourceId: "easynews",
+        sourceLabel: "Easynews",
+        webUrl,
+        direct: true,
+        ...(size ? { size } : {}),
+        ...(minutes ? { durationMinutes: minutes } : {}),
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  };
+  if (titles.length === 1 && titles[0]) return searchOne(titles[0]);
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const titleQuery of titles) {
+    let rows: Candidate[];
+    try {
+      rows = await searchOne(titleQuery);
+    } catch (error) {
+      logger.debug({ err: String(error), source: "easynews" }, "easynews search failed");
+      continue;
+    }
+    const matching = rows.filter((candidate) => {
+      const timing = parseReleaseTiming(candidate.title);
+      return timingMatches(timing, query.season, query.episode, query.year) && titleMatches(allTitles, candidate.title);
+    });
+    for (const candidate of matching) {
+      if (seen.has(candidate.key)) continue;
+      seen.add(candidate.key);
+      out.push(candidate);
+      if (out.length >= limit) return out;
+    }
+    if (matching.length) break;
+  }
+  return out;
+}
+
+const releaseLookupCache = createCache<Candidate | null>({ max: 300, ttlMs: 10 * 60_000 });
+
+function releaseTokens(title: string): Set<string> {
+  return new Set(significantTokens(title.replace(/\.[a-z0-9]{2,4}$/i, "")));
+}
+
+/** Higher means a closer release match (same filename/group/quality/size wins). */
+function releaseMatchScore(target: Candidate, easy: Candidate): number {
+  let score = 0;
+  if (normalizeText(target.title) === normalizeText(easy.title)) score += 100;
+  const a = releaseTokens(target.title);
+  const b = releaseTokens(easy.title);
+  let common = 0;
+  for (const token of a) if (b.has(token)) common += 1;
+  if (a.size || b.size) score += (common / Math.max(1, Math.max(a.size, b.size))) * 20;
+  if (target.parsed.group && easy.parsed.group && target.parsed.group.toLowerCase() === easy.parsed.group.toLowerCase()) {
+    score += 12;
+  }
+  if (target.parsed.quality && easy.parsed.quality && target.parsed.quality === easy.parsed.quality) score += 4;
+  if (target.parsed.source && easy.parsed.source && target.parsed.source === easy.parsed.source) score += 2;
+  if (target.size && easy.size) {
+    const ratio = Math.max(target.size, easy.size) / Math.min(target.size, easy.size);
+    if (ratio <= 1.05) score += 8;
+    else if (ratio <= 1.15) score += 3;
+    else if (ratio > 1.5) score -= 4;
+  }
+  return score;
+}
+
+/**
+ * Find the Easynews copy of a Usenet release from another indexer (NZB Atlas, Prowlarr, Newznab).
+ * The user's Easynews login streams the matching file directly, so a normal TorBox plan that
+ * cannot fetch Usenet is not required for NZB Atlas playback.
+ */
+export async function findEasynewsRelease(
+  config: Config,
+  candidate: Candidate,
+  query: SearchQuery,
+  ctx: { http: HttpClient; logger: Logger; signal?: AbortSignal },
+): Promise<Candidate | undefined> {
+  if (!config.easynews || candidate.adult) return undefined;
+  const parsed = candidate.parsed;
+  const cleanTitle = parsed.cleanTitle || query.title || candidate.title;
+  const baseTitle = query.title || cleanTitle;
+  const altTitles: string[] = [];
+  for (const value of [query.title, ...(query.altTitles ?? []), cleanTitle]) {
+    const trimmed = value?.trim();
+    if (!trimmed || trimmed === baseTitle || altTitles.includes(trimmed)) continue;
+    altTitles.push(trimmed);
+  }
+  const year = parsed.year ?? query.year;
+  const season = parsed.season ?? query.season;
+  const episode = parsed.episode ?? query.episode;
+  const lookupQuery: SearchQuery = {
+    ...query,
+    title: baseTitle,
+    altTitles,
+    adult: false,
+    ...(year !== undefined ? { year } : {}),
+    ...(season !== undefined ? { season } : {}),
+    ...(episode !== undefined ? { episode } : {}),
+  };
+  const cacheId = cacheKey([
+    "easynews-release",
+    baseTitle,
+    altTitles.join(","),
+    year,
+    season,
+    episode,
+    candidate.title,
+  ]);
+  const cached = releaseLookupCache.get(cacheId);
+  if (cached !== undefined) return cached ?? undefined;
+  try {
+    const found = await searchEasynews(config, lookupQuery, ctx.http, ctx.logger, {
+      limit: 30,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
+    if (!found.length) {
+      releaseLookupCache.set(cacheId, null);
+      return undefined;
+    }
+    found.sort((a, b) => releaseMatchScore(candidate, b) - releaseMatchScore(candidate, a));
+    const best = found[0]!;
+    releaseLookupCache.set(cacheId, best);
+    return best;
+  } catch (error) {
+    ctx.logger.debug(
+      { err: String(error), source: "easynews", release: candidate.title.slice(0, 80) },
+      "easynews release lookup failed",
+    );
+    return undefined;
+  }
+}
+
 export const easynewsSource: Source = {
   id: "easynews",
   label: "Easynews",
@@ -75,97 +281,11 @@ export const easynewsSource: Source = {
     return !query.adult && Boolean(query.title);
   },
   async search(query: SearchQuery, ctx: SourceContext, limit: number): Promise<Candidate[]> {
-    const account = ctx.config.easynews;
-    if (!account) return [];
-    const allTitles = queryTitles(query, 6);
-    if (!allTitles.length) return [];
-    // Latin spellings first: they match Easynews' release names most reliably, and the loop stops
-    // once a spelling returns a release that passes title and timing checks.
-    const titles =
-      allTitles.length > 1
-        ? [...allTitles].sort((a, b) => Number(containsArabic(a)) - Number(containsArabic(b)))
-        : allTitles;
-    const searchOne = async (titleQuery: string): Promise<Candidate[]> => {
-      const url = new URL(SEARCH_URL);
-      const params: Record<string, string> = {
-        st: "adv",
-        sb: "1",
-        fex: VIDEO_EXTENSIONS,
-        "fty[]": "VIDEO",
-        spamf: "1",
-        u: "1",
-        gx: "1",
-        pno: "1",
-        sS: "3",
-        s1: "relevance",
-        s1d: "-",
-        pby: String(Math.min(100, Math.max(10, limit * 2))),
-        gps: searchTerms(query, titleQuery),
-      };
-      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-      const data = await ctx.http.json<EasynewsResponse>(url.toString(), {
-        headers: { ...easynewsAuth(account), accept: "application/json" },
-        timeoutMs: 12_000,
-        signal: ctx.signal,
-      });
-      const base = (data.downURL ?? "https://members.easynews.com/dl").replace(/\/+$/, "");
-      const farm = data.dlFarm ?? "auto";
-      const port = String(data.dlPort ?? 443);
-      const out: Candidate[] = [];
-      for (const item of data.data ?? []) {
-        const hash = item["0"];
-        const name = item["10"];
-        const ext = item["11"] ?? ".mkv";
-        if (!hash || !name || item.passwd || item.virus) continue;
-        if (item.type && item.type.toUpperCase() !== "VIDEO") continue;
-        const seconds = durationSeconds(item["14"]);
-        // Trailers and samples are short; a real episode is at least ~10 minutes.
-        if ((seconds !== undefined && seconds < 600) || /\bsample\b/i.test(name)) continue;
-        const minutes = seconds ? Math.round(seconds / 60) : undefined;
-        const title = `${name}${ext}`;
-        const webUrl = `${base}/${encodeURIComponent(farm)}/${encodeURIComponent(port)}/${encodeURIComponent(hash + ext)}/${encodeURIComponent(title)}`;
-        if (!isEasynewsUrl(webUrl)) continue;
-        out.push({
-          key: `easynews:${hash}`,
-          title,
-          parsed: parseReleaseName(title),
-          protocol: "web",
-          sourceId: "easynews",
-          sourceLabel: "Easynews",
-          webUrl,
-          direct: true,
-          ...(item.rawSize ? { size: item.rawSize } : {}),
-          ...(minutes ? { durationMinutes: minutes } : {}),
-        });
-        if (out.length >= limit) break;
-      }
-      return out;
-    };
-    if (titles.length === 1 && titles[0]) return searchOne(titles[0]);
-    const out: Candidate[] = [];
-    const seen = new Set<string>();
-    for (const titleQuery of titles) {
-      let rows: Candidate[];
-      try {
-        rows = await searchOne(titleQuery);
-      } catch (error) {
-        ctx.logger.debug({ err: String(error), source: "easynews" }, "easynews search failed");
-        continue;
-      }
-      const matching = rows.filter((candidate) => {
-        const timing = parseReleaseTiming(candidate.title);
-        return (
-          timingMatches(timing, query.season, query.episode, query.year) && titleMatches(allTitles, candidate.title)
-        );
-      });
-      for (const candidate of matching) {
-        if (seen.has(candidate.key)) continue;
-        seen.add(candidate.key);
-        out.push(candidate);
-        if (out.length >= limit) return out;
-      }
-      if (matching.length) break;
-    }
-    return out;
+    return searchEasynews(ctx.config, query, ctx.http, ctx.logger, {
+      limit,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
   },
 };
+
+export { searchEasynews };

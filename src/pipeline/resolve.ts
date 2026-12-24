@@ -10,7 +10,7 @@ import {
 import { resolveWebUrl, webHeaders } from "../sources/adult/web.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, resolveHoster } from "../sources/hosters/index.js";
 import { webdavAuthHeaders } from "../sources/files/webdav.js";
-import { easynewsAuth, isEasynewsUrl } from "../sources/easynews.js";
+import { easynewsAuth, findEasynewsRelease, isEasynewsUrl } from "../sources/easynews.js";
 
 export interface ResolveContext {
   http: HttpClient;
@@ -83,6 +83,24 @@ export async function resolveCandidate(
       headers: webHeaders(pageUrl),
       ...(candidate.title ? { filename: candidate.title } : {}),
     };
+  }
+
+  // NZB Atlas / Newznab releases: use the visitor's Easynews account when one is configured,
+  // matching the release's file name instead of requiring a Usenet-capable debrid plan.
+  if (candidate.protocol === "nzb" && config.easynews) {
+    const easy = await findEasynewsRelease(config, candidate, query, {
+      http: ctx.http,
+      logger: ctx.logger,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
+    if (easy?.webUrl && isEasynewsUrl(easy.webUrl)) {
+      return {
+        url: easy.webUrl,
+        headers: easynewsAuth(config.easynews),
+        filename: candidate.title,
+        ...(easy.size ? { size: easy.size } : {}),
+      };
+    }
   }
 
   const providers = createDebridProviders(config);

@@ -1285,6 +1285,70 @@ test("tube scenes carry tags/rating into the id and detail page, with preview fa
   }
 });
 
+test("ordinary file catalog stays safe unless adult sources are explicitly shown in main", async () => {
+  const { saveFileIndex } = await import("../src/sources/files/index-store.js");
+  const { resetIndexEntriesCache } = await import("../src/sources/files/index.js");
+  const { handleCatalog: catalog } = await import("../src/addon/catalog.js");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { rm } = await import("node:fs/promises");
+  const path = join(tmpdir(), `quantum-files-safe-${process.pid}.json`);
+  process.env.FILE_INDEX_FILE = path;
+  const now = Date.now();
+  await saveFileIndex(
+    {
+      entries: [
+        {
+          url: "https://filejoker.net/safe000001/Interstellar.2014.1080p.mkv",
+          title: "Interstellar.2014.1080p.mkv",
+          hoster: "filejoker" as const,
+          source: "Index",
+          addedAt: now,
+        },
+        {
+          url: "https://filejoker.net/adult00001/Brazzers.25.02.11.Scene.mp4",
+          title: "Brazzers.25.02.11.Scene.mp4",
+          hoster: "filejoker" as const,
+          source: "PornBB HD Videos",
+          addedAt: now - 10,
+        },
+      ],
+      updatedAt: now,
+    },
+    path,
+  );
+  resetIndexEntriesCache();
+  const deps = { http: fakeHttp(() => ({})), logger, baseUrl: "https://qntm.sh" };
+  try {
+    const hidden = await catalog(
+      normalizeConfig({ adult: { enabled: true }, files: { enabled: true } }),
+      "movie",
+      "quantum-files-recent",
+      { skip: 0 },
+      deps,
+    );
+    assert.deepEqual(
+      hidden.metas.map((meta) => meta.name),
+      ["Interstellar.2014.1080p.mkv"],
+      "adult file rows stay in the adult catalog when showInMain is off",
+    );
+    const shown = await catalog(
+      normalizeConfig({ adult: { enabled: true, showInMain: true }, files: { enabled: true } }),
+      "movie",
+      "quantum-files-recent",
+      { skip: 0 },
+      deps,
+    );
+    assert.ok(
+      shown.metas.some((meta) => meta.name.includes("Brazzers")),
+      "the explicit include-in-main switch still opts into mixed browse rows",
+    );
+  } finally {
+    delete process.env.FILE_INDEX_FILE;
+    await rm(path, { force: true });
+  }
+});
+
 test("creator platforms and more studios are detected and offered in the pickers", async () => {
   const { detectAdultRelease } = await import("../src/core/adult-detect.js");
   const { looksAdult } = await import("../src/core/title.js");

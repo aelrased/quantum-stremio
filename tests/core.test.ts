@@ -851,6 +851,25 @@ test("maxPerResolution caps streams per resolution after ranking", () => {
   assert.equal(rankCandidates(list, query, normalizeConfig({})).length, 3);
 });
 
+test("ordinary searches drop adult candidates even when adult catalogs are enabled", () => {
+  const config = normalizeConfig({ adult: { enabled: true } });
+  const adult = candidate({
+    title: "Up.and.Down.2026.XXX.1080p.WEB-GRP",
+    infoHash: "e".repeat(40),
+    seeders: 20,
+  });
+  assert.equal(
+    rankCandidates([adult], { type: "movie", title: "Up and Down", year: 2026 }, config).length,
+    0,
+    "adult copies never leak into ordinary movies/series when showInMain is off",
+  );
+  assert.equal(
+    rankCandidates([adult], { type: "movie", title: "Up and Down", year: 2026, adult: true }, config).length,
+    1,
+    "explicit adult searches still find them",
+  );
+});
+
 test("excludeHdr drops HDR and Dolby Vision releases when configured", () => {
   const query = { type: "movie" as const, title: "The Matrix", year: 1999 };
   const hdr = candidate({

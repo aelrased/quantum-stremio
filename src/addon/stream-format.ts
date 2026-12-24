@@ -5,7 +5,7 @@
 import type { Candidate, Config, MediaType, SearchQuery } from "../core/types.js";
 import { configuredDebrids, resolveFilters } from "../core/config.js";
 import { languageName } from "../core/languages.js";
-import { providerBadge } from "../debrid/types.js";
+import { providerBadge, providerSupportsUsenet } from "../debrid/types.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from "../sources/hosters/index.js";
 
 const REMOVE_LINE = "\u0000REMOVE_LINE\u0000";
@@ -1278,8 +1278,15 @@ function buildQuantumContext(
   const hosterName = hoster ? hosterLabel(hoster) : undefined;
   const unlockers = hoster && hosterNeedsDebrid(hoster) ? hosterUnlockers(hoster, debrids) : [];
   let provider = candidate.cachedBy?.[0];
-  if (!provider && (candidate.warming || candidate.protocol === "torrent") && debrids.length) provider = debrids[0];
-  if (!provider && unlockers.length) provider = unlockers[0];
+  if (candidate.protocol === "nzb") {
+    // NZBs need a Usenet-capable account; Real-Debrid and the other torrent-only services
+    // cannot fetch them and must not be shown as the provider badge.
+    const usenet = debrids.filter(providerSupportsUsenet);
+    provider = candidate.cachedBy?.find(providerSupportsUsenet) ?? usenet[0];
+  } else {
+    if (!provider && (candidate.warming || candidate.protocol === "torrent") && debrids.length) provider = debrids[0];
+    if (!provider && unlockers.length) provider = unlockers[0];
+  }
   const cached = candidate.cachedBy?.length
     ? candidate.cachedBy.includes(provider as (typeof debrids)[number])
     : unlockers.length > 0;

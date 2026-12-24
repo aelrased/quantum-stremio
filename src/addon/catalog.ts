@@ -749,7 +749,10 @@ async function handleCatalogInner(
       ...(deps.signal ? { signal: deps.signal } : {}),
     };
     const genre = extra.genre?.trim();
-    const adult = adultEnabled(config);
+    // The ordinary file catalog stays safe even when adult catalogs are enabled; adult content
+    // only joins it when the visitor explicitly enabled "Include adult sources in ordinary
+    // movie searches" (and otherwise stays in the dedicated quantum-adult-* rows).
+    const adult = adultEnabled(config) && config.adult?.showInMain === true;
     const browsing = id === "quantum-files-recent" || !search;
     const { extraTerms, ...recentFilter } = fileGenreFilter(genre);
     let candidates: Candidate[] = [];

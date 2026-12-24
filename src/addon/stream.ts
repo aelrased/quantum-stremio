@@ -422,11 +422,13 @@ export async function handleStream(
     titleMeta = meta;
     const title = meta?.name ?? resolvedTitle ?? baseId;
     const year = metaYear(meta) ?? resolvedYear;
-    // A visitor who opted into adult catalogs gets the adult pool searched for adult films and
-    // series, not just the safe subset — otherwise an 18+ title shows no providers at all.
-    const adultQuery =
-      adultEnabled(config) &&
-      (resolvedAdult || (meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title));
+    // An explicitly adult title (from an adult catalog or adult metadata) searches the adult
+    // pool. Ordinary movies/series only include adult sources when the visitor turned on
+    // "Include adult sources in ordinary movie searches"; keeping adult catalogs enabled alone
+    // must not leak them into normal searches.
+    const explicitAdult =
+      resolvedAdult || (meta?.genres ?? []).some((genre) => ADULT_GENRES.test(genre)) || looksAdult(title);
+    const adultQuery = adultEnabled(config) && (explicitAdult || config.adult?.showInMain === true);
     query = {
       type: animeId !== undefined ? (meta?.type ?? type) : type,
       title,
@@ -485,17 +487,6 @@ export async function handleStream(
     ...(deps.signal ? { signal: deps.signal } : {}),
   };
   let candidates = await runSearch(config, query, searchCtx);
-  // An R-18 title from another catalog can look mainstream to Cinemeta (no Adult genre, e.g.
-  // Pinoy R-18 films). When adult catalogs are opted in and the normal pool found nothing, try
-  // the adult pool with the same title before falling back to a trailer.
-  if (candidates.length === 0 && !query.adult && adultEnabled(config)) {
-    const adultQuery: SearchQuery = { ...query, adult: true };
-    const adultCandidates = await runSearch(config, adultQuery, searchCtx);
-    if (adultCandidates.length) {
-      query = adultQuery;
-      candidates = adultCandidates;
-    }
-  }
   // A file only on a host/provider the visitor lacks still gets a second chance: retry by the
   // file-name title when the first query came from a generic heading and found nothing.
   if (fixed?.hoster && candidates.length === 0) {
@@ -525,7 +516,7 @@ export async function handleStream(
 
   const playback = resolvePlayback(config);
   const providers = createDebridProviders(config);
-  const usenet = providers.some((provider) => provider.supportsUsenet);
+  const usenet = providers.some((provider) => provider.supportsUsenet) || Boolean(config.easynews);
   // A fixed catalog row is not part of runSearch's cache check or warm queue. Check it against the
   // attached providers and queue it so a torrent found this way resolves through an account that
   // can actually serve it.

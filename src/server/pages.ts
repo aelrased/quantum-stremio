@@ -243,7 +243,7 @@ export function landingPage(config: Config, baseUrl: string, opts: { indexed?: n
   <div class="section-head"><div><span class="eyebrow">Why Quantum</span><h2 id="features-h">One search, every service</h2></div></div>
   <div class="grid-3">
     ${feature("layers", "Every indexer at once", "The Pirate Bay, Knaben, YTS, EZTV, Torrents-CSV, Nyaa and the Internet Archive, plus any Newznab, Torznab or Prowlarr indexer — queried in parallel and ranked together.")}
-    ${feature("server", "Torrents and Usenet", "NZBs resolve through TorBox or Offcloud, so Usenet releases sit next to torrents in the same stream list.")}
+    ${feature("server", "Torrents and Usenet", "NZBs resolve through your Easynews account when configured, or TorBox/Offcloud, so Usenet releases sit next to torrents in the same stream list.")}
     ${feature("sparkles", "Anime, properly", "AniList metadata, episode lists and seasonal catalogs, paired with Nyaa releases as new episodes air.")}
     ${feature("zap", "Cached first", "Cache checks are batched across Real-Debrid, TorBox, AllDebrid, Debrid-Link, Premiumize and Offcloud. Uncached releases only start when you press play.")}
     ${feature("folder", "File hosts, opt-in", "Rapidgator, Nitroflare, FileJoker, K2S, DDownload, 1fichier, GoFile and more, from a public, searchable index. Premium hosts open through your own debrid account.")}
@@ -452,7 +452,7 @@ ${
     </section>
 
     <section class="glass config-section" id="usenet" aria-labelledby="usenet-h">
-      <header><div><h2 id="usenet-h">Indexers</h2><p>Your own Newznab (Usenet), Torznab (Jackett) and Prowlarr indexers, or an Easynews account. Newznab playback needs TorBox or Offcloud.</p></div></header>
+      <header><div><h2 id="usenet-h">Indexers</h2><p>Your own Newznab (Usenet), Torznab (Jackett) and Prowlarr indexers, or an Easynews account. Newznab playback uses Easynews when configured, otherwise TorBox or Offcloud.</p></div></header>
       <h3 class="subhead">Newznab</h3>
       <div class="rows" id="newznab" data-kind="indexer" data-empty="No Newznab indexers"></div>
       <button class="btn small secondary row-add" type="button" data-add="newznab">${icon("plus")}Add Newznab indexer</button>

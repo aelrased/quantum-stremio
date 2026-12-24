@@ -457,7 +457,7 @@ test("adult catalog types like Porn are accepted by the stream route", async () 
   }
 });
 
-test("R-18 catalog films fall back to the adult pool when adult is enabled", async () => {
+test("ordinary films only include the adult pool when showInMain is enabled", async () => {
   const previous = process.env.YTDLP_PATH;
   process.env.YTDLP_PATH = "/bin/false";
   try {
@@ -491,8 +491,7 @@ test("R-18 catalog films fall back to the adult pool when adult is enabled", asy
       }
       return { json: {} };
     });
-    const config = normalizeConfig({
-      adult: { enabled: true, web: { enabled: false } },
+    const base = {
       torrent: {
         apibay: true,
         knaben: false,
@@ -504,13 +503,27 @@ test("R-18 catalog films fall back to the adult pool when adult is enabled", asy
         archive: false,
       },
       files: { enabled: false },
-    });
-    const result = await handleStream(config, "movie", "tt52967850", {
-      http,
-      logger,
-      baseUrl: "https://qntm.sh",
-    });
-    assert.ok(result.streams.some((stream) => stream.infoHash === "f".repeat(40)));
+    };
+    const hidden = await handleStream(
+      normalizeConfig({ ...base, adult: { enabled: true, web: { enabled: false } } }),
+      "movie",
+      "tt52967850",
+      { http, logger, baseUrl: "https://qntm.sh" },
+    );
+    assert.ok(
+      !hidden.streams.some((stream) => stream.infoHash === "f".repeat(40)),
+      "adult catalogs alone must not leak adult results into an ordinary film",
+    );
+    const shown = await handleStream(
+      normalizeConfig({ ...base, adult: { enabled: true, showInMain: true, web: { enabled: false } } }),
+      "movie",
+      "tt52967850",
+      { http, logger, baseUrl: "https://qntm.sh" },
+    );
+    assert.ok(
+      shown.streams.some((stream) => stream.infoHash === "f".repeat(40)),
+      "showInMain explicitly opts ordinary searches into the adult pool",
+    );
   } finally {
     if (previous === undefined) delete process.env.YTDLP_PATH;
     else process.env.YTDLP_PATH = previous;
