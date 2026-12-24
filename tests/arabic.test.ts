@@ -177,6 +177,79 @@ test("original title forms, release timing and catalog matching handle Arabic an
   assert.notEqual(new CatalogMatcher(aliases, 2024).score("Welad Rizk 3"), undefined);
 });
 
+test("Arabic-origin titles keep Arabic audio and drop explicitly foreign releases", async () => {
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt0051390.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt0051390",
+            type: "movie",
+            name: "Cairo Station",
+            year: "1958",
+            country: "Egypt",
+            genres: ["Drama"],
+          },
+        },
+      };
+    }
+    if (url.includes("apibay.org")) {
+      return {
+        json: [
+          {
+            id: "1",
+            name: "Cairo.Station.1958.ARABIC.1080p.WEB-DL",
+            info_hash: "a".repeat(40),
+            seeders: "15",
+            size: "2000000000",
+            category: "207",
+          },
+          {
+            id: "2",
+            name: "Cairo.Station.1958.FRENCH.1080p.WEB-DL",
+            info_hash: "b".repeat(40),
+            seeders: "90",
+            size: "2000000000",
+            category: "207",
+          },
+          {
+            id: "3",
+            name: "Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL",
+            info_hash: "c".repeat(40),
+            seeders: "90",
+            size: "2000000000",
+            category: "207",
+          },
+        ],
+      };
+    }
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    torrent: {
+      apibay: true,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+    playback: { autoCache: false },
+  });
+  const result = await handleStream(config, "movie", "tt0051390", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  const hashes = result.streams.map((stream) => stream.infoHash).filter(Boolean);
+  assert.ok(hashes.includes("a".repeat(40)), "Arabic audio release is offered");
+  assert.ok(!hashes.includes("b".repeat(40)), "French-only release is hidden");
+  assert.ok(!hashes.includes("c".repeat(40)), "Arabic-subtitled foreign release is hidden");
+});
+
 test("candidate scoring accepts Arabic and Franco spellings through alt titles", () => {
   const candidate = (title: string, year?: number): Candidate => ({
     key: title,

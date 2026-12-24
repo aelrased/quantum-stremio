@@ -14,7 +14,9 @@ import { seal } from "../core/tokens.js";
 import { looksAdult, parseReleaseName, queryCoverage, significantTokens } from "../core/title.js";
 import { languageBadge } from "../core/languages.js";
 import { buildMagnet, formatBytes, trackersFromMagnet } from "../core/util.js";
+import { containsArabic, isArabicCountry, isArabicLanguage } from "../core/arabic.js";
 import { fetchCinemetaMeta } from "../meta/cinemeta.js";
+import { tmdbMetaById } from "../meta/tmdb.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { alternativeTitles } from "../meta/elcinema.js";
 import { imdbIdInText, resolveExternalId } from "../meta/external-id.js";
@@ -445,6 +447,27 @@ export async function handleStream(
   }
 
   if (!query) return { streams: [] };
+
+  // Arabic works keep Arabic audio releases and drop explicitly foreign-audio ones by default;
+  // a visitor who chose a preferred language in Configure keeps that explicit choice instead.
+  if (!query.adult && !query.anime && resolveFilters(config).languages.length === 0) {
+    let arabicWork =
+      containsArabic(query.title) || isArabicCountry(titleMeta?.country) || isArabicLanguage(titleMeta?.language);
+    // Some Cinemeta rows omit country/language (e.g. new Arabic films); enrich from TMDB when
+    // the visitor's TMDB key and a TMDB id are available.
+    if (!arabicWork && titleMeta?.tmdbId && config.tmdb?.apiKey) {
+      const detail = await tmdbMetaById(deps.http, {
+        id: titleMeta.tmdbId,
+        type: query.type,
+        apiKey: config.tmdb.apiKey,
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      });
+      arabicWork =
+        detail?.originalLanguage?.toLowerCase() === "ar" ||
+        Boolean(detail?.countries?.some((country) => isArabicCountry(country)));
+    }
+    if (arabicWork) query = { ...query, arabicAudio: true };
+  }
 
   // A tube scene or a direct file plays instantly on its own: no title search, no hoster. Every
   // other entry (premium file links included) runs the normal search too — the comment below.

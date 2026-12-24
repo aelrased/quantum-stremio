@@ -367,6 +367,9 @@ export async function resolveExternalId(
           ...(detail.overview ? { description: detail.overview } : {}),
           ...(detail.year ? { year: String(detail.year), releaseInfo: String(detail.year) } : {}),
           ...(detail.genres.length ? { genres: detail.genres } : {}),
+          ...(detail.originalLanguage ? { language: detail.originalLanguage } : {}),
+          ...(detail.countries?.length ? { country: detail.countries.join(", ") } : {}),
+          tmdbId: tmdb.id,
         };
       }
       const altTitles =

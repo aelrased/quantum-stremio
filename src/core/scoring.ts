@@ -1,4 +1,4 @@
-import { languageMatch } from "./languages.js";
+import { isArabicSubtitlesOnly, languageMatch } from "./languages.js";
 import { resolveFilters } from "./config.js";
 import { containsArabic, originalTitleForms, titleMatches, variants } from "./arabic.js";
 import { significantTokens, normalizeText, seasonEpisodeLabel, looksAdult } from "./title.js";
@@ -235,7 +235,8 @@ export function rankCandidates(
   const minSize = (filters.minSizeMB ?? 0) * 1_000_000;
   const maxSize = (filters.maxSizeGB ?? 200) * 1_000_000_000;
   const order = filters.qualities ?? ["2160p", "1080p", "720p", "480p"];
-  const preferred = filters.languages ?? [];
+  const arabicAudio = query.arabicAudio === true;
+  const preferred = filters.languages?.length ? filters.languages : arabicAudio ? ["ar"] : [];
   // A release in the wrong language is useless even when cached, so this outweighs the cache bonus.
   const languageBonus = (c: Candidate) => (preferred.length ? languageMatch(c.parsed, preferred) * 30 : 0);
 
@@ -246,6 +247,14 @@ export function rankCandidates(
     // Adult releases stay out of ordinary movie/series searches unless the viewer explicitly
     // opted into adult pools (`query.adult`).
     if (!query.adult && (candidate.adult || candidate.parsed.adult || looksAdult(candidate.title))) continue;
+    if (arabicAudio) {
+      // Drop subtitle-only Arabic releases and releases explicitly tagged with another audio
+      // language. Untagged releases and multi-audio stay (Arabic movies are often untagged).
+      if (isArabicSubtitlesOnly(candidate.title)) continue;
+      const languages = candidate.parsed.languages ?? [];
+      const hasArabic = languages.includes("ar");
+      if (languages.length > 0 && !hasArabic && candidate.parsed.multi !== true) continue;
+    }
     if (candidate.protocol === "torrent") {
       if (candidate.seeders !== undefined && candidate.seeders < (filters.minSeeders ?? 0)) continue;
       if (!candidate.infoHash && !candidate.magnet) continue;

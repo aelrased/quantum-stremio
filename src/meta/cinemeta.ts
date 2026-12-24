@@ -22,6 +22,9 @@ export interface CinemetaMeta {
   runtime?: string;
   genres?: string[];
   genre?: string[];
+  country?: string | string[];
+  language?: string;
+  moviedb_id?: number;
   imdbRating?: string;
   website?: string;
   cast?: string[];
@@ -48,6 +51,11 @@ function toMeta(meta: CinemetaMeta): AddonMeta {
   const type: MediaType = meta.type === "series" ? "series" : "movie";
   const id = meta.id ?? meta.imdb_id ?? "";
   const genres = meta.genres ?? meta.genre;
+  const country = Array.isArray(meta.country)
+    ? meta.country.filter((value) => typeof value === "string" && value.trim()).join(", ")
+    : meta.country?.trim();
+  const language = meta.language?.trim();
+  const tmdbId = typeof meta.moviedb_id === "number" && meta.moviedb_id > 0 ? meta.moviedb_id : undefined;
   const trailers =
     meta.trailerStreams ??
     (meta.trailers ?? [])
@@ -69,6 +77,9 @@ function toMeta(meta: CinemetaMeta): AddonMeta {
     ...(meta.year ? { year: meta.year } : {}),
     ...(meta.runtime ? { runtime: meta.runtime } : {}),
     ...(genres?.length ? { genres } : {}),
+    ...(country ? { country } : {}),
+    ...(language ? { language } : {}),
+    ...(tmdbId ? { tmdbId } : {}),
     ...(meta.website ? { website: meta.website } : {}),
     ...(meta.imdbRating ? { imdbRating: meta.imdbRating } : {}),
     ...(meta.cast?.length ? { cast: meta.cast.slice(0, 12) } : {}),

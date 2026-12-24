@@ -12,6 +12,7 @@ import {
   adultSites,
 } from "../src/core/config.js";
 import { parseReleaseName, normalizeText, looksAdult, hasEpisodeMarker } from "../src/core/title.js";
+import { isArabicSubtitlesOnly } from "../src/core/languages.js";
 import { rankCandidates, scoreCandidate } from "../src/core/scoring.js";
 import { seal, open, packId, unpackId } from "../src/core/tokens.js";
 import {
@@ -381,6 +382,66 @@ test("release names carry language tags, but titles are not mistaken for them", 
   // …while tags after the year or episode still count, even with the year in between.
   assert.deepEqual(parseReleaseName("Movie.Title.FRENCH.2021.1080p.WEB.x264-GRP").languages, ["fr"]);
   assert.deepEqual(parseReleaseName("Movie.Title.2021.1080p.WEB-DL.GERMAN.x264-GRP").languages, ["de"]);
+});
+
+test("Arabic audio tags are detected while Arabic subtitle-only releases are not audio", () => {
+  assert.deepEqual(parseReleaseName("Cairo.Station.1958.ARABIC.1080p.WEB-DL").languages, ["ar"]);
+  assert.ok(
+    parseReleaseName("فيلم.Cairo.Station.2024.مدبلج.1080p.WEB-DL").languages?.includes("ar"),
+    "Arabic-script dubbed markers count as Arabic audio",
+  );
+  const subs = parseReleaseName("Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL");
+  assert.ok(!subs.languages?.includes("ar"), "Arabic subtitles alone do not mark the audio as Arabic");
+  assert.equal(isArabicSubtitlesOnly("Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL"), true);
+});
+
+test("Arabic audio search drops foreign-tagged and subtitle-only releases", () => {
+  const base = { protocol: "torrent" as const, sourceId: "test", sourceLabel: "Test" };
+  const arabic = candidate({
+    ...base,
+    title: "Cairo.Station.1958.ARABIC.1080p.WEB-DL",
+    infoHash: "a".repeat(40),
+    seeders: 10,
+  });
+  const french = candidate({
+    ...base,
+    title: "Cairo.Station.1958.FRENCH.1080p.WEB-DL",
+    infoHash: "b".repeat(40),
+    seeders: 90,
+  });
+  const subs = candidate({
+    ...base,
+    title: "Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL",
+    infoHash: "c".repeat(40),
+    seeders: 90,
+  });
+  const untagged = candidate({
+    ...base,
+    title: "Cairo.Station.1958.1080p.WEB-DL",
+    infoHash: "d".repeat(40),
+    seeders: 20,
+  });
+  const multi = candidate({
+    ...base,
+    title: "Cairo.Station.1958.MULTi.1080p.WEB-DL",
+    infoHash: "e".repeat(40),
+    seeders: 20,
+  });
+  const ranked = rankCandidates(
+    [untagged, french, subs, multi, arabic],
+    { type: "movie", title: "Cairo Station", year: 1958, arabicAudio: true },
+    normalizeConfig({}),
+  );
+  const hashes = ranked.map((entry) => entry.infoHash);
+  assert.ok(!hashes.includes(french.infoHash), "French-only audio is hidden");
+  assert.ok(!hashes.includes(subs.infoHash), "Arabic-subtitled release is hidden when Arabic audio is wanted");
+  assert.ok(hashes.includes(arabic.infoHash), "Arabic audio is kept");
+  assert.ok(hashes.includes(untagged.infoHash), "untagged Arabic-origin releases are still kept");
+  assert.ok(hashes.includes(multi.infoHash), "multi-audio is kept");
+  assert.ok(
+    hashes.indexOf(arabic.infoHash) < hashes.indexOf(untagged.infoHash),
+    "tagged Arabic audio ranks above untagged releases",
+  );
 });
 
 test("preferred languages outrank the cache bonus and languagesOnly filters", () => {

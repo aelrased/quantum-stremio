@@ -308,6 +308,8 @@ export interface SearchQuery {
   site?: string;
   /** Extra search terms that should not dominate title matching. */
   extraTerms?: string[];
+  /** Ordinary searches for an Arabic work keep Arabic audio and drop foreign-only releases. */
+  arabicAudio?: boolean;
 }
 
 export interface ParsedRelease {
@@ -430,6 +432,12 @@ export interface AddonMeta {
   released?: string;
   runtime?: string;
   genres?: string[];
+  /** Country/countries from metadata; used to detect Arabic-origin works. */
+  country?: string;
+  /** Primary metadata language, when provided (e.g. Cinemeta's "Arabic"). */
+  language?: string;
+  /** TMDB id when metadata carries one, used for country/language enrichment. */
+  tmdbId?: number;
   website?: string;
   imdbRating?: string;
   cast?: string[];

@@ -232,6 +232,8 @@ interface TmdbDetailsResponse extends TmdbTitle {
   external_ids?: { imdb_id?: string };
   poster_path?: string | null;
   backdrop_path?: string | null;
+  original_language?: string;
+  production_countries?: Array<{ iso_3166_1?: string; name?: string }>;
 }
 
 export interface TmdbDetails {
@@ -244,6 +246,8 @@ export interface TmdbDetails {
   poster?: string;
   background?: string;
   adult: boolean;
+  originalLanguage?: string;
+  countries?: string[];
 }
 
 function tmdbImage(path: string | null | undefined, size: "w500" | "w1280"): string | undefined {
@@ -383,6 +387,10 @@ export async function tmdbMetaById(
             .slice(0, 8);
           const poster = tmdbImage(data.poster_path, "w500");
           const background = tmdbImage(data.backdrop_path, "w1280");
+          const originalLanguage = data.original_language?.trim();
+          const countries = (data.production_countries ?? [])
+            .map((country) => country.name?.trim() || country.iso_3166_1?.trim())
+            .filter((value): value is string => Boolean(value));
           return {
             title,
             ...(originalTitle ? { originalTitle } : {}),
@@ -392,6 +400,8 @@ export async function tmdbMetaById(
             ...(data.overview?.trim() ? { overview: data.overview.trim().slice(0, 2000) } : {}),
             ...(poster ? { poster } : {}),
             ...(background ? { background } : {}),
+            ...(originalLanguage ? { originalLanguage } : {}),
+            ...(countries.length ? { countries } : {}),
             adult: data.adult === true || genres.some((genre) => /^(?:adult|erotic|erotica)$/i.test(genre)),
           };
         }

@@ -8,6 +8,19 @@
 
 const MAX_VARIANTS = 8;
 
+const ARAB_COUNTRY =
+  /\b(?:egypt|syria|lebanon|saudi arabia|kuwait|bahrain|qatar|united arab emirates|uae|jordan|iraq|morocco|algeria|tunisia|libya|sudan|yemen|oman|palestine|state of palestine|mauritania|somalia|djibouti|comoros)\b|مصر|سوريا|لبنان|السعودية|الكويت|البحرين|قطر|الامارات|الإمارات|الأردن|العراق|المغرب|الجزائر|تونس|ليبيا|السودان|اليمن|عمان|فلسطين|موريتانيا|الصومال|جيبوتي|جزر القمر/iu;
+
+/** Whether metadata country names an Arabic-speaking country. */
+export function isArabicCountry(value: string | undefined): boolean {
+  return Boolean(value && ARAB_COUNTRY.test(value));
+}
+
+/** Whether metadata language names Arabic. */
+export function isArabicLanguage(value: string | undefined): boolean {
+  return Boolean(value && /\barabic\b|عربي|عربى|عربية/iu.test(value));
+}
+
 /** True when the title contains Arabic-script letters. */
 export function containsArabic(value: string): boolean {
   for (const char of value) {
