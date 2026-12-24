@@ -139,6 +139,13 @@ test("Arabic and Franco release names match the same work without matching unrel
     true,
   );
   assert.equal(titleMatches(["Uzak Şehir"], "Uzak.Sehir.S01E40.1080p.VOYO.WEB-DL.AAC2.0.H.264-playWEB.mkv"), true);
+  assert.equal(
+    titleMatches(
+      ["Tale' Nazel: El Hob Elli Kan", "Tale' Nazel"],
+      "[ArabP2P].Tale.Nazel.El.Hob.Elli.Kan.S01.720p.SHAHID.WEB-DL",
+    ),
+    true,
+  );
 
   assert.equal(titleMatches(["الفيل الأزرق"], "فيلم.الفيل.الأزرق.2014.1080p.WEB-DL"), true);
   assert.equal(titleMatches(["ولاد رزق"], "Welad.Rizk.2015.1080p.BluRay.x264-GRP"), true);

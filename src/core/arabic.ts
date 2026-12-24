@@ -468,7 +468,10 @@ const RELEASE_EPISODE_WORDS = new Set(["الحلقه", "حلقه", "الموسم
 
 function releaseTitleTokens(value: string): string[] {
   const out: string[] = [];
-  for (const token of titleWordTokens(arabicNormalized(value))) {
+  // Tracker/addon tags at the front (`[ArabP2P].Tale.Nazel...`, `[SubsPlease] Show...`) are not
+  // part of the work's title.
+  const withoutTag = arabicNormalized(value).replace(/^\s*(?:\[[^\]]*\]|\([^)]*\))[\s._-]*/u, "");
+  for (const token of titleWordTokens(withoutTag)) {
     // Arabic episode/season markers follow the title (`طالع نازل الحلقة 1`) and must not become
     // part of the title tokens, or short titles would fail to align with their episode releases.
     // `AKA` introduces an alternate release title (`Show.AKA.Other.Name.S01E01`); stop there.

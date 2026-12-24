@@ -1478,6 +1478,134 @@ test("opt-in debrid library items join stream searches as cached releases", asyn
   resetLibrarySearchCacheForTests();
 });
 
+test("debrid library fallback matches season packs to the requested episode", async () => {
+  const { libraryCandidates, resetLibrarySearchCacheForTests } = await import("../src/debrid/library.js");
+  const { resetTorboxCachesForTests } = await import("../src/debrid/torbox.js");
+  resetLibrarySearchCacheForTests();
+  resetTorboxCachesForTests();
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const fullPack = "c".repeat(40);
+  const partialPack = "d".repeat(40);
+  const files = (episodes: number[]) => ({
+    id: 1,
+    name: "[ArabP2P].Tale.Nazel.El.Hob.Elli.Kan.S01.720p.SHAHID.WEB-DL",
+    hash: fullPack,
+    download_state: "cached",
+    download_present: true,
+    files: episodes.map((episode) => ({
+      id: episode,
+      name: `[ArabP2P].Tale.Nazel.El.Hob.Elli.Kan.S01E${String(episode).padStart(2, "0")}.720p.SHAHID.WEB-DL.mp4`,
+      size: 400_000_000,
+    })),
+  });
+  const http = {
+    json: async (url: string) => {
+      if (!url.includes("api.torbox.app")) return [];
+      if (url.includes("/torrents/mylist")) {
+        return {
+          success: true,
+          data: [
+            files([1, 2, 3, 4]),
+            {
+              ...files([1, 2]),
+              hash: partialPack,
+              name: "Tale.Nazel.S01.1080p.SHAHID.WEB-DL",
+              files: [1, 2].map((episode) => ({
+                id: episode,
+                name: `Tale.Nazel.S01E${String(episode).padStart(2, "0")}.1080p.SHAHID.WEB-DL.mkv`,
+                size: 1_000_000_000,
+              })),
+            },
+          ],
+        };
+      }
+      return [];
+    },
+  } as never;
+  const query = {
+    type: "series" as const,
+    title: "Up and Down",
+    season: 1,
+    episode: 3,
+    altTitles: ["طالع نازل", "Tale' Nazel"],
+  };
+  const config = normalizeConfig({ debrid: { torbox: "TB-LIB-FALLBACK" } });
+  const found = await libraryCandidates(
+    config,
+    query,
+    { http, logger: logger as never, baseUrl: "https://qntm.sh" },
+    {
+      fallback: true,
+    },
+  );
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.infoHash, fullPack);
+  assert.match(found[0]?.title ?? "", /S01E03/);
+  assert.deepEqual(found[0]?.cachedBy, ["torbox"]);
+  assert.equal(
+    (await libraryCandidates(config, query, { http, logger: logger as never, baseUrl: "https://qntm.sh" })).length,
+    0,
+    "catalog listings still require the library opt-in",
+  );
+  resetLibrarySearchCacheForTests();
+  resetTorboxCachesForTests();
+});
+
+test("TorBox accepts file id 0 when resolving a cached episode", async () => {
+  const { torboxProvider, resetTorboxCachesForTests } = await import("../src/debrid/torbox.js");
+  resetTorboxCachesForTests();
+  const hash = "e".repeat(40);
+  const requested: string[] = [];
+  const http = {
+    json: async (url: string) => {
+      requested.push(url);
+      if (url.includes("/torrents/mylist")) {
+        return {
+          success: true,
+          data: [
+            {
+              id: 7,
+              name: "Tale.Nazel.S01.720p.SHAHID.WEB-DL",
+              hash,
+              download_state: "cached",
+              download_present: true,
+              files: [
+                {
+                  id: 0,
+                  name: "Tale.Nazel.S01E10.720p.SHAHID.WEB-DL.mp4",
+                  size: 490_000_000,
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (url.includes("/torrents/requestdl")) return { success: true, data: "https://cdn.torbox.example/ep10.mp4" };
+      return {};
+    },
+  } as never;
+  const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const resolved = await torboxProvider.resolve(
+    {
+      key: `t:${hash}`,
+      title: "Tale.Nazel.S01.720p.SHAHID.WEB-DL",
+      parsed: parseReleaseName("Tale.Nazel.S01.720p.SHAHID.WEB-DL"),
+      protocol: "torrent",
+      sourceId: "library",
+      sourceLabel: "TorBox library",
+      infoHash: hash,
+      cachedBy: ["torbox"],
+    },
+    { type: "series", title: "Up and Down", season: 1, episode: 10 },
+    { http, logger, key: "TBKEY", baseUrl: "https://qntm.sh" },
+    { timeoutMs: 5_000 },
+  );
+  assert.equal(resolved.url, "https://cdn.torbox.example/ep10.mp4");
+  assert.match(resolved.filename ?? "", /S01E10/);
+  assert.ok(requested.some((url) => url.includes("/torrents/requestdl") && url.includes("file_id=0")));
+  resetTorboxCachesForTests();
+});
+
 test("the configure page exposes the auto-cache limit setting with its privacy note", async () => {
   const { configurePage } = await import("../src/server/pages.js");
   const html = configurePage(normalizeConfig({}), "https://qntm.sh");

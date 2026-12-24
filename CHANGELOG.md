@@ -35,6 +35,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Cached debrid library fallback:** when a stream search finds no playable result or only Usenet
+  releases (for example on TorBox plans without Usenet and titles missing from Easynews), Quantum
+  reads the visitor's own debrid library as a read-only fallback. Season packs are matched down to
+  the requested episode file, cached TorBox/Real-Debrid releases lead the stream list, and TorBox
+  file id `0` now resolves correctly. This makes cached episodes such as `طالع نازل` play even when
+  the tracker's daily torrent-download quota is exhausted.
 - **Arabic catalog search and Easynews playback:** catalog search for an Arabic series with a
   colon subtitle (`طالع نازل: الحب اللي كان`) now resolves the base title before querying
   TVDB/TMDB, so it returns the right series instead of fuzzy unrelated matches. NZB Atlas playback

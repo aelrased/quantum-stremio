@@ -19,6 +19,8 @@ import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { tmdbMetaById } from "../meta/tmdb.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { alternativeTitles } from "../meta/elcinema.js";
+import { rankCandidates } from "../core/scoring.js";
+import { libraryCandidates } from "../debrid/library.js";
 import {
   candidatesFromPackedAddonId,
   candidatesFromPornrips,
@@ -581,6 +583,26 @@ export async function handleStream(
         searchCtx,
       );
       candidates = retry;
+    }
+  }
+
+  // If the normal search found nothing playable, or only Usenet releases whose plan/Easynews copy
+  // may be unavailable, a torrent the visitor already has in their debrid library is the most
+  // reliable stream. The library catalog row stays opt-in, but stream requests can use it as a
+  // fallback so cached episodes (e.g. from ArabP2P) play without waiting on the tracker quota.
+  const usenetOnly = candidates.length > 0 && candidates.every((candidate) => candidate.protocol === "nzb");
+  if (config.library !== true && configuredDebrids(config).length > 0 && (candidates.length === 0 || usenetOnly)) {
+    const library = await libraryCandidates(config, query, searchCtx, { fallback: true }).catch((error) => {
+      deps.logger.debug({ err: String(error) }, "debrid library fallback failed");
+      return [] as Candidate[];
+    });
+    if (library.length) {
+      const ranked = rankCandidates([...candidates, ...library], query, config);
+      const libraryKeys = new Set(library.map((candidate) => candidate.key));
+      candidates = [
+        ...ranked.filter((candidate) => libraryKeys.has(candidate.key)),
+        ...ranked.filter((candidate) => !libraryKeys.has(candidate.key)),
+      ];
     }
   }
 
