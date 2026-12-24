@@ -60,6 +60,35 @@ interface SourceCall {
   query: SearchQuery;
 }
 
+/** Public torrent indexes are best-effort; don't let a slow/blocked site hold the response. */
+const PUBLIC_SOURCE_IDS = new Set(["apibay", "knaben", "bitsearch", "yts", "eztv", "torrentscsv", "nyaa", "archive"]);
+export const PUBLIC_SOURCE_BUDGET_MS = 4_000;
+export const SOURCE_BUDGET_MS = 7_500;
+
+export function sourceBudgetMs(sourceId: string): number {
+  return PUBLIC_SOURCE_IDS.has(sourceId) || sourceId.startsWith("torznab:")
+    ? PUBLIC_SOURCE_BUDGET_MS
+    : SOURCE_BUDGET_MS;
+}
+
+/** Race a source against its budget and abort its HTTP requests when the budget runs out. */
+export async function withSourceBudget<T>(task: Promise<T>, controller: AbortController, budgetMs: number): Promise<T> {
+  let rejectDeadline: ((reason: Error) => void) | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    rejectDeadline = reject;
+  });
+  const timer = setTimeout(() => {
+    controller.abort();
+    rejectDeadline?.(new Error("source search timed out"));
+  }, budgetMs);
+  timer.unref?.();
+  try {
+    return await Promise.race([task, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sourceCalls(sources: ReturnType<typeof buildSources>, query: SearchQuery, opts: CollectOptions): SourceCall[] {
   const calls: SourceCall[] = [];
   const movieQuery: SearchQuery = { ...query, type: "movie" };
@@ -135,8 +164,15 @@ export async function collectCandidates(
   const settled = await Promise.allSettled(
     calls.map(async ({ source, query: sourceQuery }) => {
       const started = performance.now();
+      const controller = new AbortController();
+      const signal = ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal;
+      const callCtx: SourceContext = { ...sourceCtx, signal };
       try {
-        const found = await source.search(sourceQuery, sourceCtx, perSourceLimit);
+        const found = await withSourceBudget(
+          source.search(sourceQuery, callCtx, perSourceLimit),
+          controller,
+          sourceBudgetMs(source.id),
+        );
         recordSource(source.id, performance.now() - started, true);
         return found;
       } catch (error) {

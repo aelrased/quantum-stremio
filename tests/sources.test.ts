@@ -170,6 +170,19 @@ test("torrent sources keep mainstream titles with ambiguous words out of the adu
   assert.ok(rows.every((row) => row.adult !== true));
 });
 
+test("slow sources are bounded by the search deadline", async () => {
+  const { sourceBudgetMs, withSourceBudget } = await import("../src/pipeline/search.js");
+  assert.equal(sourceBudgetMs("apibay"), 4_000);
+  assert.equal(sourceBudgetMs("knaben"), 4_000);
+  assert.equal(sourceBudgetMs("newznab:nzbatlas"), 7_500);
+  assert.equal(sourceBudgetMs("easynews"), 7_500);
+  const controller = new AbortController();
+  const started = Date.now();
+  await assert.rejects(withSourceBudget(new Promise(() => {}), controller, 30), /timed out/);
+  assert.equal(controller.signal.aborted, true);
+  assert.ok(Date.now() - started < 1_000, "the deadline resolves promptly");
+});
+
 test("pipeline ranks apibay results without a debrid account", async () => {
   const http = fakeHttp((url) => {
     if (url.includes("apibay.org")) {

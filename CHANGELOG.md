@@ -67,7 +67,9 @@ All notable changes to this project are documented here. The format is based on
   plan error. Easynews caches search terms per server client for 10 minutes, bounds Arabic
   searches to a small spelling budget, and stops on HTTP 429 instead of retrying the quota; NZB
   Atlas TV searches run sequentially and its slow free-text episode fallback pairs the
-  canonical/original Latin titles first and combines both results.
+  canonical/original Latin titles first and combines both results. Stream searches now cap
+  best-effort public torrent indexes at 4 s and private/Arabic sources at 7.5 s, aborting slow
+  requests instead of letting one slow tracker hold the whole response for 30–60 s.
 
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so
