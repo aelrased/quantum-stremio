@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   CatalogMatcher,
@@ -44,6 +46,9 @@ import { knabenSource } from "../src/sources/torrent/knaben.js";
 import type { SourceContext } from "../src/sources/types.js";
 
 const logger = createLogger({ module: "test" });
+
+// These tests exercise the live elCinema mock paths; keep a local developer index out of the way.
+process.env.ELCINEMA_INDEX_FILE = join(tmpdir(), `quantum-elcinema-test-${process.pid}-absent.json`);
 
 type FakeResponse = { json?: unknown; text?: string; status?: number };
 

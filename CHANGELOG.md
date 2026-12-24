@@ -24,6 +24,14 @@ All notable changes to this project are documented here. The format is based on
   `TVDB_API_KEY`), series resolve English/Arabic titles from TheTVDB first (TMDB fallback) and
   movies from TMDB first; elCinema is queried only when the primary source returns no usable name.
   TMDB/TVDB search titles also seed Cinemeta catalog search for Arabic queries.
+- **Optional local elCinema catalogue:** Quantum can read a small v1 JSON index of Arabic-language
+  film/series titles (Arabic and English names, year, type, work id) produced by the separate
+  `elcinema-index` tool via `ELCINEMA_INDEX_FILE` (default `.quantum-elcinema-index.json`,
+  `/data/elcinema-index.json` in Compose). Exact Arabic/Latin lookups answer instantly with no
+  network request, preferring the requested year/type and never mixing sequels; the live elCinema
+  bridge remains the fallback on a miss or when the file is absent. Only names and identifying
+  metadata are stored; the crawler lives outside Quantum and is not loaded by the server. See
+  `docs/elcinema-index.md`.
 
 ### Fixed
 

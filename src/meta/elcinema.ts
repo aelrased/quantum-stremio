@@ -12,6 +12,7 @@ import {
 import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
 import { decodeHtmlEntities } from "../core/util.js";
+import { localElcinemaNames } from "./elcinema-index.js";
 import { tmdbAlternativeTitles, tmdbMetaById } from "./tmdb.js";
 import { tvdbAlternativeTitles } from "./tvdb.js";
 
@@ -38,6 +39,7 @@ export interface ElcinemaLookupOptions {
 
 export interface ElcinemaTitleOptions extends ElcinemaLookupOptions {
   year?: number;
+  type?: MediaType;
 }
 
 export interface AlternativeTitleOptions extends ElcinemaTitleOptions {
@@ -306,10 +308,16 @@ function latinRelevance(query: string, names: readonly string[]): number {
 export async function elcinemaNames(
   http: HttpClient,
   title: string,
-  options: ElcinemaLookupOptions = {},
+  options: ElcinemaTitleOptions = {},
 ): Promise<string[]> {
   const trimmed = title.trim();
   if (!containsArabic(trimmed)) return [];
+  if (options.signal?.aborted) return [];
+  const local = await localElcinemaNames(trimmed, {
+    ...(options.year !== undefined ? { year: options.year } : {}),
+    ...(options.type ? { type: options.type } : {}),
+  });
+  if (local.length) return local;
   const key = cacheKey(["ar", arabicNormalized(trimmed)]);
   return lookupCached(key, options, async (controllerSignal) => {
     const searchPage = await getPage(
@@ -352,6 +360,12 @@ export async function elcinemaArabicNames(
 ): Promise<string[]> {
   const trimmed = title.trim();
   if (!trimmed || containsArabic(trimmed)) return [];
+  if (options.signal?.aborted) return [];
+  const local = await localElcinemaNames(trimmed, {
+    ...(options.year !== undefined ? { year: options.year } : {}),
+    ...(options.type ? { type: options.type } : {}),
+  });
+  if (local.length) return local;
   const key = cacheKey(["en", latinFolded(trimmed), options.year]);
   return lookupCached(key, options, async (controllerSignal) => {
     const searchPage = await getPage(
