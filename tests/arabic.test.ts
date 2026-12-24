@@ -156,6 +156,17 @@ test("original title forms, release timing and catalog matching handle Arabic an
   assert.equal(pack.season, 1);
   assert.equal(pack.episode, undefined);
   assert.equal(timingMatches(pack, 1, 3), true);
+  const arabicEpisode = parseReleaseTiming("الكذبة.الحلقة.١.مدبلج.1080p");
+  assert.equal(arabicEpisode.episode, 1);
+  assert.equal(arabicEpisode.season, undefined);
+  assert.equal(timingMatches(arabicEpisode, 1, 1), true);
+  assert.equal(timingMatches(arabicEpisode, 1, 2), false);
+  const arabicOrdinal = parseReleaseTiming("مسلسل الكذبة الحلقة الأولى مدبلج");
+  assert.equal(arabicOrdinal.episode, 1);
+  const arabicSeason = parseReleaseTiming("مسلسل.الكذبة.الموسم.2.الحلقة.3.1080p");
+  assert.equal(arabicSeason.season, 2);
+  assert.equal(arabicSeason.episode, 3);
+  assert.equal(parseReleaseTiming("Show.EP02.720p.WEB-DL").episode, 2);
 
   assert.notEqual(catalogMatchScore(["الفيل الأزرق 2"], "فيلم الفيل الازرق 2 مدبلج", 2024), undefined);
   const aliases = variants("ولاد رزق 3");
@@ -805,6 +816,118 @@ test("Easynews tries Latin spellings first and stops at the first spelling with 
   assert.equal(found.length, 1);
 });
 
+test("Easynews Arabic-audio searches continue past foreign matches and try Arabic episode spellings", async () => {
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    const terms = new URL(url).searchParams.get("gps") ?? "";
+    seen.push(terms);
+    if (terms === "الكذبة S01E01") {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-tr",
+              "10": "Al.Kdhbh.S01E01.1080p.Turkish.WEB-DL",
+              "11": ".mkv",
+              "14": "45m:00s",
+              rawSize: 1e9,
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    if (terms === "الكذبة الحلقة 1") {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-ar",
+              "10": "الكذبة.الحلقة.1.1080p.WEB-DL.مدبلج",
+              "11": ".mkv",
+              "14": "45m:00s",
+              rawSize: 1.1e9,
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    return { json: { data: [] } };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const query = {
+    type: "series" as const,
+    title: "الكذبة",
+    year: 2024,
+    season: 1,
+    episode: 1,
+    altTitles: ["Al Kdhbh"],
+    arabicAudio: true,
+  };
+  const found = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.equal(seen[0], "الكذبة S01E01", "Arabic spellings are searched before Latin ones");
+  assert.ok(seen.includes("الكذبة الحلقة 1"), JSON.stringify(seen));
+  assert.ok(
+    found.some((candidate) => candidate.title === "الكذبة.الحلقة.1.1080p.WEB-DL.مدبلج.mkv"),
+    "the Arabic-dubbed release is returned",
+  );
+  assert.equal(
+    found[0]?.title,
+    "الكذبة.الحلقة.1.1080p.WEB-DL.مدبلج.mkv",
+    "dubbed releases are ordered ahead of foreign-audio releases",
+  );
+});
+
+test("Easynews Arabic-audio search reaches original-title aliases before the English catalog title uses the budget", async () => {
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    const terms = new URL(url).searchParams.get("gps") ?? "";
+    seen.push(terms);
+    if (terms === "yalan S01E01") {
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-yalan",
+              "10": "Yalan.S01E01.1080p.WEB-DL.Arabic.Dubbed",
+              "11": ".mkv",
+              "14": "45m:00s",
+              rawSize: 1.2e9,
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    return { json: { data: [] } };
+  });
+  const config = normalizeConfig({ easynews: { username: "me", password: "secret" } });
+  const query = {
+    type: "series" as const,
+    title: "Lie",
+    year: 2024,
+    season: 1,
+    episode: 1,
+    altTitles: ["الكذبة", "yalan"],
+    arabicAudio: true,
+  };
+  const found = await easynewsSource.search(query, ctx(http, config), 10);
+  assert.ok(seen.includes("yalan S01E01"), JSON.stringify(seen));
+  assert.ok(!seen.includes("Lie S01E01"), "the budget is not spent on the English catalog title");
+  assert.equal(seen.length, 5, JSON.stringify(seen));
+  assert.equal(found[0]?.title, "Yalan.S01E01.1080p.WEB-DL.Arabic.Dubbed.mkv");
+});
+
 test("newznab searches Arabic alt titles and dedupes repeated NZBs", async () => {
   const asked: string[] = [];
   const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
@@ -895,5 +1018,82 @@ test("stream handler searches Arabic releases for a Latin Cinemeta title", async
   assert.ok(
     result.streams.some((stream) => stream.infoHash === "e".repeat(40)),
     "the Arabic-named release is offered",
+  );
+});
+
+test("stream handler enables Arabic-audio search when alternative titles add the Arabic name", async () => {
+  resetElcinemaCache();
+  resetTmdbCache();
+  resetTvdbCache();
+  const easynewsTerms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.includes("v3-cinemeta.strem.io/meta/movie/tt3461252.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt3461252",
+            type: "movie",
+            name: "The Blue Elephant",
+            year: "2014",
+          },
+        },
+      };
+    }
+    if (url.startsWith("https://v3-cinemeta.strem.io/")) return { json: [] };
+    if (url.startsWith("https://elcinema.com/search/")) return { text: ELCINEMA_SEARCH };
+    if (url.startsWith("https://elcinema.com/en/search/")) return { text: ELCINEMA_SEARCH };
+    if (url === "https://elcinema.com/work/2019662/") return { text: ELCINEMA_AR_PAGE };
+    if (url === "https://elcinema.com/en/work/2019662/") return { text: ELCINEMA_EN_PAGE };
+    if (url.startsWith("https://elcinema.com/")) return { status: 404, text: "" };
+    if (url.startsWith("https://members.easynews.com/")) {
+      const terms = new URL(url).searchParams.get("gps") ?? "";
+      easynewsTerms.push(terms);
+      if (terms.startsWith("الفيل الأزرق")) {
+        return {
+          json: {
+            downURL: "https://members.easynews.com/dl",
+            dlFarm: "auto",
+            dlPort: 443,
+            data: [
+              {
+                "0": "h-ar",
+                "10": "الفيل.الأزرق.2014.1080p.WEB-DL.مدبلج",
+                "11": ".mkv",
+                "14": "1h:50m:00s",
+                rawSize: 2e9,
+                type: "VIDEO",
+              },
+            ],
+          },
+        };
+      }
+      return { json: { data: [] } };
+    }
+    return { json: [], text: "" };
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    torrent: {
+      apibay: false,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+    playback: { autoCache: false },
+  });
+  const result = await handleStream(config, "movie", "tt3461252", {
+    http,
+    logger,
+    baseUrl: "http://localhost:7000",
+  });
+  assert.equal(easynewsTerms[0], "الفيل الأزرق 2014");
+  assert.ok(
+    result.streams.some((stream) => stream.behaviorHints?.filename === "الفيل.الأزرق.2014.1080p.WEB-DL.مدبلج.mkv"),
+    JSON.stringify(result.streams),
   );
 });

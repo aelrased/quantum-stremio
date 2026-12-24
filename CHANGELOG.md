@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format is based on
   Arabic titles to their Latin/English names and Latin Cinemeta titles back to Arabic and
   transliterated names. Sources (TPB, Knaben, BitSearch, Torrents-CSV, YTS, EZTV, Nyaa, Archive,
   Torznab/Newznab, Prowlarr, Easynews, own index, file/WebDAV/RSS search) query alternative
-  spellings and dedupe results, Easynews tries Latin spellings first and stops at the first match,
+  spellings and dedupe results, Easynews tries Latin spellings first and stops at the first match
+  (for Arabic-audio searches it checks Arabic spellings/episode forms and prefers dubbed copies),
   and Cinemeta catalog search falls back to elCinema Latin names for Arabic queries. Stream and
   catalog enrichments wait at most 800–900 ms for a cold elCinema lookup and keep warming the
   cache in the background, while the meta request prefetches the bridge so playback usually finds
@@ -26,6 +27,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
+  CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so
+  Arabic-audio filtering applies to dubbed Turkish catalog entries.
+- **Easynews Arabic dub search:** Arabic-audio searches try Arabic-script titles and
+  original-title aliases ahead of the English catalog title, continue instead of stopping on
+  foreign-audio matches, parse `الحلقة N`/ordinal episode markers, and retry Arabic
+  episode/title spellings when `SxxExx` finds nothing.
 - **Configure language choices:** choosing a "Second choice" language while "Preferred language"
   is "Any language" no longer promotes it into the preferred slot on save (which could turn on
   language-only filtering and hide results). The second-choice select is disabled and cleared

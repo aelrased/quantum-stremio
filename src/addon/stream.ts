@@ -452,7 +452,10 @@ export async function handleStream(
   // a visitor who chose a preferred language in Configure keeps that explicit choice instead.
   if (!query.adult && !query.anime && resolveFilters(config).languages.length === 0) {
     let arabicWork =
-      containsArabic(query.title) || isArabicCountry(titleMeta?.country) || isArabicLanguage(titleMeta?.language);
+      containsArabic(query.title) ||
+      (query.altTitles ?? []).some((title) => containsArabic(title)) ||
+      isArabicCountry(titleMeta?.country) ||
+      isArabicLanguage(titleMeta?.language);
     // Some Cinemeta rows omit country/language (e.g. new Arabic films); enrich from TMDB when
     // the visitor's TMDB key and a TMDB id are available.
     if (!arabicWork && titleMeta?.tmdbId && config.tmdb?.apiKey) {
@@ -500,7 +503,18 @@ export async function handleStream(
       waitMs: 800,
     });
     const mergedAltTitles = [...new Set([...(query.altTitles ?? []), ...altTitles])];
-    if (mergedAltTitles.length) query = { ...query, altTitles: mergedAltTitles };
+    if (mergedAltTitles.length) {
+      query = { ...query, altTitles: mergedAltTitles };
+      // Bridges such as elCinema can add the Arabic name after the first pass; switch on
+      // Arabic-audio preference now so Arabic-speaking works keep dubbed releases.
+      if (
+        query.arabicAudio !== true &&
+        resolveFilters(config).languages.length === 0 &&
+        mergedAltTitles.some((title) => containsArabic(title))
+      ) {
+        query = { ...query, arabicAudio: true };
+      }
+    }
   }
 
   const searchCtx = {

@@ -520,18 +520,53 @@ export interface ReleaseTiming {
   year?: number;
 }
 
-/** Season/episode/year parsed from a release or portal name (`S02E01`, `S02`, a year). */
+const ARABIC_ORDINAL_EPISODES: Record<string, number> = {
+  الاول: 1,
+  الاولي: 1,
+  الثاني: 2,
+  الثانيه: 2,
+  الثالث: 3,
+  الثالثه: 3,
+  الرابع: 4,
+  الرابعه: 4,
+  الخامس: 5,
+  الخامسه: 5,
+  السادس: 6,
+  السادسه: 6,
+  السابع: 7,
+  السابعه: 7,
+  الثامن: 8,
+  الثامنه: 8,
+  التاسع: 9,
+  التاسعه: 9,
+  العاشر: 10,
+  العاشره: 10,
+};
+
+/** Season/episode/year parsed from a release or portal name (`S02E01`, `S02`, `الحلقة 1`, a year). */
 export function parseReleaseTiming(text: string): ReleaseTiming {
   const timing: ReleaseTiming = {};
-  const episode = text.match(/[Ss](\d{1,2})[\s._-]*[Ee](\d{1,3})/);
+  const normalized = arabicNormalized(normalizeDigits(text));
+  const episode = normalized.match(/[Ss](\d{1,2})[\s._-]*[Ee](\d{1,3})/);
   if (episode?.[1] && episode[2]) {
     timing.season = Number(episode[1]);
     timing.episode = Number(episode[2]);
   } else {
-    const season = text.match(/(?:^|[^A-Za-z0-9])[Ss](\d{1,2})(?:[^Ee0-9]|$)/);
+    const arabicEpisode = normalized.match(/الحلقه[\s._:-]*(\d{1,3}|[^\s._:-]+)/u)?.[1];
+    if (arabicEpisode) {
+      const number = /^\d+$/.test(arabicEpisode) ? Number(arabicEpisode) : ARABIC_ORDINAL_EPISODES[arabicEpisode];
+      if (number !== undefined) timing.episode = number;
+    }
+    if (timing.episode === undefined) {
+      const bareEpisode = normalized.match(/(?:^|[^A-Za-z0-9])(?:Episode|EP?)[\s._-]?(\d{1,3})(?=$|[^0-9])/i);
+      if (bareEpisode?.[1]) timing.episode = Number(bareEpisode[1]);
+    }
+    const season =
+      normalized.match(/(?:^|[^A-Za-z0-9])[Ss](\d{1,2})(?=$|[^Ee0-9])/) ??
+      normalized.match(/الموسم[\s._:-]*(\d{1,2})/u);
     if (season?.[1]) timing.season = Number(season[1]);
   }
-  const year = text.match(/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/);
+  const year = normalized.match(/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/);
   if (year?.[1]) timing.year = Number(year[1]);
   return timing;
 }

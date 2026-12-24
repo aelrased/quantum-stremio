@@ -355,13 +355,14 @@ function tmdbPageMeta(html: string): TmdbDetails | undefined {
  */
 export async function tmdbMetaById(
   http: HttpClient,
-  options: { id: number; type: MediaType; apiKey?: string; signal?: AbortSignal },
+  options: { id: number; type: MediaType; apiKey?: string; language?: string; signal?: AbortSignal },
 ): Promise<TmdbDetails | undefined> {
   const apiKey = options.apiKey?.trim() || tmdbApiKey();
   const id = Math.trunc(options.id);
   if (!Number.isFinite(id) || id <= 0) return undefined;
   const kind = options.type === "series" ? "tv" : "movie";
-  const key = cacheKey(["tmdb-meta", kind, id]);
+  const language = options.language?.trim() || "en-US";
+  const key = cacheKey(["tmdb-meta", kind, id, language.toLowerCase()]);
   return detailsCache.getOrSet(key, 6 * 60 * 60_000, async () => {
     const deadline = options.signal
       ? AbortSignal.any([AbortSignal.timeout(TOTAL_TIMEOUT_MS), options.signal])
@@ -369,7 +370,7 @@ export async function tmdbMetaById(
     if (apiKey) {
       try {
         const data = await http.json<TmdbDetailsResponse>(
-          `${BASE}/${kind}/${id}?api_key=${encodeURIComponent(apiKey)}&language=en-US&append_to_response=external_ids`,
+          `${BASE}/${kind}/${id}?api_key=${encodeURIComponent(apiKey)}&language=${encodeURIComponent(language)}&append_to_response=external_ids`,
           { timeoutMs: REQUEST_TIMEOUT_MS, retries: 0, signal: deadline },
         );
         const title =
@@ -410,12 +411,17 @@ export async function tmdbMetaById(
       }
     }
     try {
-      const response = await http.text(`https://www.themoviedb.org/${kind}/${id}?language=en-US`, {
-        timeoutMs: REQUEST_TIMEOUT_MS,
-        retries: 0,
-        headers: { accept: "text/html" },
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
+      const response = await http.text(
+        `https://www.themoviedb.org/${kind}/${id}?language=${encodeURIComponent(language)}`,
+        {
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          retries: 0,
+          // TMDB's CDN answers browser-like user agents with a 403 challenge; identify the
+          // server directly so the public page fallback resolves ids without an API key.
+          headers: { accept: "text/html", "user-agent": "QuantumStremio/1.0" },
+          ...(options.signal ? { signal: options.signal } : {}),
+        },
+      );
       if (response.status >= 200 && response.status < 300 && response.body) {
         return tmdbPageMeta(response.body);
       }

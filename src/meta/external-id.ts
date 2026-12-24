@@ -345,10 +345,14 @@ export async function resolveExternalId(
 
   const tmdb = parseTmdbTarget(trimmed, type);
   if (tmdb) {
+    // Tarboosh/Wixct catalogs are Arabic catalogs even when the work is a Turkish original,
+    // so ask TMDB for its Arabic title too; it becomes an alias for Arabic-dubbed searches.
+    const arabicCatalog = /^(?:tarboosh|wixct)/i.test(trimmed);
     const detail = await tmdbMetaById(http, {
       id: tmdb.id,
       type: tmdb.kind === "tv" ? "series" : "movie",
       ...(config.tmdb?.apiKey ? { apiKey: config.tmdb.apiKey } : {}),
+      ...(arabicCatalog ? { language: "ar" } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });
     if (detail) {
@@ -372,10 +376,16 @@ export async function resolveExternalId(
           tmdbId: tmdb.id,
         };
       }
-      const altTitles =
-        detail.originalTitle && normalizeText(detail.originalTitle) !== normalizeText(meta.name)
-          ? [detail.originalTitle]
-          : undefined;
+      const aliasNames: string[] = [];
+      for (const alias of [detail.title, detail.originalTitle]) {
+        const trimmedAlias = alias?.trim();
+        if (!trimmedAlias) continue;
+        const normalizedAlias = normalizeText(trimmedAlias);
+        if (normalizedAlias === normalizeText(meta.name)) continue;
+        if (aliasNames.some((existing) => normalizeText(existing) === normalizedAlias)) continue;
+        aliasNames.push(trimmedAlias);
+      }
+      const altTitles = aliasNames.length ? aliasNames : undefined;
       const resolvedImdb = detail.imdbId ?? (meta.id.startsWith("tt") ? meta.id : undefined);
       return {
         meta,

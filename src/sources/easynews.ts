@@ -1,6 +1,7 @@
 import { createCache, cacheKey } from "../core/cache.js";
 import { encodeBasic, type HttpClient } from "../core/http.js";
 import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../core/arabic.js";
+import { isArabicSubtitlesOnly } from "../core/languages.js";
 import { normalizeText, parseReleaseName, seasonEpisodeLabel, significantTokens } from "../core/title.js";
 import type { Candidate, Config, EasynewsConfig, Logger, SearchQuery } from "../core/types.js";
 import { queryTitles } from "./torrent/common.js";
@@ -59,6 +60,37 @@ function searchTerms(query: SearchQuery, title = query.title): string {
   return query.year ? `${title} ${query.year}` : title;
 }
 
+/**
+ * Easynews matches words literally, so Arabic releases named `... الحلقة 1` (or bare titles when
+ * a pack/year tag is absent) would never appear under `... S01E01`. Tried only after the primary
+ * form for Arabic-audio searches finds no usable release.
+ */
+function extraSearchTerms(query: SearchQuery, title: string): string[] {
+  const out: string[] = [];
+  const push = (value: string) => {
+    const trimmed = value.replace(/\s+/g, " ").trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+  };
+  if (query.type === "series" && query.season !== undefined) {
+    if (query.episode !== undefined) {
+      if (containsArabic(title)) push(`${title} الحلقة ${query.episode}`);
+      push(`${title} EP${String(query.episode).padStart(2, "0")}`);
+    }
+    push(title);
+  } else if (query.year) {
+    push(title);
+  }
+  return out;
+}
+
+/** A result that is explicitly Arabic audio (or an Arabic-titled release with no foreign tag). */
+function hasArabicAudio(candidate: Candidate): boolean {
+  if (isArabicSubtitlesOnly(candidate.title)) return false;
+  const languages = candidate.parsed.languages ?? [];
+  if (languages.includes("ar")) return true;
+  return languages.length === 0 && containsArabic(candidate.title);
+}
+
 function durationSeconds(value: string | undefined): number | undefined {
   if (!value) return undefined;
   const h = Number(value.match(/(\d+)h/)?.[1] ?? 0);
@@ -89,13 +121,29 @@ async function searchEasynews(
   const account = config.easynews;
   const limit = Math.max(1, opts.limit ?? 30);
   if (!account) return [];
-  const allTitles = queryTitles(query, 6);
+  const arabicFocus = query.arabicAudio === true;
+  // Arabic-audio searches need more spellings (Arabic-script title, its normalized form and the
+  // Latin/Turkish aliases) to reach a dubbed release; other queries keep the 6-title budget.
+  const allTitles = queryTitles(query, arabicFocus ? 10 : 6);
   if (!allTitles.length) return [];
   // Latin spellings first: they match Easynews' release names most reliably, and the loop stops
-  // once a spelling returns a release that passes title and timing checks.
-  const titles =
-    allTitles.length > 1 ? [...allTitles].sort((a, b) => Number(containsArabic(a)) - Number(containsArabic(b))) : allTitles;
-  const searchOne = async (titleQuery: string): Promise<Candidate[]> => {
+  // once a spelling returns a release that passes title and timing checks. Arabic-audio searches
+  // put Arabic-script titles first, then original-title aliases ahead of the canonical (often
+  // English) catalog title, so dubbed releases are not crowded out by foreign-audio results.
+  const canonicalKey = query.title.trim().toLowerCase();
+  const titles = arabicFocus
+    ? [...allTitles].sort((a, b) => {
+        const rank = (title: string): number => {
+          const canonical = title.trim().toLowerCase() === canonicalKey;
+          if (containsArabic(title)) return canonical ? 0 : 1;
+          return canonical ? 3 : 2;
+        };
+        return rank(a) - rank(b);
+      })
+    : allTitles.length > 1
+      ? [...allTitles].sort((a, b) => Number(containsArabic(a)) - Number(containsArabic(b)))
+      : allTitles;
+  const searchOne = async (terms: string): Promise<Candidate[]> => {
     const url = new URL(SEARCH_URL);
     const params: Record<string, string> = {
       st: "adv",
@@ -110,7 +158,7 @@ async function searchEasynews(
       s1: "relevance",
       s1d: "-",
       pby: String(Math.min(100, Math.max(10, limit * 2))),
-      gps: searchTerms(query, titleQuery),
+      gps: terms,
     };
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     const data = await http.json<EasynewsResponse>(url.toString(), {
@@ -152,30 +200,80 @@ async function searchEasynews(
     }
     return out;
   };
-  if (titles.length === 1 && titles[0]) return searchOne(titles[0]);
+  if (!arabicFocus && titles.length === 1 && titles[0]) return searchOne(searchTerms(query, titles[0]));
+  const matchesQuery = (candidate: Candidate): boolean => {
+    const timing = parseReleaseTiming(candidate.title);
+    return timingMatches(timing, query.season, query.episode, query.year) && titleMatches(allTitles, candidate.title);
+  };
+  if (!arabicFocus) {
+    const out: Candidate[] = [];
+    const seen = new Set<string>();
+    for (const titleQuery of titles) {
+      let rows: Candidate[];
+      try {
+        rows = await searchOne(searchTerms(query, titleQuery));
+      } catch (error) {
+        logger.debug({ err: String(error), source: "easynews" }, "easynews search failed");
+        continue;
+      }
+      const matching = rows.filter(matchesQuery);
+      for (const candidate of matching) {
+        if (seen.has(candidate.key)) continue;
+        seen.add(candidate.key);
+        out.push(candidate);
+        if (out.length >= limit) return out;
+      }
+      if (matching.length) break;
+    }
+    return out;
+  }
   const out: Candidate[] = [];
   const seen = new Set<string>();
-  for (const titleQuery of titles) {
+  const maxRequests = 10;
+  let requests = 0;
+  const tryTerm = async (term: string): Promise<boolean> => {
+    if (requests >= maxRequests || opts.signal?.aborted) return false;
+    requests += 1;
     let rows: Candidate[];
     try {
-      rows = await searchOne(titleQuery);
+      rows = await searchOne(term);
     } catch (error) {
       logger.debug({ err: String(error), source: "easynews" }, "easynews search failed");
-      continue;
+      return false;
     }
-    const matching = rows.filter((candidate) => {
-      const timing = parseReleaseTiming(candidate.title);
-      return timingMatches(timing, query.season, query.episode, query.year) && titleMatches(allTitles, candidate.title);
-    });
-    for (const candidate of matching) {
-      if (seen.has(candidate.key)) continue;
+    let strong = false;
+    for (const candidate of rows) {
+      if (!matchesQuery(candidate) || seen.has(candidate.key)) continue;
       seen.add(candidate.key);
       out.push(candidate);
-      if (out.length >= limit) return out;
+      if (hasArabicAudio(candidate)) strong = true;
     }
-    if (matching.length) break;
+    return strong;
+  };
+  const primaryTerms: string[] = [];
+  const fallbackTerms: string[] = [];
+  const planned = () => [...primaryTerms, ...fallbackTerms];
+  const addTerm = (list: string[], value: string) => {
+    const trimmed = value.replace(/\s+/g, " ").trim();
+    if (trimmed && !planned().includes(trimmed)) list.push(trimmed);
+  };
+  for (const titleQuery of titles) {
+    addTerm(primaryTerms, searchTerms(query, titleQuery));
+    const extras = extraSearchTerms(query, titleQuery);
+    if (containsArabic(titleQuery)) {
+      // Search the Arabic episode form immediately after the primary form for that spelling.
+      const arabicEpisode = extras.find((term) => term.includes("الحلقة"));
+      if (arabicEpisode) addTerm(primaryTerms, arabicEpisode);
+    }
+    for (const extra of extras) addTerm(fallbackTerms, extra);
   }
-  return out;
+  for (const term of [...primaryTerms, ...fallbackTerms]) {
+    if (await tryTerm(term)) break;
+    if (requests >= maxRequests || opts.signal?.aborted) break;
+  }
+  // Keep dubbed releases ahead of untagged/foreign copies when the per-source limit trims results.
+  out.sort((a, b) => Number(hasArabicAudio(b)) - Number(hasArabicAudio(a)));
+  return out.slice(0, limit);
 }
 
 const releaseLookupCache = createCache<Candidate | null>({ max: 300, ttlMs: 10 * 60_000 });
@@ -193,7 +291,11 @@ function releaseMatchScore(target: Candidate, easy: Candidate): number {
   let common = 0;
   for (const token of a) if (b.has(token)) common += 1;
   if (a.size || b.size) score += (common / Math.max(1, Math.max(a.size, b.size))) * 20;
-  if (target.parsed.group && easy.parsed.group && target.parsed.group.toLowerCase() === easy.parsed.group.toLowerCase()) {
+  if (
+    target.parsed.group &&
+    easy.parsed.group &&
+    target.parsed.group.toLowerCase() === easy.parsed.group.toLowerCase()
+  ) {
     score += 12;
   }
   if (target.parsed.quality && easy.parsed.quality && target.parsed.quality === easy.parsed.quality) score += 4;

@@ -20,8 +20,8 @@ function fakeHttp(handler: (url: string, opts?: HttpOptions) => FakeResponse): H
     if (result.json === undefined) throw new Error(`unexpected json request: ${url}`);
     return result.json as T;
   };
-  const text = async (url: string) => {
-    const result = handler(url);
+  const text = async (url: string, opts?: HttpOptions) => {
+    const result = handler(url, opts);
     return {
       status: result.status ?? 200,
       headers: new Headers(),
@@ -540,8 +540,12 @@ test("TMDB ids still resolve from the public page when no API key is configured"
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"TVSeries","name":"Lie","description":"A lie.","genre":["Drama"],"startDate":"2024-04-26T00:00:00.000Z","sameAs":["https://www.imdb.com/title/tt32345015"],"image":"https://image.tmdb.org/t/p/w500/poster.jpg"}</script>
   </head><body></body></html>`;
   const apibayQueries: string[] = [];
-  const http = fakeHttp((url) => {
-    if (url.startsWith("https://www.themoviedb.org/tv/252791")) return { text: html, status: 200 };
+  let pageRequest: { url: string; headers?: Record<string, string> } | undefined;
+  const http = fakeHttp((url, opts) => {
+    if (url.startsWith("https://www.themoviedb.org/tv/252791")) {
+      pageRequest = { url, ...(opts?.headers ? { headers: opts.headers } : {}) };
+      return { text: html, status: 200 };
+    }
     if (url.includes("v3-cinemeta.strem.io/meta/series/tt32345015.json")) {
       return {
         json: {
@@ -600,4 +604,95 @@ test("TMDB ids still resolve from the public page when no API key is configured"
     JSON.stringify(apibayQueries),
   );
   assert.ok(result.streams.some((stream) => stream.infoHash === "1".repeat(40)));
+  assert.match(pageRequest?.url ?? "", /language=ar/, "Tarboosh ids ask TMDB for their Arabic title");
+  assert.match(
+    String(pageRequest?.headers?.["user-agent"] ?? ""),
+    /QuantumStremio/,
+    "the public page fallback avoids the browser UA that TMDB blocks",
+  );
+});
+
+test("Tarboosh id uses the Arabic TMDB title to find the Arabic-dubbed episode on Easynews", async () => {
+  resetTmdbCache();
+  const html = `<!doctype html><html><head>
+    <title>الكذبة (TV Series 2024) — The Movie Database (TMDB)</title>
+    <meta property="og:title" content="الكذبة">
+    <link rel="canonical" href="https://www.themoviedb.org/tv/252791-yalan">
+    <script type="application/ld+json">{"@type":"TVSeries","name":"الكذبة","description":"مسلسل تركي مدبلج.","genre":["Drama"],"startDate":"2024-04-26T00:00:00.000Z","sameAs":["https://www.imdb.com/title/tt32345015"]}</script>
+  </head><body></body></html>`;
+  const easynewsTerms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://www.themoviedb.org/tv/252791")) return { text: html, status: 200 };
+    if (url.includes("v3-cinemeta.strem.io/meta/series/tt32345015.json")) {
+      return {
+        json: {
+          meta: {
+            id: "tt32345015",
+            type: "series",
+            name: "Lie",
+            year: "2024",
+            releaseInfo: "2024–",
+            country: "Turkey",
+            language: "Turkish",
+            genres: ["Drama"],
+          },
+        },
+      };
+    }
+    if (url.startsWith("https://elcinema.com/")) return { status: 404, text: "" };
+    if (url.startsWith("https://members.easynews.com/")) {
+      const terms = new URL(url).searchParams.get("gps") ?? "";
+      easynewsTerms.push(terms);
+      if (terms.startsWith("الكذبة")) {
+        return {
+          json: {
+            downURL: "https://members.easynews.com/dl",
+            dlFarm: "auto",
+            dlPort: 443,
+            data: [
+              {
+                "0": "h-dub",
+                "4": "1.2 GB",
+                "10": "الكذبة.S01E01.1080p.WEB-DL.Arabic.Dubbed",
+                "11": ".mkv",
+                "14": "45m:00s",
+                rawSize: 1_200_000_000,
+                type: "VIDEO",
+              },
+            ],
+          },
+        };
+      }
+      return { json: { data: [] } };
+    }
+    return { json: {}, text: "" };
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    torrent: {
+      apibay: false,
+      knaben: false,
+      bitsearch: false,
+      torrentscsv: false,
+      yts: false,
+      eztv: false,
+      nyaa: false,
+      archive: false,
+    },
+    files: { enabled: false },
+    playback: { autoCache: false },
+  });
+  const result = await handleStream(config, "series", "tarboosh3939-d252791:1:1", {
+    http,
+    logger,
+    baseUrl: "https://qntm.sh",
+  });
+  assert.ok(
+    easynewsTerms.some((terms) => terms.includes("الكذبة")),
+    `Easynews is searched with the Arabic title: ${JSON.stringify(easynewsTerms)}`,
+  );
+  assert.ok(
+    result.streams.some((stream) => stream.behaviorHints?.filename === "الكذبة.S01E01.1080p.WEB-DL.Arabic.Dubbed.mkv"),
+    JSON.stringify(result.streams),
+  );
 });
