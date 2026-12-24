@@ -463,6 +463,130 @@ test("NZB stream and download cards carry the Usenet badge instead of TB/RD", as
   assert.match(String(download.title), /🛰 Usenet/, "the download card is labelled Usenet too");
 });
 
+test("ArabP2P logs in, searches, downloads the torrent file and exposes its private tracker", async () => {
+  const { createHash } = await import("node:crypto");
+  const { arabp2pSource, parseTorrentFile, resetArabP2PSessionsForTests } = await import(
+    "../src/sources/torrent/arabp2p.js"
+  );
+  const { trackersFromMagnet } = await import("../src/core/util.js");
+  const bencode = (value: unknown): Buffer => {
+    if (typeof value === "number") return Buffer.from(`i${value}e`);
+    if (typeof value === "string") {
+      const bytes = Buffer.from(value);
+      return Buffer.concat([Buffer.from(`${bytes.length}:`), bytes]);
+    }
+    if (Buffer.isBuffer(value)) return Buffer.concat([Buffer.from(`${value.length}:`), value]);
+    if (Array.isArray(value)) return Buffer.concat([Buffer.from("l"), ...value.map(bencode), Buffer.from("e")]);
+    if (value && typeof value === "object") {
+      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return Buffer.concat([
+        Buffer.from("d"),
+        ...entries.flatMap(([key, item]) => [bencode(key), bencode(item)]),
+        Buffer.from("e"),
+      ]);
+    }
+    throw new Error("unsupported bencode value");
+  };
+  const info = bencode({ length: 2_000_000_000, name: "Cairo.Station.1958.1080p.mkv" });
+  const hash = createHash("sha1").update(info).digest("hex");
+  const tracker = "https://www.arabp2p.net/announce.php?passkey=PRIVATE123";
+  const torrentBytes = Buffer.concat([
+    Buffer.from("d8:announce"),
+    bencode(tracker),
+    Buffer.from("4:info"),
+    info,
+    Buffer.from("e"),
+  ]);
+  const parsedTorrent = parseTorrentFile(torrentBytes);
+  assert.equal(parsedTorrent?.infoHash, hash);
+  assert.deepEqual(parsedTorrent?.trackers, [tracker]);
+  assert.equal(parsedTorrent?.size, 2_000_000_000);
+
+  resetArabP2PSessionsForTests();
+  const calls: Array<{ url: string; method: string; cookie?: string; body?: string }> = [];
+  const loginPage = '<form action="index.php?page=login" method="post"><input name="uid"><input name="pwd"></form>';
+  const searchHtml = `<table><tr><td><a href="index.php?page=torrent-details&amp;id=${hash}">Cairo.Station.1958.ARABIC.1080p.WEB-DL</a></td><td>2.00 GB</td></tr></table>`;
+  const detailHtml = `<html><body><h1>Cairo.Station.1958.ARABIC.1080p.WEB-DL</h1><p>Seeders: 15</p><p>Leechers: 3</p><a href="download.php?id=${hash}&amp;f=cairo.torrent">تحميل التورنت</a></body></html>`;
+  const http: HttpClient = {
+    json: async () => {
+      throw new Error("unexpected json");
+    },
+    text: async () => {
+      throw new Error("unexpected text");
+    },
+    buffer: async (url, opts) => {
+      calls.push({
+        url,
+        method: opts?.method ?? "GET",
+        cookie: String((opts?.headers as Record<string, string> | undefined)?.cookie ?? ""),
+      });
+      if (url.includes("download.php")) return { data: torrentBytes, headers: new Headers(), status: 200 };
+      throw new Error(`unexpected buffer ${url}`);
+    },
+    raw: async (url, opts = {}) => {
+      const method = opts.method ?? "GET";
+      calls.push({
+        url,
+        method,
+        cookie: String((opts.headers as Record<string, string> | undefined)?.cookie ?? ""),
+        ...(typeof opts.body === "string" ? { body: opts.body } : {}),
+      });
+      if (url.includes("page=login") && method === "GET") {
+        const headers = new Headers();
+        headers.append("set-cookie", "xbtit_sid=sid123; path=/; HttpOnly");
+        return new Response(loginPage, { status: 200, headers });
+      }
+      if (url.includes("page=login") && method === "POST") {
+        const headers = new Headers({ location: "index.php" });
+        headers.append("set-cookie", "uid=42; path=/");
+        headers.append("set-cookie", "pass=abc; path=/");
+        return new Response("", { status: 302, headers });
+      }
+      if (url.includes("page=torrents")) return new Response(searchHtml, { status: 200 });
+      if (url.includes("page=torrent-details")) return new Response(detailHtml, { status: 200 });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-pass" } });
+  const rows = await arabp2pSource.search(
+    { type: "movie", title: "Cairo Station", year: 1958 },
+    ctx(http, config),
+    5,
+  );
+  assert.equal(rows.length, 1);
+  const row = rows[0];
+  assert.equal(row?.infoHash, hash);
+  assert.equal(row?.sourceLabel, "ArabP2P");
+  assert.equal(row?.title, "Cairo.Station.1958.ARABIC.1080p.WEB-DL");
+  assert.equal(row?.size, 2_000_000_000);
+  assert.equal(row?.seeders, 15);
+  assert.ok(
+    trackersFromMagnet(row?.magnet).includes(tracker),
+    "the downloaded .torrent announce URL (with passkey) is kept in the magnet",
+  );
+  const loginPost = calls.find((call) => call.method === "POST");
+  assert.equal(loginPost?.body, "uid=ap-user&pwd=ap-pass");
+  const searchCall = calls.find((call) => call.url.includes("page=torrents"));
+  assert.match(searchCall?.cookie ?? "", /xbtit_sid=sid123/);
+  assert.match(searchCall?.cookie ?? "", /uid=42/);
+  const torrentCall = calls.find((call) => call.url.includes("download.php"));
+  assert.match(torrentCall?.cookie ?? "", /pass=abc/);
+});
+
+test("ArabP2P credentials are masked on sealed links and appear in Configure", async () => {
+  const { maskSecrets, restoreSecrets } = await import("../src/core/sealed-config.js");
+  const { withoutCredentials } = await import("../src/core/config.js");
+  const { configurePage } = await import("../src/server/pages.js");
+  const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-secret" } });
+  const masked = maskSecrets(config);
+  assert.ok(!JSON.stringify(masked).includes("ap-secret"));
+  assert.equal(restoreSecrets(masked, config).arabp2p?.password, "ap-secret");
+  assert.equal(withoutCredentials(config).arabp2p, undefined);
+  const page = configurePage(config, "https://qntm.sh");
+  assert.match(page, /id="arabp2pUser"/);
+  assert.match(page, /id="arabp2pPass"/);
+});
+
 test("Easynews credentials follow the key-sharing rules", async () => {
   const { withoutCredentials } = await import("../src/core/config.js");
   const env = normalizeConfig({ easynews: { username: "op", password: "oppass" } });

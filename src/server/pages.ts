@@ -442,6 +442,12 @@ ${
         ${toggle("subtitlesEnabled", "Subtitles", "OpenSubtitles v3 inside Stremio", true)}
         ${toggle("indexStreams", "File-host releases", "Rapidgator, Nitroflare and more from the public index, unlocked by your debrid account", true)}
       </div>
+      <h3 class="subhead">ArabP2P</h3>
+      <p class="hint">Search this private tracker with your own account. The login stays on the server and each result is fetched as a normal torrent file for your debrid or P2P client.</p>
+      <div class="fields-2">
+        ${field("arabp2pUser", "ArabP2P username", input("arabp2pUser", 'autocomplete="off" spellcheck="false"'))}
+        ${field("arabp2pPass", "ArabP2P password", secret("arabp2pPass"))}
+      </div>
       <h3 class="subhead">Metadata search</h3>
       <p class="hint">Optional API keys make Arabic searches faster: TMDB is used first for movies, TheTVDB for series (better English titles), with elCinema/local lookup as fallback.</p>
       <div class="fields-2">

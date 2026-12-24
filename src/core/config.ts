@@ -12,6 +12,7 @@ import {
   type NewznabIndexerConfig,
   type PlaybackConfig,
   type EasynewsConfig,
+  type ArabP2PConfig,
   type ListCatalogConfig,
   type ListKeys,
   type ProwlarrConfig,
@@ -279,6 +280,13 @@ function normalizeListKeys(raw: unknown): ListKeys | undefined {
 }
 
 function normalizeEasynews(raw: unknown): EasynewsConfig | undefined {
+  if (!isRecord(raw)) return undefined;
+  const username = cleanString(raw.username, 128);
+  const password = cleanString(raw.password, 256);
+  return username && password ? { username, password } : undefined;
+}
+
+function normalizeArabP2P(raw: unknown): ArabP2PConfig | undefined {
   if (!isRecord(raw)) return undefined;
   const username = cleanString(raw.username, 128);
   const password = cleanString(raw.password, 256);
@@ -624,6 +632,8 @@ export function normalizeConfig(raw: unknown): Config {
   if (prowlarr) config.prowlarr = prowlarr;
   const easynews = normalizeEasynews(input.easynews);
   if (easynews) config.easynews = easynews;
+  const arabp2p = normalizeArabP2P(input.arabp2p);
+  if (arabp2p) config.arabp2p = arabp2p;
   const tmdb = normalizeTmdb(input.tmdb);
   if (tmdb) config.tmdb = tmdb;
   const tvdb = normalizeTvdb(input.tvdb);
@@ -719,6 +729,7 @@ export function diffFromDefaults(config: Config): Record<string, unknown> {
   if (config.torznab?.length) out.torznab = config.torznab.map((n) => n.name);
   if (config.prowlarr) out.prowlarr = true;
   if (config.easynews) out.easynews = true;
+  if (config.arabp2p) out.arabp2p = true;
   if (config.tmdb?.apiKey) out.tmdb = true;
   if (config.tvdb?.apiKey) out.tvdb = true;
   if (config.anime?.enabled === false) out.anime = false;
@@ -921,6 +932,7 @@ export function withoutCredentials(config: Config): Config {
   delete out.torznab;
   delete out.prowlarr;
   delete out.easynews;
+  delete out.arabp2p;
   delete out.tmdb;
   delete out.tvdb;
   delete out.listKeys;

@@ -258,6 +258,8 @@
     setVal("mdblistKey", cfg.listKeys?.mdblist || "");
     setVal("easynewsUser", cfg.easynews?.username || "");
     setVal("easynewsPass", cfg.easynews?.password || "");
+    setVal("arabp2pUser", cfg.arabp2p?.username || "");
+    setVal("arabp2pPass", cfg.arabp2p?.password || "");
     setVal("tmdbKey", cfg.tmdb?.apiKey || "");
     setVal("tvdbKey", cfg.tvdb?.apiKey || "");
     setVal("tvdbPin", cfg.tvdb?.pin || "");
@@ -472,6 +474,13 @@
     else {
       if (enUser || enPass) errors.push("Easynews: enter both the username and the password.");
       delete cfg.easynews;
+    }
+    const apUser = val("arabp2pUser");
+    const apPass = val("arabp2pPass");
+    if (apUser && apPass) cfg.arabp2p = { username: apUser, password: apPass };
+    else {
+      if (apUser || apPass) errors.push("ArabP2P: enter both the username and the password.");
+      delete cfg.arabp2p;
     }
     const tmdbKey = val("tmdbKey");
     if (tmdbKey) cfg.tmdb = { apiKey: tmdbKey };
@@ -694,6 +703,7 @@
       "torznab",
       "prowlarr",
       "easynews",
+      "arabp2p",
       "tmdb",
       "tvdb",
       "lists",
@@ -1099,7 +1109,7 @@
 
     // Section badges.
     const indexers =
-      (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0) + (cfg.easynews ? 1 : 0);
+      (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0) + (cfg.easynews ? 1 : 0) + (cfg.arabp2p ? 1 : 0);
     for (const [key, count] of [
       ["debrid", ownKeys],
       ["indexers", indexers],

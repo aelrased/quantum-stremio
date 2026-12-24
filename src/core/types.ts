@@ -52,6 +52,11 @@ export interface EasynewsConfig {
   password: string;
 }
 
+export interface ArabP2PConfig {
+  username: string;
+  password: string;
+}
+
 export interface TmdbConfig {
   /** Optional TMDB v3 API key: resolves English/Latin/translated titles for Arabic search. */
   apiKey?: string;
@@ -268,6 +273,8 @@ export interface Config {
   prowlarr?: ProwlarrConfig;
   /** Easynews account: Usenet search and streaming without an indexer or debrid. */
   easynews?: EasynewsConfig;
+  /** ArabP2P private-tracker login, used server-side to search and fetch torrents. */
+  arabp2p?: ArabP2PConfig;
   /** Optional TMDB API key for fast Arabic title alias search. */
   tmdb?: TmdbConfig;
   /** Optional TheTVDB v4 API key for series title aliases (movies use TMDB). */
