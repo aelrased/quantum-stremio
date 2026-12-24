@@ -478,7 +478,14 @@ export async function handleStream(
   // Arabic works keep Arabic audio releases and drop explicitly foreign-audio ones by default;
   // a visitor who chose a preferred language in Configure keeps that explicit choice instead.
   let arabicWorkContext = false;
+  let foreignOrigin = false;
   if (!explicitAdultWork && !query.anime && resolveFilters(config).languages.length === 0) {
+    const originText = [titleMeta?.country, titleMeta?.language].filter(Boolean).join(" ");
+    const knownForeignOrigin =
+      Boolean(originText) &&
+      !isArabicCountry(titleMeta?.country) &&
+      !isArabicLanguage(titleMeta?.language) &&
+      !/turk/i.test(originText);
     let arabicWork =
       containsArabic(query.title) ||
       (query.altTitles ?? []).some((title) => containsArabic(title)) ||
@@ -493,10 +500,11 @@ export async function handleStream(
         apiKey: config.tmdb.apiKey,
         ...(deps.signal ? { signal: deps.signal } : {}),
       });
-      arabicWork =
-        detail?.originalLanguage?.toLowerCase() === "ar" ||
-        Boolean(detail?.countries?.some((country) => isArabicCountry(country)));
+      const originalLanguage = detail?.originalLanguage?.toLowerCase();
+      arabicWork = originalLanguage === "ar" || Boolean(detail?.countries?.some((country) => isArabicCountry(country)));
+      if (!arabicWork && originalLanguage && originalLanguage !== "tr") foreignOrigin = true;
     }
+    if (knownForeignOrigin && !containsArabic(query.title)) foreignOrigin = true;
     arabicWorkContext = arabicWork;
     if (arabicWork) query = { ...query, arabicAudio: true };
   }
@@ -517,8 +525,9 @@ export async function handleStream(
   }
 
   // Arabic/Franco and elCinema spellings join the search for the same work, so a Latin Cinemeta
-  // title also finds Arabic-named releases (and an Arabic title finds Latin ones).
-  if (!explicitAdultWork && !query.anime) {
+  // title also finds Arabic-named releases (and an Arabic title finds Latin ones). A known foreign
+  // (non-Arabic/Turkish) work skips this lookup: its catalogue title is enough and saves the wait.
+  if (!explicitAdultWork && !query.anime && !foreignOrigin) {
     const altTitles = await alternativeTitles(deps.http, query.title, {
       ...(query.year !== undefined ? { year: query.year } : {}),
       ...(query.imdbId ? { imdbId: query.imdbId } : {}),
@@ -536,17 +545,8 @@ export async function handleStream(
     if (mergedAltTitles.length) {
       query = { ...query, altTitles: mergedAltTitles };
       // Bridges such as elCinema can add the Arabic name after the first pass; switch on
-      // Arabic-audio preference now so Arabic-speaking works keep dubbed releases. Foreign
-      // works with a known non-Arabic/Turkish origin only carry an Arabic translation and must
-      // keep their original (usually English) audio releases.
-      const originText = [titleMeta?.country, titleMeta?.language].filter(Boolean).join(" ");
-      const foreignOrigin =
-        Boolean(originText) &&
-        !isArabicCountry(titleMeta?.country) &&
-        !isArabicLanguage(titleMeta?.language) &&
-        !/turk/i.test(originText);
+      // Arabic-audio preference now so Arabic-speaking works keep dubbed releases.
       if (
-        !foreignOrigin &&
         query.arabicAudio !== true &&
         resolveFilters(config).languages.length === 0 &&
         mergedAltTitles.some((title) => containsArabic(title))

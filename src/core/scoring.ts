@@ -106,6 +106,7 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
     })
     .filter((tokens) => tokens.length > 0);
   const titleSignificant = significantTokens(query.title);
+  const stopwordOnlyTitle = titleSignificant.length === 0 && tokenize(query.title).length > 0;
   const titleTokens = titleSignificant.length ? titleSignificant : tokenize(query.title);
   const extraTokens = (query.extraTerms ?? []).flatMap(significantTokens);
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
@@ -149,10 +150,10 @@ export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreR
   let score = coverage;
   if (exactPhrase) score += 0.08;
 
-  // Arabic/alternative-title queries must align with one of the known title forms. Sharing one
-  // generic word with a translated alias ("The Game", "Up and Down") is not enough; otherwise
-  // unrelated foreign releases leak into Arabic film/series searches.
-  if (arabicQuery && !titleMatches(bases, candidate.title)) {
+  // Arabic/alternative-title queries and stopword-only titles ("From") must align with the
+  // start of one of the known title forms. Sharing one generic word anywhere in a longer release
+  // name ("How To Get To Heaven From Belfast") is not enough.
+  if ((arabicQuery || stopwordOnlyTitle) && !titleMatches(bases, candidate.title)) {
     return { score, coverage, rejected: true, reason: "title mismatch" };
   }
 

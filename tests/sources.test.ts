@@ -172,10 +172,10 @@ test("torrent sources keep mainstream titles with ambiguous words out of the adu
 
 test("slow sources are bounded by the search deadline", async () => {
   const { sourceBudgetMs, withSourceBudget } = await import("../src/pipeline/search.js");
-  assert.equal(sourceBudgetMs("apibay"), 4_000);
-  assert.equal(sourceBudgetMs("knaben"), 4_000);
+  assert.equal(sourceBudgetMs("apibay"), 2_500);
+  assert.equal(sourceBudgetMs("knaben"), 2_500);
   assert.equal(sourceBudgetMs("newznab:nzbatlas"), 7_500);
-  assert.equal(sourceBudgetMs("easynews"), 7_500);
+  assert.equal(sourceBudgetMs("easynews"), 5_000);
   const controller = new AbortController();
   const started = Date.now();
   await assert.rejects(withSourceBudget(new Promise(() => {}), controller, 30), /timed out/);

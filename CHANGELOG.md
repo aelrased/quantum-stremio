@@ -76,8 +76,12 @@ All notable changes to this project are documented here. The format is based on
   searches to a small spelling budget, and stops on HTTP 429 instead of retrying the quota; NZB
   Atlas TV searches run sequentially and its slow free-text episode fallback pairs the
   canonical/original Latin titles first and combines both results. Stream searches now cap
-  best-effort public torrent indexes at 4 s and private/Arabic sources at 7.5 s, aborting slow
-  requests instead of letting one slow tracker hold the whole response for 30–60 s.
+  best-effort public torrent indexes at 2.5 s, Easynews at 5 s and private/Arabic sources at 7.5 s, aborting slow
+  requests instead of letting one slow tracker hold the whole response for 30–60 s; the default
+  debrid cache-check budget is 1.5 s, and known non-Arabic/Turkish works skip the alternative-title
+  lookup entirely. No-key profiles read TMDB's public `/titles` page for release-friendly
+  transliterations (`Tale' Nazel`), and NZB Atlas pages are cached for five minutes with one fast
+  TV-search attempt before the free-text fallback.
 
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so

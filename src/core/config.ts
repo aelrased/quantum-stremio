@@ -72,7 +72,7 @@ export const DEFAULT_FILTERS: Required<FiltersConfig> = {
   languages: [],
   languagesOnly: false,
   requireCached: false,
-  cacheCheckTimeoutMs: 3000,
+  cacheCheckTimeoutMs: 1500,
 };
 
 /** Per-source candidate ceiling used when the visitor asks for unbounded results (0). */

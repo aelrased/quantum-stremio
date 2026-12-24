@@ -677,6 +677,24 @@ test("showInMain keeps mainstream Atlas/Easynews results for Arabic films", asyn
   );
 });
 
+test("public TMDB titles page supplies release transliterations without an API key", async () => {
+  const { tmdbPublicTitles } = await import("../src/meta/tmdb.js");
+  resetTmdbCache();
+  const http = fakeHttp((url, opts) => {
+    if (url.includes("/tv/294897/titles")) {
+      assert.match(String(opts?.headers?.["user-agent"] ?? ""), /QuantumStremio/);
+      return {
+        status: 200,
+        text: `<table><tbody><tr><td>Tale&#39; Nazel: El Hob Elli Kan</td><td></td></tr><tr><td>طالع نازل: الحب اللي كان</td><td></td></tr></tbody></table>`,
+      };
+    }
+    return { status: 404, text: "" };
+  });
+  const titles = await tmdbPublicTitles(http, { id: 294897, type: "series", language: "ar" });
+  assert.ok(titles.includes("Tale' Nazel: El Hob Elli Kan"), JSON.stringify(titles));
+  assert.ok(titles.includes("طالع نازل: الحب اللي كان"), JSON.stringify(titles));
+});
+
 test("TMDB ids still resolve from the public page when no API key is configured", async () => {
   resetTmdbCache();
   const html = `<!doctype html><html><head>

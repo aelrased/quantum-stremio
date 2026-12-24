@@ -2,6 +2,7 @@ import { createCache, cacheKey } from "../core/cache.js";
 import { containsArabic } from "../core/arabic.js";
 import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
+import { decodeHtmlEntities } from "../core/util.js";
 
 /**
  * TMDB title bridge: searches a work's English/Latin/translated names (and original title) in one
@@ -19,6 +20,7 @@ const TOTAL_TIMEOUT_MS = 5_000;
 
 const namesCache = createCache<string[]>({ max: 600, ttlMs: 6 * 60 * 60_000 });
 const detailsCache = createCache<TmdbDetails | undefined>({ max: 500, ttlMs: 6 * 60 * 60_000 });
+const publicTitlesCache = createCache<string[]>({ max: 400, ttlMs: 6 * 60 * 60_000 });
 
 export interface TmdbLookupOptions {
   title: string;
@@ -73,6 +75,7 @@ export function tmdbApiKey(): string | undefined {
 export function resetTmdbCache(): void {
   namesCache.clear();
   detailsCache.clear();
+  publicTitlesCache.clear();
 }
 
 async function lookupCached(
@@ -410,6 +413,51 @@ function tmdbPageMeta(html: string): TmdbDetails | undefined {
     ...(background ? { background } : {}),
     adult,
   };
+}
+
+/**
+ * Public TMDB title-translation table by id, for no-key profiles. The `/titles` page carries the
+ * release-friendly transliterations (e.g. `Tale' Nazel: El Hob Elli Kan`) that the main page and
+ * elCinema's English H1 miss (`Talae Nazil`).
+ */
+export async function tmdbPublicTitles(
+  http: HttpClient,
+  options: { id: number; type: MediaType; language?: string; signal?: AbortSignal },
+): Promise<string[]> {
+  const id = Math.trunc(options.id);
+  if (!Number.isFinite(id) || id <= 0) return [];
+  const kind = options.type === "series" ? "tv" : "movie";
+  const language = options.language?.trim() || "ar";
+  const key = cacheKey(["tmdb-public-titles", kind, id, language.toLowerCase()]);
+  return publicTitlesCache.getOrSet(key, 6 * 60 * 60_000, async () => {
+    const deadline = options.signal
+      ? AbortSignal.any([AbortSignal.timeout(TOTAL_TIMEOUT_MS), options.signal])
+      : AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+    try {
+      const response = await http.text(
+        `https://www.themoviedb.org/${kind}/${id}/titles?language=${encodeURIComponent(language)}`,
+        {
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          retries: 0,
+          signal: deadline,
+          headers: { accept: "text/html", "user-agent": "QuantumStremio/1.0" },
+        },
+      );
+      if (response.status !== 200) return [];
+      const out: string[] = [];
+      for (const match of response.body.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)) {
+        const text = decodeHtmlEntities(String(match[1] ?? "").replace(/<[^>]+>/g, " "))
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!text || text.length > 180 || !/[\p{L}]/u.test(text) || !isLatinOrArabicTitle(text)) continue;
+        if (!out.includes(text)) out.push(text);
+        if (out.length >= 12) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**

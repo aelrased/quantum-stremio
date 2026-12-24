@@ -1029,6 +1029,19 @@ test("stopword-only titles such as From still score releases", () => {
   });
   assert.equal(result.rejected, false, JSON.stringify(result));
   assert.ok(result.coverage > 0.9);
+  const unrelated = candidate({
+    title: "How.To.Get.To.Heaven.From.Belfast.S01E01.1080p.WEB-DL",
+    infoHash: "8".repeat(40),
+  });
+  const wrong = scoreCandidate(unrelated, {
+    type: "series",
+    title: "From",
+    year: 2022,
+    season: 1,
+    episode: 1,
+    imdbId: "tt9813792",
+  });
+  assert.equal(wrong.rejected, true, "a generic word later in another title is not a match");
 });
 
 test("auto-cache queues a few uncached releases once and marks them as warming", async () => {

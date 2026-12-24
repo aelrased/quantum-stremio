@@ -13,7 +13,7 @@ import type { HttpClient } from "../core/http.js";
 import type { MediaType } from "../core/types.js";
 import { decodeHtmlEntities } from "../core/util.js";
 import { localElcinemaNames } from "./elcinema-index.js";
-import { tmdbAlternativeTitles, tmdbMetaById } from "./tmdb.js";
+import { tmdbAlternativeTitles, tmdbMetaById, tmdbPublicTitles } from "./tmdb.js";
 import { tvdbAlternativeTitles } from "./tvdb.js";
 
 /**
@@ -490,13 +490,21 @@ export async function alternativeTitles(
   if (!hasNames) {
     const lookupPublicTmdb = async (): Promise<string[]> => {
       if (!options.tmdbId) return [];
-      const pending = tmdbMetaById(http, {
-        id: options.tmdbId,
-        type,
-        ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
-        language: "ar",
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
+      const pending = Promise.all([
+        tmdbMetaById(http, {
+          id: options.tmdbId,
+          type,
+          ...(options.tmdbApiKey ? { apiKey: options.tmdbApiKey } : {}),
+          language: "ar",
+          ...(options.signal ? { signal: options.signal } : {}),
+        }),
+        tmdbPublicTitles(http, {
+          id: options.tmdbId,
+          type,
+          language: "ar",
+          ...(options.signal ? { signal: options.signal } : {}),
+        }),
+      ]);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout =
         options.waitMs === undefined
@@ -505,14 +513,17 @@ export async function alternativeTitles(
               timer = setTimeout(() => resolve(undefined), Math.max(0, options.waitMs ?? 0));
               timer.unref?.();
             });
-      let detail: Awaited<typeof pending>;
+      let result: Awaited<typeof pending> | undefined;
       try {
-        detail = timeout ? await Promise.race([pending, timeout]) : await pending;
+        result = timeout ? await Promise.race([pending, timeout]) : await pending;
       } finally {
         if (timer !== undefined) clearTimeout(timer);
       }
-      if (!detail) return [];
-      return [detail.title, detail.originalTitle].filter((value): value is string => Boolean(value?.trim()));
+      if (!result) return [];
+      const [detail, titles] = result;
+      return [...(detail ? [detail.title, detail.originalTitle] : []), ...titles].filter((value): value is string =>
+        Boolean(value?.trim()),
+      );
     };
     const [publicResult, elResult] = await Promise.allSettled([lookupPublicTmdb(), lookupElcinema(options)]);
     const publicNames = publicResult.status === "fulfilled" ? publicResult.value : [];

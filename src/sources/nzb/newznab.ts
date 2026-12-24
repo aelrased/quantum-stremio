@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
+import { createCache, type TtlCache } from "../../core/cache.js";
 import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../../core/arabic.js";
 import type { Candidate, MediaType, SearchQuery } from "../../core/types.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
@@ -11,6 +13,17 @@ import {
   searchTitleText,
 } from "../torrent/common.js";
 import type { Source, SourceContext } from "../types.js";
+
+const newznabPageCaches = new WeakMap<object, TtlCache<string>>();
+
+function pageCache(http: object): TtlCache<string> {
+  let cache = newznabPageCaches.get(http);
+  if (!cache) {
+    cache = createCache<string>({ max: 800, ttlMs: 5 * 60_000 });
+    newznabPageCaches.set(http, cache);
+  }
+  return cache;
+}
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -196,15 +209,21 @@ export function createNewznabSource(indexer: {
             url.searchParams.set("imdbid", query.imdbId.replace(/^tt/, ""));
           }
           if (indexer.categories?.length) url.searchParams.set("cat", indexer.categories.join(","));
-          const response = await ctx.http.text(url.toString(), {
-            timeoutMs: 10_000,
-            ...(requestSignal ? { signal: requestSignal } : {}),
-            publicOnly: true,
-            headers: { accept: "application/rss+xml, application/xml, application/json" },
-          });
-          const items = response.body.trim().startsWith("{")
-            ? parseJsonItems(response.body)
-            : parseXmlItems(response.body);
+          const urlString = url.toString();
+          const cacheKey = createHash("sha256").update(urlString).digest("hex");
+          const cache = pageCache(ctx.http);
+          let body = cache.get(cacheKey);
+          if (body === undefined) {
+            const response = await ctx.http.text(urlString, {
+              timeoutMs: 10_000,
+              ...(requestSignal ? { signal: requestSignal } : {}),
+              publicOnly: true,
+              headers: { accept: "application/rss+xml, application/xml, application/json" },
+            });
+            body = response.body;
+            cache.set(cacheKey, body);
+          }
+          const items = body.trim().startsWith("{") ? parseJsonItems(body) : parseXmlItems(body);
           if (!items.length) break;
           let added = 0;
           for (const item of items) {
@@ -242,11 +261,12 @@ export function createNewznabSource(indexer: {
         }
         return out;
       }
-      // TV search is indexed and fast; run the title queries one at a time so indexers such as
-      // NZB Atlas do not queue parallel requests behind a multi-second delay.
-      for (const title of titles) {
+      // Indexed TV search is fast; one request catches the common case, then the slow free-text
+      // fallback below handles missing/dubbed episode releases without stacking timeouts.
+      const primaryTitle = titles[0];
+      if (primaryTitle) {
         try {
-          if (addRows(await searchOne({ titleQuery: title })) || out.length >= limit) return out;
+          if (addRows(await searchOne({ titleQuery: primaryTitle })) || out.length >= limit) return out;
         } catch (error) {
           ctx.logger.debug({ err: String(error), source: `newznab:${indexer.name}` }, "newznab title search failed");
         }

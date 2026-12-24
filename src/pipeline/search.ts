@@ -62,10 +62,12 @@ interface SourceCall {
 
 /** Public torrent indexes are best-effort; don't let a slow/blocked site hold the response. */
 const PUBLIC_SOURCE_IDS = new Set(["apibay", "knaben", "bitsearch", "yts", "eztv", "torrentscsv", "nyaa", "archive"]);
-export const PUBLIC_SOURCE_BUDGET_MS = 4_000;
+export const PUBLIC_SOURCE_BUDGET_MS = 2_500;
 export const SOURCE_BUDGET_MS = 7_500;
+export const EASYNEWS_BUDGET_MS = 5_000;
 
 export function sourceBudgetMs(sourceId: string): number {
+  if (sourceId === "easynews") return EASYNEWS_BUDGET_MS;
   return PUBLIC_SOURCE_IDS.has(sourceId) || sourceId.startsWith("torznab:")
     ? PUBLIC_SOURCE_BUDGET_MS
     : SOURCE_BUDGET_MS;
