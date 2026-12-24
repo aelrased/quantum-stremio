@@ -16,14 +16,90 @@ import {
 export const ARABP2P_BASE = "https://www.arabp2p.net";
 const REQUEST_TIMEOUT_MS = 12_000;
 const SESSION_TTL_MS = 15 * 60_000;
-const MAX_RESULTS = 12;
+const MAX_RESULTS = 8;
+const TORRENT_CACHE_TTL_MS = 6 * 60 * 60_000;
+const MAX_TORRENT_CACHE = 500;
+/** Stay below the tracker's 10 downloads/minute limit so one stream request fits. */
+const MAX_DOWNLOAD_REQUESTS_PER_MINUTE = 8;
+const DAILY_BLOCK_MS = 60 * 60_000;
 
 interface Session {
   cookie: string;
   expiresAt: number;
 }
 
+interface TorrentMetadata {
+  infoHash: string;
+  trackers: string[];
+  name?: string;
+  size?: number;
+  files: Array<{ name: string; size?: number }>;
+}
+
+interface CachedTorrent extends TorrentMetadata {
+  expiresAt: number;
+}
+
 const sessions = new Map<string, Session>();
+const torrentCache = new Map<string, CachedTorrent>();
+const downloadBudget = new Map<string, number[]>();
+const dailyBlocks = new Map<string, number>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+}
+
+function cachedTorrent(key: string): TorrentMetadata | undefined {
+  const entry = torrentCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    torrentCache.delete(key);
+    return undefined;
+  }
+  return entry;
+}
+
+function rememberTorrent(key: string, metadata: TorrentMetadata): void {
+  if (torrentCache.size >= MAX_TORRENT_CACHE) {
+    const oldest = torrentCache.keys().next().value;
+    if (oldest) torrentCache.delete(oldest);
+  }
+  torrentCache.set(key, { ...metadata, expiresAt: Date.now() + TORRENT_CACHE_TTL_MS });
+}
+
+function retryAfterMs(headers: Headers): number | undefined {
+  const raw = headers.get("retry-after")?.trim();
+  if (!raw) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return Math.max(0, Number(raw) * 1000);
+  const when = Date.parse(raw);
+  return Number.isFinite(when) ? Math.max(0, when - Date.now()) : undefined;
+}
+
+function isDailyLimitPage(body: string): boolean {
+  return /(?:الاقصى|الأقصى)[\s\S]{0,80}اليوم|daily\s+(?:torrent\s+)?limit/i.test(body);
+}
+
+async function reserveDownloadSlot(budgetKey: string, signal?: AbortSignal): Promise<void> {
+  const blockedUntil = dailyBlocks.get(budgetKey);
+  if (blockedUntil && blockedUntil > Date.now()) {
+    throw new Error("ArabP2P daily download limit reached");
+  }
+  const prune = (now: number) => {
+    const recent = (downloadBudget.get(budgetKey) ?? []).filter((time) => now - time < 60_000);
+    downloadBudget.set(budgetKey, recent);
+    return recent;
+  };
+  let recent = prune(Date.now());
+  if (recent.length >= MAX_DOWNLOAD_REQUESTS_PER_MINUTE) {
+    const waitMs = (recent[0] ?? Date.now()) + 60_000 - Date.now();
+    if (waitMs > 4_000 || signal?.aborted) {
+      throw new Error("ArabP2P download rate limit reached");
+    }
+    await sleep(waitMs);
+    recent = prune(Date.now());
+  }
+  recent.push(Date.now());
+}
 
 function sessionKey(account: ArabP2PConfig, base: string): string {
   return createHash("sha256").update(`${base}\0${account.username}\0${account.password}`).digest("hex");
@@ -164,8 +240,11 @@ async function fetchTorrentFile(
   referer: string,
   signal?: AbortSignal,
 ): Promise<Buffer> {
+  const key = sessionKey(account, base);
   let cookie = await getCookie(base, account, ctx, signal);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let loginRetries = 1;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await reserveDownloadSlot(key, signal);
     const response = await ctx.http.buffer(url, {
       headers: {
         accept: "application/x-bittorrent, application/octet-stream, */*",
@@ -175,12 +254,30 @@ async function fetchTorrentFile(
       },
       timeoutMs: REQUEST_TIMEOUT_MS,
       retries: 0,
+      throwOnError: false,
       ...optionalSignal(signal),
     });
+    if (response.status === 429 || response.status === 503) {
+      const body = response.data.length <= 4096 ? response.data.toString("utf8") : "";
+      if (isDailyLimitPage(body)) {
+        dailyBlocks.set(key, Date.now() + DAILY_BLOCK_MS);
+        throw new Error("ArabP2P daily download limit reached");
+      }
+      const wait = retryAfterMs(response.headers) ?? 1_000;
+      if (attempt < 2 && wait <= 3_000 && !signal?.aborted) {
+        await sleep(wait);
+        continue;
+      }
+      throw new Error(
+        `ArabP2P HTTP ${response.status}${response.headers.get("retry-after") ? ` (retry-after ${response.headers.get("retry-after")})` : ""}`,
+      );
+    }
+    if (response.status >= 400) throw new Error(`ArabP2P HTTP ${response.status}`);
     const head = response.data.subarray(0, 200).toString("utf8").trimStart().toLowerCase();
     if (response.data.length && !head.startsWith("<!doctype") && !head.startsWith("<html")) return response.data;
-    if (attempt === 0) {
-      sessions.delete(sessionKey(account, base));
+    if (loginRetries > 0) {
+      loginRetries -= 1;
+      sessions.delete(key);
       cookie = await login(base, account, ctx, signal);
       continue;
     }
@@ -564,13 +661,27 @@ export const arabp2pSource: Source = {
     }
     if (!rows.length) return [];
     // Put rows that name the requested work/episode first so a generic foreign hit cannot push the
-    // Arabic result past the result cap.
-    const orderedRows = [...rows].sort((a, b) => Number(relevant.has(b.detailUrl)) - Number(relevant.has(a.detailUrl)));
-    const selected = orderedRows.slice(0, Math.min(MAX_RESULTS, Math.max(1, limit)));
-    const candidates = await mapLimit(selected, 3, async (row): Promise<Candidate | undefined> => {
+    // Arabic result past the result cap. Once there are relevant rows, ignore unrelated foreign
+    // hits completely instead of spending the tracker's limited daily torrent downloads on them.
+    const timingRank = (row: ArabP2PRow): number => {
+      if (!relevant.has(row.detailUrl)) return 3;
+      if (query.type === "series" && query.episode !== undefined) {
+        const timing = parseReleaseTiming(row.title);
+        if (timing.episode === query.episode) return 0;
+        if (timing.episode === undefined && timing.season === query.season) return 1;
+      }
+      return 2;
+    };
+    const pool = relevant.size ? rows.filter((row) => relevant.has(row.detailUrl)) : rows;
+    const orderedRows = [...pool].sort((a, b) => timingRank(a) - timingRank(b));
+    // A tracker with no relevance match may still have a differently named release; probe only a
+    // couple of fallbacks so a generic foreign result cannot burn the account's download quota.
+    const cap = relevant.size ? MAX_RESULTS : Math.min(2, MAX_RESULTS);
+    const selected = orderedRows.slice(0, Math.min(cap, Math.max(1, limit)));
+    const candidates = await mapLimit(selected, 2, async (row): Promise<Candidate | undefined> => {
       let detail: ArabP2PDetail = {};
       let detailHtml = "";
-      if (!row.title || !row.downloadUrl || row.seeders === undefined) {
+      if (!row.title || !row.downloadUrl) {
         try {
           detailHtml = await fetchPage(base, account, ctx, row.detailUrl, ctx.signal);
           detail = parseArabP2PDetail(detailHtml, base);
@@ -594,7 +705,15 @@ export const arabp2pSource: Source = {
       let files: Array<{ name: string; size?: number }> = [];
       let torrentSize: number | undefined;
       let magnet = detail.magnet;
-      if (row.downloadUrl) {
+      const metadataKey = row.downloadUrl ?? row.id ?? row.detailUrl;
+      const cached = cachedTorrent(metadataKey);
+      if (cached) {
+        infoHash = cached.infoHash;
+        trackers = cached.trackers;
+        torrentName = cached.name;
+        files = cached.files;
+        torrentSize = cached.size;
+      } else if (row.downloadUrl) {
         try {
           const bytes = await fetchTorrentFile(base, account, ctx, row.downloadUrl, row.detailUrl, ctx.signal);
           const torrent = parseTorrentFile(bytes);
@@ -604,6 +723,13 @@ export const arabp2pSource: Source = {
             torrentName = torrent.name;
             files = torrent.files;
             torrentSize = torrent.size;
+            rememberTorrent(metadataKey, {
+              infoHash: torrent.infoHash,
+              trackers: torrent.trackers,
+              ...(torrent.name ? { name: torrent.name } : {}),
+              ...(torrent.size ? { size: torrent.size } : {}),
+              files: torrent.files,
+            });
           }
         } catch (error) {
           ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p torrent fetch failed");
@@ -650,4 +776,7 @@ export const arabp2pSource: Source = {
 
 export function resetArabP2PSessionsForTests(): void {
   sessions.clear();
+  torrentCache.clear();
+  downloadBudget.clear();
+  dailyBlocks.clear();
 }

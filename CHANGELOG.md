@@ -42,7 +42,10 @@ All notable changes to this project are documented here. The format is based on
   only `SxxExx` for series: it searches the short Arabic title and `الحلقة N`/bare forms and puts
   matching rows ahead of generic foreign hits. Newznab/Atlas adds Arabic episode-name fallback
   queries, Easynews searches punctuation-free Arabic episode forms, and scoring rejects foreign
-  releases that only share a generic translated word, skeleton collision or wrong year.
+  releases that only share a generic translated word, skeleton collision or wrong year. ArabP2P
+  now caches downloaded torrent metadata, fetches only relevant episode rows, stays under the
+  tracker's downloads-per-minute limit and stops retrying once its daily download cap is hit.
+
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so
   Arabic-audio filtering applies to dubbed Turkish catalog entries.

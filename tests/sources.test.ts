@@ -573,6 +573,92 @@ test("ArabP2P logs in, searches, downloads the torrent file and exposes its priv
   assert.match(torrentCall?.cookie ?? "", /pass=abc/);
 });
 
+test("ArabP2P caches torrent downloads and respects the daily download cap", async () => {
+  const { createHash } = await import("node:crypto");
+  const { arabp2pSource, resetArabP2PSessionsForTests } = await import("../src/sources/torrent/arabp2p.js");
+  const bencode = (value: unknown): Buffer => {
+    if (typeof value === "number") return Buffer.from(`i${value}e`);
+    if (typeof value === "string") {
+      const bytes = Buffer.from(value);
+      return Buffer.concat([Buffer.from(`${bytes.length}:`), bytes]);
+    }
+    if (Buffer.isBuffer(value)) return Buffer.concat([Buffer.from(`${value.length}:`), value]);
+    if (Array.isArray(value)) return Buffer.concat([Buffer.from("l"), ...value.map(bencode), Buffer.from("e")]);
+    if (value && typeof value === "object") {
+      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return Buffer.concat([
+        Buffer.from("d"),
+        ...entries.flatMap(([key, item]) => [bencode(key), bencode(item)]),
+        Buffer.from("e"),
+      ]);
+    }
+    throw new Error("unsupported bencode value");
+  };
+  const info = bencode({ length: 2_000_000_000, name: "Cairo.Station.1958.1080p.mkv" });
+  const hash = createHash("sha1").update(info).digest("hex");
+  const torrentBytes = Buffer.concat([Buffer.from("d4:info"), info, Buffer.from("e")]);
+  const loginPage = '<form action="index.php?page=login" method="post"><input name="uid"><input name="pwd"></form>';
+  const searchHtml = `<table><tr>
+    <td><a href="index.php?page=torrent-details&amp;id=12345">Cairo.Station.1958.ARABIC.1080p.WEB-DL</a></td>
+    <td><a href="download.php?id=12345&amp;f=cairo.torrent">تحميل</a></td>
+    <td>2.00 GB</td><td>Seeders: 15</td>
+  </tr></table>`;
+  const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-pass" } });
+  resetArabP2PSessionsForTests();
+  let downloads = 0;
+  let downloadStatus = 200;
+  const makeHttp = (): HttpClient => ({
+    json: async () => {
+      throw new Error("unexpected json");
+    },
+    text: async () => {
+      throw new Error("unexpected text");
+    },
+    buffer: async (url) => {
+      if (!url.includes("download.php")) throw new Error(`unexpected buffer ${url}`);
+      downloads += 1;
+      if (downloadStatus === 200) return { data: torrentBytes, headers: new Headers(), status: 200 };
+      const headers = new Headers({ "content-type": "text/html; charset=utf-8" });
+      return {
+        data: Buffer.from("<html><body>عفوا, وصلت للحد الاقصى لتحميل ملفات التورنت اليوم: 50 ملف.</body></html>"),
+        headers,
+        status: downloadStatus,
+      };
+    },
+    raw: async (url, opts = {}) => {
+      const method = opts.method ?? "GET";
+      if (url.includes("page=login") && method === "GET") {
+        const headers = new Headers();
+        headers.append("set-cookie", "xbtit_sid=sid123; path=/; HttpOnly");
+        return new Response(loginPage, { status: 200, headers });
+      }
+      if (url.includes("page=login") && method === "POST") {
+        const headers = new Headers({ location: "index.php" });
+        headers.append("set-cookie", "uid=42; path=/");
+        return new Response("", { status: 302, headers });
+      }
+      if (url.includes("page=torrents")) return new Response(searchHtml, { status: 200 });
+      return new Response("not found", { status: 404 });
+    },
+  });
+  const query = { type: "movie" as const, title: "Cairo Station", year: 1958 };
+  const first = await arabp2pSource.search(query, ctx(makeHttp(), config), 5);
+  const second = await arabp2pSource.search(query, ctx(makeHttp(), config), 5);
+  assert.equal(first[0]?.infoHash, hash);
+  assert.equal(second[0]?.infoHash, hash);
+  assert.equal(downloads, 1, "the torrent metadata is served from the cache on repeat searches");
+
+  resetArabP2PSessionsForTests();
+  downloadStatus = 429;
+  downloads = 0;
+  const blockedHttp = makeHttp();
+  const blocked = await arabp2pSource.search(query, ctx(blockedHttp, config), 5);
+  const blockedAgain = await arabp2pSource.search(query, ctx(blockedHttp, config), 5);
+  assert.deepEqual(blocked, []);
+  assert.deepEqual(blockedAgain, []);
+  assert.equal(downloads, 1, "the daily cap is remembered instead of hammering download.php");
+});
+
 test("ArabP2P credentials are masked on sealed links and appear in Configure", async () => {
   const { maskSecrets, restoreSecrets } = await import("../src/core/sealed-config.js");
   const { withoutCredentials } = await import("../src/core/config.js");
