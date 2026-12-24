@@ -536,8 +536,17 @@ export async function handleStream(
     if (mergedAltTitles.length) {
       query = { ...query, altTitles: mergedAltTitles };
       // Bridges such as elCinema can add the Arabic name after the first pass; switch on
-      // Arabic-audio preference now so Arabic-speaking works keep dubbed releases.
+      // Arabic-audio preference now so Arabic-speaking works keep dubbed releases. Foreign
+      // works with a known non-Arabic/Turkish origin only carry an Arabic translation and must
+      // keep their original (usually English) audio releases.
+      const originText = [titleMeta?.country, titleMeta?.language].filter(Boolean).join(" ");
+      const foreignOrigin =
+        Boolean(originText) &&
+        !isArabicCountry(titleMeta?.country) &&
+        !isArabicLanguage(titleMeta?.language) &&
+        !/turk/i.test(originText);
       if (
+        !foreignOrigin &&
         query.arabicAudio !== true &&
         resolveFilters(config).languages.length === 0 &&
         mergedAltTitles.some((title) => containsArabic(title))

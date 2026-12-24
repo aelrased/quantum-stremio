@@ -83,8 +83,8 @@ export const DEFAULT_PLAYBACK: Required<PlaybackConfig> = {
   proxy: "auto",
   resolveTimeoutMs: 75000,
   p2pFallback: false,
-  prefetchNext: true,
-  autoCache: true,
+  prefetchNext: false,
+  autoCache: false,
   autoCacheLimit: 4,
 };
 

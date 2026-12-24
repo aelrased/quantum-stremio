@@ -284,8 +284,8 @@
     setChecked("languagesOnly", filters.languagesOnly === true);
     setChecked("requireCached", filters.requireCached === true);
     setChecked("downloads", playback.downloads !== false);
-    setChecked("prefetchNext", playback.prefetchNext !== false);
-    setChecked("autoCache", playback.autoCache !== false);
+    setChecked("prefetchNext", playback.prefetchNext === true);
+    setChecked("autoCache", playback.autoCache === true);
     setVal("autoCacheLimit", playback.autoCacheLimit ?? "");
     setVal("proxy", playback.proxy || "auto");
 
@@ -1109,7 +1109,11 @@
 
     // Section badges.
     const indexers =
-      (cfg.newznab?.length || 0) + (cfg.torznab?.length || 0) + (cfg.prowlarr ? 1 : 0) + (cfg.easynews ? 1 : 0) + (cfg.arabp2p ? 1 : 0);
+      (cfg.newznab?.length || 0) +
+      (cfg.torznab?.length || 0) +
+      (cfg.prowlarr ? 1 : 0) +
+      (cfg.easynews ? 1 : 0) +
+      (cfg.arabp2p ? 1 : 0);
     for (const [key, count] of [
       ["debrid", ownKeys],
       ["indexers", indexers],

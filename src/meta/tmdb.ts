@@ -38,6 +38,7 @@ interface TmdbTitle {
   original_title?: string;
   name?: string;
   original_name?: string;
+  original_language?: string;
   release_date?: string;
   first_air_date?: string;
 }
@@ -192,9 +193,19 @@ export function collectTmdbNames(
     addRanked(english, latin, other, work.title ?? work.name, true);
     addRanked(english, latin, other, work.original_title ?? work.original_name, false);
   }
+  // An Arabic translation exists for almost every TMDB title; keep it only for Arabic/Turkish
+  // works (or when the original title itself is Arabic), or foreign films start searching
+  // Arabic-audio releases and drop their normal English copies.
+  const original = work?.original_title ?? work?.original_name ?? "";
+  const keepArabic =
+    !work?.original_language ||
+    ["ar", "tr"].includes(work.original_language.toLowerCase()) ||
+    containsArabic(original) ||
+    containsArabic(work.title ?? work.name ?? "");
   const altRows = [...(alt?.titles ?? []), ...(alt?.results ?? [])];
   for (const row of altRows) {
     if (typeof row.title !== "string") continue;
+    if (!keepArabic && containsArabic(row.title)) continue;
     const country = row.iso_3166_1 ?? "";
     if (!isUsefulAltCountry(country)) continue;
     const englishHint = ENGLISH_COUNTRIES.has(country.toUpperCase());
@@ -205,6 +216,7 @@ export function collectTmdbNames(
     if (typeof title !== "string") continue;
     const language = (row.iso_639_1 ?? "").toLowerCase();
     if (!USEFUL_TRANSLATION_LANGUAGES.has(language)) continue;
+    if (language === "ar" && !keepArabic) continue;
     addRanked(english, latin, other, title, language === "en");
   }
   return [...english.slice(0, 3), ...latin.slice(0, 2), ...other.slice(0, 3)].slice(0, 8);

@@ -1469,6 +1469,53 @@ test("Easynews reaches Arabic الحلقة releases for a title with a colon sub
   assert.equal(found[0]?.title, "طالع نازل الحلقة 1 1080p WEB-DL مدبلج.mkv");
 });
 
+test("Newznab/Atlas ignores unrelated free-text hits and strips apostrophes from transliterations", async () => {
+  const requests: string[] = [];
+  const emptyXml = `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`;
+  const hitXml = `<?xml version="1.0"?><rss version="2.0"><channel><item>
+    <title>Talea.Nazel.S01E10.1080p.SHAHID.WEB-DL.AAC2.0.H.264-ALANSARI87.mkv</title>
+    <guid>nzb-talea-10</guid>
+    <link>https://nzbatlas.com/getnzb/talea-10.nzb</link>
+    <category>5000</category>
+  </item></channel></rss>`;
+  const http = fakeHttp((url) => {
+    const q = new URL(url).searchParams.get("q") ?? "";
+    requests.push(q);
+    if (q === "Up and Down S01E10") {
+      return {
+        text: `<?xml version="1.0"?><rss version="2.0"><channel><item>
+          <title>Twirlywoos.S01E10.Up.and.Down.1080p.NF.WEB-DL.mkv</title>
+          <guid>twirly</guid>
+          <link>https://nzbatlas.com/getnzb/twirly.nzb</link>
+          <category>5000</category>
+        </item></channel></rss>`,
+      };
+    }
+    if (q === "Tale Nazel S01E10") return { text: hitXml };
+    return { text: emptyXml };
+  });
+  const source = createNewznabSource({ name: "nzbatlas", url: "https://nzbatlas.com/api", key: "KEY" });
+  const rows = await source.search(
+    {
+      type: "series",
+      title: "Up and Down",
+      year: 2026,
+      season: 1,
+      episode: 10,
+      altTitles: ["Tale' Nazel: El Hob Elli Kan", "Tale' Nazel", "طالع نازل"],
+      arabicAudio: true,
+    },
+    ctx(http),
+    10,
+  );
+  assert.ok(requests.includes("Tale Nazel S01E10"), JSON.stringify(requests));
+  assert.deepEqual(
+    rows.map((row) => row.title),
+    ["Talea.Nazel.S01E10.1080p.SHAHID.WEB-DL.AAC2.0.H.264-ALANSARI87.mkv"],
+    "an unrelated Up and Down hit does not stop the transliterated fallback",
+  );
+});
+
 test("Newznab/Atlas finds dubbed series episodes via free-text SxxEyy when tvsearch is empty", async () => {
   const requests: Array<{ q: string; t: string }> = [];
   const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>

@@ -1,7 +1,7 @@
 import { isArabicSubtitlesOnly, languageMatch } from "./languages.js";
 import { resolveFilters } from "./config.js";
 import { containsArabic, originalTitleForms, titleMatches, variants } from "./arabic.js";
-import { significantTokens, normalizeText, seasonEpisodeLabel, looksAdult } from "./title.js";
+import { significantTokens, normalizeText, seasonEpisodeLabel, looksAdult, tokenize } from "./title.js";
 import type { Candidate, Config, FiltersConfig, SearchQuery } from "./types.js";
 import { clamp, isVideoFile } from "./util.js";
 
@@ -96,13 +96,21 @@ export interface ScoreResult {
  * than a missing result, so they are dropped early.
  */
 export function scoreCandidate(candidate: Candidate, query: SearchQuery): ScoreResult {
-  const titleTokens = significantTokens(query.title);
   const bases = queryTitleBases(query);
-  const baseTokenSets = bases.map((base) => significantTokens(base)).filter((tokens) => tokens.length > 0);
+  // A title like "From" or "The" is made only of stopwords: score that base with raw tokens
+  // instead of letting it disappear (other aliases may still have significant tokens).
+  const baseTokenSets = bases
+    .map((base) => {
+      const tokens = significantTokens(base);
+      return tokens.length ? tokens : tokenize(base);
+    })
+    .filter((tokens) => tokens.length > 0);
+  const titleSignificant = significantTokens(query.title);
+  const titleTokens = titleSignificant.length ? titleSignificant : tokenize(query.title);
   const extraTokens = (query.extraTerms ?? []).flatMap(significantTokens);
   const candidateText = [candidate.title, candidate.site, ...(candidate.performers ?? [])].filter(Boolean).join(" ");
   const candidateNormalized = normalizeText(candidateText);
-  const candidateTokens = new Set(significantTokens(candidateText));
+  const candidateTokens = new Set(tokenize(candidateText));
   const arabicQuery = containsArabic(query.title) || (query.altTitles ?? []).some((title) => containsArabic(title));
 
   if (!baseTokenSets.length) return { score: 0, coverage: 0, rejected: true, reason: "empty title" };

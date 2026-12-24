@@ -8,6 +8,7 @@ import {
   effectiveConfig,
   configFromEnv,
   resolveFilters,
+  resolvePlayback,
   configuredDebrids,
   adultSites,
 } from "../src/core/config.js";
@@ -611,7 +612,12 @@ test("next episode prefetch adds the top uncached release once, and only with a 
   const torrentOnly = {
     torrent: { knaben: false, yts: false, eztv: false, torrentscsv: false, nyaa: false, archive: false },
   };
-  const withDebrid = normalizeConfig({ debrid: { premiumize: "PM" }, files: { streams: false }, ...torrentOnly });
+  const withDebrid = normalizeConfig({
+    debrid: { premiumize: "PM" },
+    files: { streams: false },
+    playback: { prefetchNext: true },
+    ...torrentOnly,
+  });
 
   assert.equal(
     await prefetchNextEpisode(normalizeConfig(torrentOnly), query, { http, logger, baseUrl: "http://x" }),
@@ -1007,6 +1013,24 @@ test("unbounded filter limits are accepted and ranking stops slicing at zero", (
   assert.equal(capped.length, 2);
 });
 
+test("stopword-only titles such as From still score releases", () => {
+  const release = candidate({
+    title: "From.2022.S01E01.1080p.WEB.h264-GRP",
+    infoHash: "9".repeat(40),
+  });
+  const result = scoreCandidate(release, {
+    type: "series",
+    title: "From",
+    year: 2022,
+    season: 1,
+    episode: 1,
+    imdbId: "tt9813792",
+    altTitles: ["فروم", "الفخ", "مِن"],
+  });
+  assert.equal(result.rejected, false, JSON.stringify(result));
+  assert.ok(result.coverage > 0.9);
+});
+
 test("auto-cache queues a few uncached releases once and marks them as warming", async () => {
   const { scheduleWarmCache, resetWarmCacheForTests } = await import("../src/debrid/warm.js");
   resetWarmCacheForTests();
@@ -1020,7 +1044,7 @@ test("auto-cache queues a few uncached releases once and marks them as warming",
   const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const config = normalizeConfig({
     debrid: { torbox: "TBKEY" },
-    playback: { autoCacheLimit: 2 },
+    playback: { autoCache: true, autoCacheLimit: 2 },
   });
   const context = { http, logger, baseUrl: "https://qntm.sh" };
   const uncached = (n: number) =>
@@ -1031,6 +1055,8 @@ test("auto-cache queues a few uncached releases once and marks them as warming",
     cachedBy: ["torbox"],
   });
   const batch = [cached, uncached(1), uncached(2), uncached(3)];
+  const disabledByDefault = normalizeConfig({ debrid: { torbox: "TBKEY" } });
+  assert.equal(scheduleWarmCache(disabledByDefault, batch, context), 0, "auto-cache is opt-in and off by default");
   assert.equal(scheduleWarmCache(config, batch, context), 2);
   assert.equal(cached.warming, undefined, "an already-cached release is not sent again");
   assert.equal(batch.filter((item) => item.warming).length, 2);
@@ -1258,7 +1284,7 @@ test("auto-cache hands a release to the attached providers that do not have it c
   const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const config = normalizeConfig({
     debrid: { torbox: "TBKEY", realdebrid: "RDKEY" },
-    playback: { autoCacheLimit: 1 },
+    playback: { autoCache: true, autoCacheLimit: 1 },
   });
   const batch = [
     candidate({
@@ -1282,6 +1308,7 @@ test("auto-cache stays off when the user asked for cached results only", async (
   const config = normalizeConfig({
     debrid: { torbox: "TBKEY" },
     filters: { requireCached: true },
+    playback: { autoCache: true },
   });
   const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "1".repeat(40) })];
   const queued = scheduleWarmCache(config, batch, {
@@ -1310,7 +1337,7 @@ test("auto-cache warms every configured debrid account, not just the first", asy
   const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const config = normalizeConfig({
     debrid: { torbox: "TBKEY", realdebrid: "RDKEY" },
-    playback: { autoCacheLimit: 1 },
+    playback: { autoCache: true, autoCacheLimit: 1 },
   });
   const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "1".repeat(40) })];
   assert.equal(scheduleWarmCache(config, batch, { http, logger, baseUrl: "https://qntm.sh" }), 1);
@@ -1338,7 +1365,10 @@ test("a failed auto-cache hand-off is retried on a later search", async () => {
     },
   } as never;
   const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
-  const config = normalizeConfig({ debrid: { realdebrid: "RDKEY" }, playback: { autoCacheLimit: 1 } });
+  const config = normalizeConfig({
+    debrid: { realdebrid: "RDKEY" },
+    playback: { autoCache: true, autoCacheLimit: 1 },
+  });
   const batch = [candidate({ title: "The.Matrix.1999.1080p.BluRay.x264-G1", infoHash: "2".repeat(40) })];
   const context = { http, logger, baseUrl: "https://qntm.sh" };
   assert.equal(scheduleWarmCache(config, batch, context), 1);
@@ -1373,7 +1403,7 @@ test("auto-cache warms NZBs on Usenet-capable attached accounts", async () => {
   const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const config = normalizeConfig({
     debrid: { realdebrid: "RDKEY", offcloud: "OCKEY" },
-    playback: { autoCacheLimit: 1 },
+    playback: { autoCache: true, autoCacheLimit: 1 },
   });
   const nzb = candidate({
     title: "The.Matrix.1999.1080p.BluRay.x264-GRP",
@@ -1440,6 +1470,11 @@ test("the configure page exposes the auto-cache limit setting with its privacy n
   const html = configurePage(normalizeConfig({}), "https://qntm.sh");
   assert.ok(html.includes('id="autoCacheLimit"'));
   assert.match(html, /nothing is stored on the Quantum server/i);
+  assert.ok(!/id="autoCache"[^>]*checked/.test(html), "auto-cache is opt-in");
+  assert.ok(!/id="prefetchNext"[^>]*checked/.test(html), "next-episode prefetch is opt-in");
+  const defaults = resolvePlayback(normalizeConfig({}));
+  assert.equal(defaults.autoCache, false);
+  assert.equal(defaults.prefetchNext, false);
   const script = readFileSync(new URL("../assets/configure.js", import.meta.url), "utf8");
   assert.ok(script.includes("autoCacheLimit"), "configure.js serializes the limit");
   const roundTrip = decodeConfig(

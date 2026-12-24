@@ -59,6 +59,14 @@ All notable changes to this project are documented here. The format is based on
   searches" now adds the adult pool alongside mainstream sources instead of turning the whole
   query adult-only, so Arabic films and series still reach NZB Atlas and Easynews while adult
   catalog items keep finding their sources.
+- **No automatic debrid downloads by default:** `playback.autoCache` and
+  `playback.prefetchNext` now default to `false`, so searching or playing a title no longer sends
+  releases to TorBox/Real-Debrid in the background unless the visitor explicitly opts in.
+- **Foreign titles and stopword names:** releases for titles made only of stopwords (such as
+  `From`) are scored with their raw tokens, and Arabic metadata translations no longer switch a
+  known English/foreign work into Arabic-audio-only mode, so foreign films and series keep their
+  normal streams. NZB Atlas transliterations strip apostrophes (`Tale' Nazel` → `Tale Nazel`) and
+  ignore unrelated free-text hits, so Arabic series such as Talea Nazil find their Atlas episodes.
 - **Arabic search speed and aliases:** TMDB/TVDB alternative titles now drop translations in
   unrelated scripts/languages (Hebrew/CJK/Thai/Finnish/etc.) and keep Arabic/English/Turkish
   names within a small budget, source title budgets always keep the catalog title even when many

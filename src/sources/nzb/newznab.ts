@@ -1,5 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
-import { containsArabic } from "../../core/arabic.js";
+import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../../core/arabic.js";
 import type { Candidate, MediaType, SearchQuery } from "../../core/types.js";
 import { parseReleaseName, seasonEpisodeLabel, looksAdult } from "../../core/title.js";
 import {
@@ -259,13 +259,9 @@ export function createNewznabSource(indexer: {
       // original Latin titles first, then Arabic forms, and abandon the slowest request once a
       // sibling query in the pair returns results.
       const label = seasonEpisodeLabel(query.season, query.episode);
-      const canonicalKey = query.title.trim().toLowerCase();
-      const latinTitles = titles.filter((title) => !containsArabic(title));
-      const canonicalTitle = latinTitles.find((title) => title.trim().toLowerCase() === canonicalKey);
-      const latinOrder = canonicalTitle
-        ? [canonicalTitle, ...latinTitles.filter((title) => title !== canonicalTitle)]
-        : latinTitles;
+      const latinOrder = titles.filter((title) => !containsArabic(title));
       const arabicTitles = titles.filter((title) => containsArabic(title)).sort((a, b) => a.length - b.length);
+      const matchBases = prioritizedQueryTitles(query, 16);
       const fallbackQueries: string[] = [];
       const pushFallback = (value: string) => {
         const trimmed = value.replace(/\s+/g, " ").trim();
@@ -290,7 +286,13 @@ export function createNewznabSource(indexer: {
           const settled = await Promise.allSettled(
             batch.map((fallbackTitle) => searchOne({ titleQuery: fallbackTitle, generic: true }, deadline.signal)),
           );
-          const rows = settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+          const rows = settled
+            .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+            .filter(
+              (candidate) =>
+                titleMatches(matchBases, candidate.title) &&
+                timingMatches(parseReleaseTiming(candidate.title), query.season, query.episode, query.year),
+            );
           if (rows.length && addRows(rows)) break;
           if (out.length) break;
         }

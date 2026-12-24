@@ -511,9 +511,9 @@ ${
       ${toggle("exclude3d", "Exclude 3D rips", "SBS/HSBS releases need a 3D display; most players show them as a split image", true)}
       ${toggle("excludeHdr", "Exclude HDR / Dolby Vision", "Some TVs and players wash out or refuse HDR10/Dolby Vision files")}
       ${toggle("requireCached", "Only show cached results", "Hide anything your debrid service hasn't cached yet")}
-      ${toggle("autoCache", "Cache ahead in the background", "Hands the best uncached releases to every configured debrid account after a search, so the next one finds them cached", true)}
+      ${toggle("autoCache", "Cache ahead in the background", "Opt-in: hands the best uncached releases to every configured debrid account after a search, so the next one finds them cached")}
       ${toggle("downloads", "Add a download stream per result", "Handy for saving files on desktop", true)}
-      ${toggle("prefetchNext", "Get the next episode ready", "When an episode starts, your debrid service starts fetching the next one so it plays instantly", true)}
+      ${toggle("prefetchNext", "Get the next episode ready", "Opt-in: when an episode starts, your debrid service starts fetching the next one so it plays instantly")}
       <details class="more"><summary>Advanced</summary>
         <div class="fields-3 mt">
           ${field("maxPerSource", "Candidates per source", input("maxPerSource", 'type="number" inputmode="numeric" min="0" max="1000"'), "0 = unlimited (sources paginate up to 500 each)")}

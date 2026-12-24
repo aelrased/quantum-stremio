@@ -107,6 +107,7 @@ export function prioritizedQueryTitles(query: SearchQuery, max = MAX_QUERY_TITLE
 export function searchTitleText(title: string): string {
   return title
     .replace(/[:：|]/g, " ")
+    .replace(/['’`]/g, "")
     .replace(/\s+[-–—]\s+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
