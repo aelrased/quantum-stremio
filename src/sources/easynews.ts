@@ -255,9 +255,16 @@ async function searchEasynews(
   if (!arabicFocus) {
     const out: Candidate[] = [];
     const seen = new Set<string>();
-    const attempted = [...titles.map((titleQuery) => searchTerms(query, titleQuery)), ...preferredTerms].filter(
-      (term, index, all) => Boolean(term) && all.indexOf(term) === index,
-    );
+    const attempted: string[] = [];
+    const addAttempt = (term: string) => {
+      const trimmed = term.replace(/\s+/g, " ").trim();
+      if (trimmed && !attempted.includes(trimmed)) attempted.push(trimmed);
+    };
+    for (const titleQuery of titles) {
+      addAttempt(searchTerms(query, titleQuery));
+      for (const extra of extraSearchTerms(query, titleQuery)) addAttempt(extra);
+    }
+    for (const term of preferredTerms) addAttempt(term);
     for (const term of attempted) {
       if (!term) continue;
       let rows: Candidate[];

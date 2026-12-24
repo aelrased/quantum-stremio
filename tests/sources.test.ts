@@ -515,6 +515,60 @@ test("NZB Atlas releases resolve through Easynews by their own release title whe
   assert.match(resolved.url, /members\.easynews\.com\/dl\/auto\/443\/h-feel\.mkv\/El\.Feel\.El\.Azraq\.2019/);
 });
 
+test("NZB Atlas movies fall back to a bare Easynews title when the release year differs", async () => {
+  const { resolveCandidate } = await import("../src/pipeline/resolve.js");
+  const title = "El.Feel.El.Azraq.2020.1080p.WEB-DL";
+  const nzb = {
+    key: "nzb:feel-bare",
+    title,
+    parsed: parseReleaseName(title),
+    protocol: "nzb" as const,
+    sourceId: "newznab",
+    sourceLabel: "NZB/nzbatlas",
+    nzbUrl: "https://nzbatlas.com/getnzb/feel-bare.nzb",
+    size: 2_000_000_000,
+  };
+  const terms: string[] = [];
+  const http = fakeHttp((url) => {
+    if (url.startsWith("https://members.easynews.com/")) {
+      const query = new URL(url).searchParams.get("gps") ?? "";
+      terms.push(query);
+      if (query !== "El Feel El Azraq" && query !== "El Feel El Azraq 2019") return { json: { data: [] } };
+      return {
+        json: {
+          downURL: "https://members.easynews.com/dl",
+          dlFarm: "auto",
+          dlPort: 443,
+          data: [
+            {
+              "0": "h-feel-bare",
+              "4": "1.8 GB",
+              "10": "El.Feel.El.Azraq.2019.1080p.WEB-DL",
+              "11": ".mkv",
+              "14": "1h:45m:00s",
+              type: "VIDEO",
+            },
+          ],
+        },
+      };
+    }
+    if (url.includes("api.torbox.app")) throw new Error("TorBox should not be called when Easynews has the release");
+    return {};
+  });
+  const config = normalizeConfig({
+    easynews: { username: "me", password: "secret" },
+    debrid: { torbox: "TB-ESSENTIAL" },
+  });
+  const resolved = await resolveCandidate(
+    config,
+    nzb as never,
+    { type: "movie", title: "The Blue Elephant", year: 2019, altTitles: ["El Feel El Azraq"] },
+    { http, logger, baseUrl: "http://x" },
+  );
+  assert.ok(terms.includes("El Feel El Azraq"), `bare title fallback is attempted: ${JSON.stringify(terms)}`);
+  assert.match(resolved.url, /members\.easynews\.com\/dl\/auto\/443\/h-feel-bare\.mkv/);
+});
+
 test("NZB Atlas releases missing by exact name still fall back to the closest Easynews episode", async () => {
   const { resolveCandidate } = await import("../src/pipeline/resolve.js");
   const title = "Al.Hayba.S01E01.1080p.NF.WEB-DL.DDP2.0.x264-KAiZEN.1832718548.mkv";
