@@ -19,7 +19,12 @@ import { fetchCinemetaMeta } from "../meta/cinemeta.js";
 import { tmdbMetaById } from "../meta/tmdb.js";
 import { fetchAnimeMeta, parseAnilistId } from "../meta/anilist.js";
 import { alternativeTitles } from "../meta/elcinema.js";
-import { imdbIdInText, resolveExternalId } from "../meta/external-id.js";
+import {
+  candidatesFromPackedAddonId,
+  candidatesFromPornrips,
+  imdbIdInText,
+  resolveExternalId,
+} from "../meta/external-id.js";
 import { runSearch } from "../pipeline/search.js";
 import { buildAdultProviders } from "../sources/index.js";
 import { providerBadge } from "../debrid/types.js";
@@ -327,6 +332,12 @@ export async function handleStream(
   let fixed: Candidate | undefined;
   let titleMeta: AddonMeta | undefined;
   let adultScene: AdultScene | undefined;
+  const embeddedCandidates = [
+    ...candidatesFromPackedAddonId(baseId),
+    ...(await candidatesFromPornrips(deps.http, baseId, {
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    })),
+  ];
 
   if (id.startsWith("quantum:a:") || id.startsWith("quantum:s:") || id.startsWith("quantum:f:")) {
     const scene = await findScene(config, id, deps);
@@ -548,6 +559,13 @@ export async function handleStream(
     }
   }
 
+  if (embeddedCandidates.length) {
+    const existingHashes = new Set(candidates.map((candidate) => candidate.infoHash).filter(Boolean));
+    candidates = [
+      ...embeddedCandidates.filter((candidate) => !candidate.infoHash || !existingHashes.has(candidate.infoHash)),
+      ...candidates,
+    ];
+  }
   if (fixed && !candidates.some((candidate) => candidate.key === fixed.key)) {
     // Provider results (torrents, magnets, NZBs) rank first; a fixed torrent/NZB leads too, while
     // a premium file-host link comes after them so it never crowds out a provider stream.
@@ -558,10 +576,14 @@ export async function handleStream(
   const playback = resolvePlayback(config);
   const providers = createDebridProviders(config);
   const usenet = providers.some((provider) => provider.supportsUsenet) || Boolean(config.easynews);
-  // A fixed catalog row is not part of runSearch's cache check or warm queue. Check it against the
-  // attached providers and queue it so a torrent found this way resolves through an account that
-  // can actually serve it.
-  if (fixed && candidates.includes(fixed) && fixed.protocol === "torrent" && fixed.infoHash && providers.length) {
+  // Fixed/embedded catalog rows are not part of runSearch's cache check or warm queue. Check them
+  // against the attached providers and queue them so a torrent found this way resolves through an
+  // account that can actually serve it.
+  const directTorrents = [
+    ...embeddedCandidates.filter((candidate) => candidates.includes(candidate)),
+    ...(fixed && candidates.includes(fixed) ? [fixed] : []),
+  ].filter((candidate) => candidate.protocol === "torrent" && candidate.infoHash);
+  if (directTorrents.length && providers.length) {
     const resolveCtx = {
       http: deps.http,
       logger: deps.logger,
@@ -570,13 +592,13 @@ export async function handleStream(
       ...(deps.signal ? { signal: deps.signal } : {}),
     };
     await checkCachedForCandidates(
-      [fixed],
+      directTorrents,
       providers,
       config,
       { ...resolveCtx, key: "" },
       resolveFilters(config).cacheCheckTimeoutMs,
     );
-    scheduleWarmCache(config, [fixed], resolveCtx);
+    scheduleWarmCache(config, directTorrents, resolveCtx);
   }
   const streams: AddonStream[] = [];
   for (const candidate of candidates) {

@@ -51,7 +51,9 @@ All notable changes to this project are documented here. The format is based on
   NZB playback tries the release filename first and treats empty responses as no results, and the
   TorBox Usenet plan error explains when the NZB is missing from Easynews. CNCVerse wrapped
   catalog ids resolve their Arabic title from the embedded URL slug, and debrid library search
-  matches Arabic alternative titles too.
+  matches Arabic alternative titles too. Other adult catalog ids now expose their direct links:
+  packed `jstrm:`/`jstrg:` entries use their embedded info hashes, and `pornrips:` entries resolve
+  the PornRips page's public `.torrent` info hashes (so TorBox-cached scenes appear in Quantum).
 
 - **Tarboosh/TMDB catalog ids:** the no-key TMDB page fallback no longer gets a 403 from TMDB's
   CDN, Tarboosh ids request their Arabic title, and that title joins the search aliases so

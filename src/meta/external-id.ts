@@ -1,7 +1,10 @@
-import type { Config, Logger, MediaType } from "../core/types.js";
+import { cacheKey, createCache } from "../core/cache.js";
+import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { containsArabic } from "../core/arabic.js";
 import { looksAdult, normalizeText, parseReleaseName } from "../core/title.js";
+import { buildMagnet, normalizeHash, pickVideoFile } from "../core/util.js";
+import { parseTorrentFile } from "../sources/torrent/arabp2p.js";
 import { fetchAnimeMetaByMal } from "./anilist.js";
 import { fetchCinemetaMeta, searchCinemeta } from "./cinemeta.js";
 import { tmdbMetaById } from "./tmdb.js";
@@ -86,6 +89,145 @@ export function titleFromPackedAddonId(id: string): string | undefined {
     return cleaned && cleaned.length >= 2 ? cleaned : title;
   }
   return undefined;
+}
+
+/**
+ * Torrent candidates carried directly in `jstrm:`/`jstrg:` catalog ids (TPB Porn / adult
+ * catalogs). Using the embedded info hash means these entries still play when public search
+ * engines do not index the release, and TorBox can resolve them from cache immediately.
+ */
+export function candidatesFromPackedAddonId(id: string): Candidate[] {
+  const match = id.trim().match(/^jstr(?:m|g):(.+)$/i);
+  if (!match?.[1]) return [];
+  const decoded = decodeBase64Json(match[1]);
+  const rows = Array.isArray(decoded) ? decoded : [decoded];
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { t?: unknown; h?: unknown; u?: unknown; m?: unknown; w?: unknown; d?: unknown };
+    const rawTitle = typeof record.t === "string" ? record.t.trim() : "";
+    if (!rawTitle) continue;
+    const link =
+      typeof record.u === "string" && /^(?:magnet:|https?:)/i.test(record.u.trim())
+        ? record.u.trim()
+        : typeof record.m === "string"
+          ? record.m.trim()
+          : undefined;
+    const hash =
+      normalizeHash(typeof record.h === "string" ? record.h : undefined) ??
+      normalizeHash(link) ??
+      normalizeHash(typeof record.d === "string" ? record.d : undefined);
+    if (!hash || seen.has(hash)) continue;
+    seen.add(hash);
+    const parsed = parseReleaseName(rawTitle);
+    const provider = typeof record.w === "string" && record.w.trim() ? record.w.trim() : "porn addon";
+    out.push({
+      key: `t:${hash}`,
+      title: rawTitle,
+      parsed: { ...parsed, adult: true },
+      protocol: "torrent",
+      sourceId: "adult-addon",
+      sourceLabel: `Porn/${provider}`,
+      infoHash: hash,
+      magnet: link?.startsWith("magnet:") ? link : buildMagnet(hash, rawTitle),
+      adult: true,
+      ...(parsed.year ? { year: parsed.year } : {}),
+    });
+  }
+  return out;
+}
+
+const pornripsCandidatesCache = createCache<Candidate[]>({ max: 200, ttlMs: 6 * 60 * 60_000 });
+
+/**
+ * Resolve `pornrips:` adult catalog items by reading the PornRips post and its public `.torrent`
+ * files. This yields the exact info hashes the addon's TorBox cards use without depending on
+ * public torrent search engines.
+ */
+export async function candidatesFromPornrips(
+  http: HttpClient,
+  id: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<Candidate[]> {
+  const slug = id.trim().match(/^pornrips:([a-z0-9._-]+)$/i)?.[1];
+  if (!slug) return [];
+  return pornripsCandidatesCache.getOrSet(
+    cacheKey(["pornrips-candidates", slug.toLowerCase()]),
+    6 * 60 * 60_000,
+    async () => {
+      const pageUrl = `https://pornrips.to/${encodeURIComponent(slug)}/`;
+      let page: string;
+      try {
+        const response = await http.text(pageUrl, {
+          timeoutMs: 12_000,
+          retries: 0,
+          throwOnError: false,
+          headers: { accept: "text/html", "user-agent": "Mozilla/5.0" },
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        if (response.status < 200 || response.status >= 300) return [];
+        page = response.body;
+      } catch {
+        return [];
+      }
+      const torrentUrls = new Set<string>();
+      for (const match of page.matchAll(/https?:\/\/[^"'\s<>]+\.torrent/gi)) {
+        torrentUrls.add(match[0]);
+      }
+      for (const match of page.matchAll(/href=["']?([^"'\s>]+\.torrent)/gi)) {
+        const value = match[1];
+        if (!value) continue;
+        try {
+          torrentUrls.add(new URL(value, pageUrl).toString());
+        } catch {
+          // Ignore malformed links; the next one may still resolve.
+        }
+      }
+      const out: Candidate[] = [];
+      const seen = new Set<string>();
+      for (const torrentUrl of [...torrentUrls].slice(0, 4)) {
+        try {
+          const response = await http.buffer(torrentUrl, {
+            timeoutMs: 15_000,
+            retries: 0,
+            throwOnError: false,
+            headers: { accept: "application/x-bittorrent, application/octet-stream, */*", "user-agent": "Mozilla/5.0" },
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
+          if (response.status < 200 || response.status >= 300) continue;
+          const torrent = parseTorrentFile(response.data);
+          if (!torrent || seen.has(torrent.infoHash)) continue;
+          seen.add(torrent.infoHash);
+          const title = torrent.name?.trim() || slug.replace(/[-_]+/g, " ");
+          const parsed = parseReleaseName(title);
+          const picked = torrent.files.length
+            ? pickVideoFile(
+                torrent.files.map((file, index) => ({ id: index, ...file })),
+                { title },
+              )
+            : undefined;
+          out.push({
+            key: `t:${torrent.infoHash}`,
+            title,
+            parsed: { ...parsed, adult: true },
+            protocol: "torrent",
+            sourceId: "adult-addon",
+            sourceLabel: "Porn/PornRips",
+            infoHash: torrent.infoHash,
+            magnet: buildMagnet(torrent.infoHash, title, torrent.trackers),
+            adult: true,
+            ...(torrent.size ? { size: torrent.size } : {}),
+            ...(parsed.year ? { year: parsed.year } : {}),
+            ...(picked ? { fileIdx: picked.index } : {}),
+          });
+        } catch {
+          // A dead torrent file must not hide the remaining quality links.
+        }
+      }
+      return out;
+    },
+  );
 }
 
 function adultSceneMeta(

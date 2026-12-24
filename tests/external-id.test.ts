@@ -7,7 +7,14 @@ import { handleStream } from "../src/addon/stream.js";
 import { buildManifest } from "../src/addon/manifest.js";
 import { parseStremioId } from "../src/addon/ids.js";
 import { buildServer } from "../src/server/app.js";
-import { parseMalId, parseTmdbTarget, titleFromCustomId, titleFromPackedAddonId } from "../src/meta/external-id.js";
+import {
+  candidatesFromPackedAddonId,
+  candidatesFromPornrips,
+  parseMalId,
+  parseTmdbTarget,
+  titleFromCustomId,
+  titleFromPackedAddonId,
+} from "../src/meta/external-id.js";
 import { resetTmdbCache } from "../src/meta/tmdb.js";
 
 const logger = createLogger({ module: "test" });
@@ -331,6 +338,60 @@ test("a readable Arabic catalog slug resolves through Cinemeta and searches rele
     JSON.stringify(apibayQueries),
   );
   assert.ok(result.streams.some((stream) => stream.infoHash === "c".repeat(40)));
+});
+
+test("packed jstrm and pornrips adult catalog ids expose their embedded torrent hashes", async () => {
+  const hash = "c".repeat(40);
+  const packed = Buffer.from(
+    JSON.stringify({ h: hash, t: "AnalMom.26.12.06.Hime.Marie.XXX.1080p.HEVC.x265.PRT", w: "hiddenbay" }),
+    "utf8",
+  ).toString("base64url");
+  const embedded = candidatesFromPackedAddonId(`jstrm:${packed}`);
+  assert.equal(embedded[0]?.infoHash, hash);
+  assert.equal(embedded[0]?.adult, true);
+  assert.equal(embedded[0]?.parsed.quality, "1080p");
+
+  const bencode = (value: unknown): Buffer => {
+    if (typeof value === "number") return Buffer.from(`i${value}e`);
+    if (typeof value === "string") {
+      const bytes = Buffer.from(value);
+      return Buffer.concat([Buffer.from(`${bytes.length}:`), bytes]);
+    }
+    if (Buffer.isBuffer(value)) return Buffer.concat([Buffer.from(`${value.length}:`), value]);
+    if (Array.isArray(value)) return Buffer.concat([Buffer.from("l"), ...value.map(bencode), Buffer.from("e")]);
+    if (value && typeof value === "object") {
+      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return Buffer.concat([
+        Buffer.from("d"),
+        ...entries.flatMap(([key, item]) => [bencode(key), bencode(item)]),
+        Buffer.from("e"),
+      ]);
+    }
+    throw new Error("unsupported bencode value");
+  };
+  const info = bencode({ length: 5_000_000, name: "AnalMom.26.12.06.Hime.Marie.1080p.mkv" });
+  const torrent = Buffer.concat([Buffer.from("d4:info"), info, Buffer.from("e")]);
+  const http = {
+    json: async () => {
+      throw new Error("unexpected json");
+    },
+    text: async (url: string) => ({
+      status: 200,
+      headers: new Headers(),
+      body: `<a href=${url.replace(/\/[^/]+\/$/, "/torrents/Test.1080p.torrent")}>download</a>`,
+      url,
+    }),
+    buffer: async (url: string) => {
+      if (!url.endsWith(".torrent")) throw new Error(`unexpected buffer ${url}`);
+      return { data: torrent, headers: new Headers(), status: 200 };
+    },
+    raw: async () => new Response("{}", { status: 200 }),
+  } as never;
+  const [resolved] = await candidatesFromPornrips(http, "pornrips:analmom-26-12-06-hime-marie-xxx-1080p-hevc-x265-prt");
+  assert.equal(resolved?.adult, true);
+  assert.equal(resolved?.sourceLabel, "Porn/PornRips");
+  assert.equal(resolved?.parsed.quality, "1080p");
+  assert.match(resolved?.infoHash ?? "", /^[a-f0-9]{40}$/);
 });
 
 test("packed jstrm/jstrg and porndb ids resolve to adult searches", async () => {
