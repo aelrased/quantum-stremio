@@ -1110,6 +1110,14 @@ test("Arabic episode names align with short titles while generic aliases do not 
   assert.equal(titleMatches(["The Game"], "The.Game.S01E01.1080p"), true);
   assert.equal(titleMatches(["The Game"], "Gummo.2020.1080p"), false, "short skeletons must not collide");
   assert.equal(titleMatches(["Up"], "Up.in.the.Air.2009.1080p"), false);
+  assert.equal(
+    titleMatches(
+      ["Muhteşem Yüzyıl"],
+      "Muhtesem.Yuzyil.AKA.The.Magnificent.Century.Ara.Dub.Arabic.Dub.S01E01.1080p.AAC2.0.H.264.mkv",
+    ),
+    true,
+    "AKA alternate release titles align with the primary title",
+  );
 
   const candidate = (title: string): Candidate => ({
     key: title,

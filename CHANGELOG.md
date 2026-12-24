@@ -46,7 +46,8 @@ All notable changes to this project are documented here. The format is based on
   now caches downloaded torrent metadata, fetches only relevant episode rows, stays under the
   tracker's downloads-per-minute limit and stops retrying once its daily download cap is hit.
   NZB Atlas/Newznab series search falls back to free-text `Title SxxEyy`/`الحلقة N` queries when
-  `tvsearch` returns nothing, so dubbed series episodes show up; Easynews exact-release lookup for
+  `tvsearch` returns nothing, keeps canonical/folded aliases within the title budget, and recognizes
+  `AKA` alternate release titles, so dubbed series episodes show up; Easynews exact-release lookup for
   NZB playback tries the release filename first and treats empty responses as no results, and the
   TorBox Usenet plan error explains when the NZB is missing from Easynews. CNCVerse wrapped
   catalog ids resolve their Arabic title from the embedded URL slug, and debrid library search

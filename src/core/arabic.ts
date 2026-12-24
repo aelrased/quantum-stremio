@@ -471,7 +471,8 @@ function releaseTitleTokens(value: string): string[] {
   for (const token of titleWordTokens(arabicNormalized(value))) {
     // Arabic episode/season markers follow the title (`طالع نازل الحلقة 1`) and must not become
     // part of the title tokens, or short titles would fail to align with their episode releases.
-    if (isTechnicalToken(token) || RELEASE_EPISODE_WORDS.has(token)) break;
+    // `AKA` introduces an alternate release title (`Show.AKA.Other.Name.S01E01`); stop there.
+    if (isTechnicalToken(token) || RELEASE_EPISODE_WORDS.has(token) || token === "aka") break;
     if (!out.length && RELEASE_PREFIX_WORDS.has(token)) continue;
     out.push(token);
   }
