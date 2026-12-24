@@ -395,7 +395,7 @@ test("Arabic audio tags are detected while Arabic subtitle-only releases are not
   assert.equal(isArabicSubtitlesOnly("Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL"), true);
 });
 
-test("Arabic audio search drops foreign-tagged and subtitle-only releases", () => {
+test("Arabic audio search drops foreign-only releases but keeps Arabic-subtitled ones", () => {
   const base = { protocol: "torrent" as const, sourceId: "test", sourceLabel: "Test" };
   const arabic = candidate({
     ...base,
@@ -411,7 +411,7 @@ test("Arabic audio search drops foreign-tagged and subtitle-only releases", () =
   });
   const subs = candidate({
     ...base,
-    title: "Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL",
+    title: "Cairo.Station.1958.FRENCH.1080p.WEB-DL.Arabic.Subbed",
     infoHash: "c".repeat(40),
     seeders: 90,
   });
@@ -434,10 +434,14 @@ test("Arabic audio search drops foreign-tagged and subtitle-only releases", () =
   );
   const hashes = ranked.map((entry) => entry.infoHash);
   assert.ok(!hashes.includes(french.infoHash), "French-only audio is hidden");
-  assert.ok(!hashes.includes(subs.infoHash), "Arabic-subtitled release is hidden when Arabic audio is wanted");
+  assert.ok(hashes.includes(subs.infoHash), "Arabic-subtitled releases stay as a useful fallback");
   assert.ok(hashes.includes(arabic.infoHash), "Arabic audio is kept");
   assert.ok(hashes.includes(untagged.infoHash), "untagged Arabic-origin releases are still kept");
   assert.ok(hashes.includes(multi.infoHash), "multi-audio is kept");
+  assert.ok(
+    hashes.indexOf(arabic.infoHash) < hashes.indexOf(subs.infoHash),
+    "Arabic audio ranks above Arabic-subtitled releases",
+  );
   assert.ok(
     hashes.indexOf(arabic.infoHash) < hashes.indexOf(untagged.infoHash),
     "tagged Arabic audio ranks above untagged releases",

@@ -214,7 +214,7 @@ test("Arabic-origin titles keep Arabic audio and drop explicitly foreign release
           },
           {
             id: "3",
-            name: "Cairo.Station.1958.Arabic.Subbed.1080p.WEB-DL",
+            name: "Cairo.Station.1958.FRENCH.1080p.WEB-DL.Arabic.Subbed",
             info_hash: "c".repeat(40),
             seeders: "90",
             size: "2000000000",
@@ -247,7 +247,7 @@ test("Arabic-origin titles keep Arabic audio and drop explicitly foreign release
   const hashes = result.streams.map((stream) => stream.infoHash).filter(Boolean);
   assert.ok(hashes.includes("a".repeat(40)), "Arabic audio release is offered");
   assert.ok(!hashes.includes("b".repeat(40)), "French-only release is hidden");
-  assert.ok(!hashes.includes("c".repeat(40)), "Arabic-subtitled foreign release is hidden");
+  assert.ok(hashes.includes("c".repeat(40)), "Arabic-subtitled release stays available");
 });
 
 test("candidate scoring accepts Arabic and Franco spellings through alt titles", () => {
