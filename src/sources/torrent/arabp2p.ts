@@ -14,7 +14,7 @@ import {
 } from "./common.js";
 
 export const ARABP2P_BASE = "https://www.arabp2p.net";
-const REQUEST_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 8_000;
 const SESSION_TTL_MS = 15 * 60_000;
 const MAX_RESULTS = 8;
 const TORRENT_CACHE_TTL_MS = 6 * 60 * 60_000;
@@ -92,7 +92,7 @@ async function reserveDownloadSlot(budgetKey: string, signal?: AbortSignal): Pro
   let recent = prune(Date.now());
   if (recent.length >= MAX_DOWNLOAD_REQUESTS_PER_MINUTE) {
     const waitMs = (recent[0] ?? Date.now()) + 60_000 - Date.now();
-    if (waitMs > 4_000 || signal?.aborted) {
+    if (waitMs > 1_500 || signal?.aborted) {
       throw new Error("ArabP2P download rate limit reached");
     }
     await sleep(waitMs);
@@ -639,25 +639,35 @@ export const arabp2pSource: Source = {
     const rows: ArabP2PRow[] = [];
     const seen = new Set<string>();
     const relevant = new Set<string>();
-    for (const phrase of phrases) {
-      const url = new URL(`${base}/index.php`);
-      url.searchParams.set("page", "torrents");
-      url.searchParams.set("search", phrase);
-      url.searchParams.set("category", "0");
-      url.searchParams.set("options", "0");
-      url.searchParams.set("active", "0");
-      try {
-        const html = await fetchPage(base, account, ctx, url.toString(), ctx.signal);
-        for (const row of parseArabP2PSearch(html, base)) {
+    const enoughRelevant = Math.min(Math.max(1, limit), 4);
+    for (let i = 0; i < phrases.length; i += 2) {
+      if (ctx.signal?.aborted) break;
+      const batch = phrases.slice(i, i + 2);
+      const batchResults = await Promise.allSettled(
+        batch.map(async (phrase) => {
+          const url = new URL(`${base}/index.php`);
+          url.searchParams.set("page", "torrents");
+          url.searchParams.set("search", phrase);
+          url.searchParams.set("category", "0");
+          url.searchParams.set("options", "0");
+          url.searchParams.set("active", "0");
+          const html = await fetchPage(base, account, ctx, url.toString(), ctx.signal);
+          return parseArabP2PSearch(html, base);
+        }),
+      );
+      for (const result of batchResults) {
+        if (result.status !== "fulfilled") {
+          ctx.logger.debug({ err: String(result.reason), source: "arabp2p" }, "arabp2p search failed");
+          continue;
+        }
+        for (const row of result.value) {
           if (seen.has(row.detailUrl)) continue;
           seen.add(row.detailUrl);
           rows.push(row);
           if (isRelevant(row.title)) relevant.add(row.detailUrl);
         }
-      } catch (error) {
-        ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p search failed");
       }
-      if (relevant.size >= Math.min(Math.max(1, limit), 4)) break;
+      if (relevant.size >= enoughRelevant) break;
     }
     if (!rows.length) return [];
     // Put rows that name the requested work/episode first so a generic foreign hit cannot push the
@@ -678,7 +688,7 @@ export const arabp2pSource: Source = {
     // couple of fallbacks so a generic foreign result cannot burn the account's download quota.
     const cap = relevant.size ? MAX_RESULTS : Math.min(2, MAX_RESULTS);
     const selected = orderedRows.slice(0, Math.min(cap, Math.max(1, limit)));
-    const candidates = await mapLimit(selected, 2, async (row): Promise<Candidate | undefined> => {
+    const candidates = await mapLimit(selected, 3, async (row): Promise<Candidate | undefined> => {
       let detail: ArabP2PDetail = {};
       let detailHtml = "";
       if (!row.title || !row.downloadUrl) {

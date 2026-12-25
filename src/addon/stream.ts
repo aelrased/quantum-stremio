@@ -565,6 +565,13 @@ export async function handleStream(
     ...(deps.clientIp ? { clientIp: deps.clientIp } : {}),
     ...(deps.signal ? { signal: deps.signal } : {}),
   };
+  const shouldCheckLibraryFallback = config.library !== true && configuredDebrids(config).length > 0;
+  const libraryFallbackPromise = shouldCheckLibraryFallback
+    ? libraryCandidates(config, query, searchCtx, { fallback: true }).catch((error) => {
+        deps.logger.debug({ err: String(error) }, "debrid library fallback failed");
+        return [] as Candidate[];
+      })
+    : undefined;
   let candidates = await runSearch(config, query, searchCtx);
   // A file only on a host/provider the visitor lacks still gets a second chance: retry by the
   // file-name title when the first query came from a generic heading and found nothing.
@@ -591,11 +598,8 @@ export async function handleStream(
   // reliable stream. The library catalog row stays opt-in, but stream requests can use it as a
   // fallback so cached episodes (e.g. from ArabP2P) play without waiting on the tracker quota.
   const usenetOnly = candidates.length > 0 && candidates.every((candidate) => candidate.protocol === "nzb");
-  if (config.library !== true && configuredDebrids(config).length > 0 && (candidates.length === 0 || usenetOnly)) {
-    const library = await libraryCandidates(config, query, searchCtx, { fallback: true }).catch((error) => {
-      deps.logger.debug({ err: String(error) }, "debrid library fallback failed");
-      return [] as Candidate[];
-    });
+  if (libraryFallbackPromise && (candidates.length === 0 || usenetOnly)) {
+    const library = await libraryFallbackPromise;
     if (library.length) {
       const ranked = rankCandidates([...candidates, ...library], query, config);
       const existingKeys = new Set(candidates.map((candidate) => candidate.key));

@@ -5,9 +5,9 @@ import type { MediaType } from "../core/types.js";
 
 /**
  * Optional local elCinema catalogue, written by the standalone `elcinema-index` tool:
- * `{ v: 1, updatedAt, works: [{ id, type, year?, ar?, en? }] }`. Only names and identifying
- * metadata are stored. The reader is tiny and never required: without the file the live elCinema
- * bridge behaves exactly as before.
+ * `{ v: 1, updatedAt, works: [{ id, type, year?, ar?, en?, imdbId?, tvdbId? }] }`. Only names and
+ * identifying metadata are stored. The reader is tiny and never required: without the file the
+ * live elCinema bridge behaves exactly as before.
  */
 
 export const ELCINEMA_INDEX_VERSION = 1;
@@ -22,6 +22,10 @@ export interface ElcinemaWork {
   ar?: string;
   /** English/Latin title. */
   en?: string;
+  /** Optional IMDb id (`tt...`) for instant O(1) lookup. */
+  imdbId?: string;
+  /** Optional TheTVDB numeric id (primarily for series). */
+  tvdbId?: number;
 }
 
 export interface ElcinemaIndexState {
@@ -50,6 +54,18 @@ function compareIdDesc(a: string, b: string): number {
   return b.localeCompare(a);
 }
 
+function cleanImdbId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim().toLowerCase();
+  return /^tt\d{5,10}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function cleanTvdbId(value: unknown): number | undefined {
+  const num = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  if (!Number.isInteger(num) || num <= 0 || num > 999_999_999) return undefined;
+  return num;
+}
+
 function sanitizeWork(raw: unknown): ElcinemaWork | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const record = raw as Record<string, unknown>;
@@ -61,12 +77,16 @@ function sanitizeWork(raw: unknown): ElcinemaWork | undefined {
   const en = storedTitle(record.en);
   if (!ar && !en) return undefined;
   const year = cleanYear(record.year);
+  const imdbId = cleanImdbId(record.imdbId);
+  const tvdbId = cleanTvdbId(record.tvdbId);
   return {
     id,
     type,
     ...(year !== undefined ? { year } : {}),
     ...(ar ? { ar } : {}),
     ...(en ? { en } : {}),
+    ...(imdbId ? { imdbId } : {}),
+    ...(tvdbId !== undefined ? { tvdbId } : {}),
   };
 }
 
@@ -83,12 +103,16 @@ function sanitizeWorks(raw: unknown[]): ElcinemaWork[] {
     const year = work.year ?? current.year;
     const ar = work.ar ?? current.ar;
     const en = work.en ?? current.en;
+    const imdbId = work.imdbId ?? current.imdbId;
+    const tvdbId = work.tvdbId ?? current.tvdbId;
     byId.set(work.id, {
       id: work.id,
       type: work.type,
       ...(year !== undefined ? { year } : {}),
       ...(ar ? { ar } : {}),
       ...(en ? { en } : {}),
+      ...(imdbId ? { imdbId } : {}),
+      ...(tvdbId !== undefined ? { tvdbId } : {}),
     });
   }
   return [...byId.values()].sort((a, b) => compareIdDesc(a.id, b.id)).slice(0, ELCINEMA_INDEX_MAX_WORKS);
@@ -128,6 +152,8 @@ function titleKey(value: string): string {
 interface LookupMaps {
   byTitle: Map<string, ElcinemaWork[]>;
   byPlain: Map<string, ElcinemaWork[]>;
+  byImdb: Map<string, ElcinemaWork>;
+  byTvdb: Map<number, ElcinemaWork>;
 }
 
 const mapsCache = new WeakMap<ElcinemaWork[], LookupMaps>();
@@ -147,14 +173,18 @@ function lookupMaps(works: ElcinemaWork[]): LookupMaps {
   if (cached) return cached;
   const byTitle = new Map<string, ElcinemaWork[]>();
   const byPlain = new Map<string, ElcinemaWork[]>();
+  const byImdb = new Map<string, ElcinemaWork>();
+  const byTvdb = new Map<number, ElcinemaWork>();
   for (const work of works) {
+    if (work.imdbId && !byImdb.has(work.imdbId)) byImdb.set(work.imdbId, work);
+    if (work.tvdbId !== undefined && !byTvdb.has(work.tvdbId)) byTvdb.set(work.tvdbId, work);
     for (const title of [work.ar, work.en]) {
       if (!title) continue;
       addToMap(byTitle, titleKey(title), work);
       if (!containsArabic(title)) addToMap(byPlain, plainTitle(title), work);
     }
   }
-  const maps = { byTitle, byPlain };
+  const maps = { byTitle, byPlain, byImdb, byTvdb };
   mapsCache.set(works, maps);
   return maps;
 }
@@ -162,6 +192,8 @@ function lookupMaps(works: ElcinemaWork[]): LookupMaps {
 export interface ElcinemaLocalLookupOptions {
   year?: number;
   type?: MediaType;
+  imdbId?: string;
+  tvdbId?: number;
 }
 
 function yearDistance(work: ElcinemaWork, year: number | undefined): number {
@@ -170,15 +202,25 @@ function yearDistance(work: ElcinemaWork, year: number | undefined): number {
   return Math.abs(work.year - year);
 }
 
-/** Best stored work matching an exact Arabic/Latin title (and optional year/type). */
+/** Best stored work matching an IMDb/TVDB id or exact Arabic/Latin title (and optional year/type). */
 export function findElcinemaWork(
   state: ElcinemaIndexState,
   title: string,
   opts: ElcinemaLocalLookupOptions = {},
 ): ElcinemaWork | undefined {
+  const maps = lookupMaps(state.works);
+  const imdb = cleanImdbId(opts.imdbId);
+  if (imdb) {
+    const byId = maps.byImdb.get(imdb);
+    if (byId) return byId;
+  }
+  const tvdb = cleanTvdbId(opts.tvdbId);
+  if (tvdb !== undefined) {
+    const byId = maps.byTvdb.get(tvdb);
+    if (byId) return byId;
+  }
   const key = titleKey(title);
   if (!key) return undefined;
-  const maps = lookupMaps(state.works);
   let candidates = maps.byTitle.get(key);
   if (!candidates && !containsArabic(title)) {
     const plain = plainTitle(title);

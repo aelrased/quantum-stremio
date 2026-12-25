@@ -466,11 +466,16 @@ const AUDIO_QUALIFIERS = new Set([
 const RELEASE_PREFIX_WORDS = new Set(["فيلم", "افلام", "مسلسل", "مسلسلات", "مسرحيه", "برنامج", "وثائقي"]);
 const RELEASE_EPISODE_WORDS = new Set(["الحلقه", "حلقه", "الموسم", "موسم"]);
 
+const UNBRACKETED_PREFIX_RE =
+  /^\s*(?:arabp2p|cimaclub|egybest|mycima|wecima|shahid|watchit|akwam|faselhd|cimanow|laroza)[\s._-]+/iu;
+
 function releaseTitleTokens(value: string): string[] {
   const out: string[] = [];
-  // Tracker/addon tags at the front (`[ArabP2P].Tale.Nazel...`, `[SubsPlease] Show...`) are not
-  // part of the work's title.
-  const withoutTag = arabicNormalized(value).replace(/^\s*(?:\[[^\]]*\]|\([^)]*\))[\s._-]*/u, "");
+  // Tracker/addon tags at the front (`[ArabP2P].Tale.Nazel...`, `[SubsPlease] Show...`,
+  // `ArabP2P.Tale.Nazel...`) are not part of the work's title.
+  const withoutTag = arabicNormalized(value)
+    .replace(/^\s*(?:\[[^\]]*\]|\([^)]*\))[\s._-]*/u, "")
+    .replace(UNBRACKETED_PREFIX_RE, "");
   for (const token of titleWordTokens(withoutTag)) {
     // Arabic episode/season markers follow the title (`طالع نازل الحلقة 1`) and must not become
     // part of the title tokens, or short titles would fail to align with their episode releases.

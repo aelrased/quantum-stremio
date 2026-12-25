@@ -184,7 +184,7 @@ async function searchEasynews(
       for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
       const response = await http.text(url.toString(), {
         headers: { ...easynewsAuth(account), accept: "application/json" },
-        timeoutMs: 12_000,
+        timeoutMs: 6_000,
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
       let data: EasynewsResponse = {};

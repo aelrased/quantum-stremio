@@ -457,6 +457,20 @@ export async function alternativeTitles(
   const lookupElcinema = (lookupOptions: ElcinemaLookupOptions) =>
     containsArabic(title) ? elcinemaNames(http, title, lookupOptions) : elcinemaArabicNames(http, title, lookupOptions);
   const type = options.type ?? "movie";
+  // Instant O(1) lookup by IMDb id in the local elCinema index before hitting remote APIs.
+  if (options.imdbId) {
+    const localById = await localElcinemaNames(title, {
+      imdbId: options.imdbId,
+      type,
+      ...(options.year !== undefined ? { year: options.year } : {}),
+    });
+    if (localById.length) {
+      for (const name of localById) pushName(name);
+      for (const variant of allVariants) push(variant);
+      for (const form of forms) push(form);
+      return out.slice(0, 8);
+    }
+  }
   const lookupOptions = {
     title,
     type,

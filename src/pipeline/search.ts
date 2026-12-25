@@ -1,3 +1,4 @@
+import { containsArabic } from "../core/arabic.js";
 import { resolveFilters, UNBOUNDED_SOURCE_LIMIT } from "../core/config.js";
 import { rankCandidates } from "../core/scoring.js";
 import type { HttpClient } from "../core/http.js";
@@ -65,9 +66,14 @@ const PUBLIC_SOURCE_IDS = new Set(["apibay", "knaben", "bitsearch", "yts", "eztv
 export const PUBLIC_SOURCE_BUDGET_MS = 2_500;
 export const SOURCE_BUDGET_MS = 7_500;
 export const EASYNEWS_BUDGET_MS = 5_000;
+export const ARABIC_SOURCE_BUDGET_MS = 10_000;
+export const ARABIC_EASYNEWS_BUDGET_MS = 9_000;
 
-export function sourceBudgetMs(sourceId: string): number {
-  if (sourceId === "easynews") return EASYNEWS_BUDGET_MS;
+export function sourceBudgetMs(sourceId: string, arabicFocus = false): number {
+  if (sourceId === "easynews") return arabicFocus ? ARABIC_EASYNEWS_BUDGET_MS : EASYNEWS_BUDGET_MS;
+  if (arabicFocus && (sourceId === "arabp2p" || sourceId.startsWith("newznab:"))) {
+    return ARABIC_SOURCE_BUDGET_MS;
+  }
   return PUBLIC_SOURCE_IDS.has(sourceId) || sourceId.startsWith("torznab:")
     ? PUBLIC_SOURCE_BUDGET_MS
     : SOURCE_BUDGET_MS;
@@ -163,6 +169,10 @@ export async function collectCandidates(
           return [] as Candidate[];
         })
       : Promise.resolve([]);
+  const arabicFocus =
+    query.arabicAudio === true ||
+    containsArabic(query.title) ||
+    (query.altTitles ?? []).some((title) => containsArabic(title));
   const settled = await Promise.allSettled(
     calls.map(async ({ source, query: sourceQuery }) => {
       const started = performance.now();
@@ -173,7 +183,7 @@ export async function collectCandidates(
         const found = await withSourceBudget(
           source.search(sourceQuery, callCtx, perSourceLimit),
           controller,
-          sourceBudgetMs(source.id),
+          sourceBudgetMs(source.id, arabicFocus),
         );
         recordSource(source.id, performance.now() - started, true);
         return found;
