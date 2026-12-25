@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeConfig, encodeConfig, normalizeConfig } from "../src/core/config.js";
 import type { Candidate, SearchQuery } from "../src/core/types.js";
+import { detectPlatform, parseReleaseName } from "../src/core/title.js";
 import { formatStreamText } from "../src/addon/stream-format.js";
 import { configurePage } from "../src/server/pages.js";
 
@@ -97,6 +98,31 @@ test("NZB cards carry the Usenet badge instead of a debrid provider badge", () =
   );
   assert.match(easyOut.name, /🛰 Easynews/, "an Easynews-backed NZB card names Easynews");
   assert.ok(!/🛰 (?:RD|TB|OC)/.test(easyOut.name));
+});
+
+test("streaming platform tags are parsed from release names and exposed to stream templates", () => {
+  assert.equal(parseReleaseName("El.Gawahergy.2026.1080p.SHAHID.WEB-DL.AAC2.0.H.264-GROUP.mkv").platform, "Shahid");
+  assert.equal(parseReleaseName("[Yango] Series.Name.S01E01.1080p.WEB-DL").platform, "Yango");
+  assert.equal(parseReleaseName("Film.Name.2025.1080p.WATCHIT.WEB-DL").platform, "Watch It");
+  assert.equal(parseReleaseName("Film.Name.2025.1080p.OSN.WEB-DL").platform, "OSN");
+  assert.equal(parseReleaseName("Film.Name.2025.1080p.NF.WEB-DL").platform, "Netflix");
+  assert.equal(detectPlatform("فيلم.شاهد.2025.1080p"), "Shahid");
+  assert.equal(parseReleaseName("Film.Name.2025.1080p.WEB-DL").platform, undefined);
+  const withPlatform = parseReleaseName("El.Gawahergy.2026.1080p.SHAHID.WEB-DL.AAC2.0.H.264-GROUP.mkv");
+  const withoutPlatform = parseReleaseName("El.Gawahergy.2026.1080p.WEB-DL.AAC2.0.H.264-GROUP.mkv");
+  assert.ok(!/shahid/i.test(withPlatform.cleanTitle), "the platform tag is stripped from the clean title");
+  assert.equal(withPlatform.cleanTitle, withoutPlatform.cleanTitle);
+
+  const candidate = matrix();
+  candidate.title = "El.Gawahergy.2026.1080p.SHAHID.WEB-DL.x264-GRP";
+  candidate.parsed = parseReleaseName(candidate.title);
+  const config = normalizeConfig({
+    streamNameTemplate: "{stream.platform}",
+    streamDescriptionTemplate: "{stream.platform} | {stream.title}",
+  });
+  const out = formatStreamText(config, query, "movie", candidate, "Quantum 1080p", "old");
+  assert.equal(out.name, "Shahid");
+  assert.equal(out.title, "Shahid | El Gawahergy");
 });
 
 test("stream templates round-trip through the addon config and appear on Configure", () => {

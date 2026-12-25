@@ -92,6 +92,12 @@ test("Arabic titles normalize, fold diacritics and generate Franco spellings", (
   assert.equal(arabicNormalized("الأَوَّلــ"), "الاول");
   assert.equal(arabicNormalized("مدرسة"), "مدرسه");
   assert.equal(arabicNormalized("  الحب   الأول "), "الحب الاول");
+  assert.equal(arabicNormalized("آخر"), "اخر");
+  assert.equal(arabicNormalized("مسؤول"), "مسوول");
+  assert.equal(arabicNormalized("مسئول"), "مسيول");
+  assert.equal(arabicNormalized("رسائل"), "رسايل");
+  assert.equal(arabicNormalized("جزء"), "جز");
+  assert.equal(arabicNormalized("مُسْتَشْفَى"), "مستشفي");
 
   const franco = francoVariants("الحب الأول");
   assert.ok(franco.includes("Al Hb alawl"), JSON.stringify(franco));
@@ -151,6 +157,14 @@ test("Arabic and Franco release names match the same work without matching unrel
   assert.equal(titleMatches(["ولاد رزق"], "Welad.Rizk.2015.1080p.BluRay.x264-GRP"), true);
   assert.equal(titleMatches(["الفيل الأزرق"], "El.Feel.El.Azraq.2014.1080p.WEB-DL"), true);
   assert.equal(titleMatches(["الفيل الأزرق"], "Unrelated.Movie.2014.1080p.WEB-DL"), false);
+  // Arabic title words match in any order, with folded hamza spellings.
+  assert.equal(titleMatches(["الفيل الأزرق"], "الأزرق.الفيل.2014.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["آخر من يحبك"], "من.يحبك.اخر.2025.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["رسائل"], "رسايل.2024.1080p.WEB-DL"), true);
+  assert.equal(titleMatches(["طالع نازل"], "نازل.طالع.الحلقة.3.1080p"), true);
+  assert.equal(titleMatches(["طالع نازل: الحب اللي كان"], "نازل.طالع.2026.1080p"), true);
+  assert.equal(titleMatches(["الفيل الأزرق"], "الأزرق.2014.1080p.WEB-DL"), false);
+  assert.equal(titleMatches(["الفيل"], "الفيل.الأزرق.2014.1080p.WEB-DL"), false);
 });
 
 test("original title forms, release timing and catalog matching handle Arabic and Franco names", () => {

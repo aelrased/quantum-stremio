@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { normalizeConfig } from "../src/core/config.js";
 import type { HttpClient, HttpOptions } from "../src/core/http.js";
@@ -12,10 +15,12 @@ import {
   candidatesFromPornrips,
   parseMalId,
   parseTmdbTarget,
+  resolveExternalId,
   titleFromCustomId,
   titleFromPackedAddonId,
 } from "../src/meta/external-id.js";
 import { resetElcinemaCache } from "../src/meta/elcinema.js";
+import { resetElcinemaIndexCache } from "../src/meta/elcinema-index.js";
 import { resetTmdbCache } from "../src/meta/tmdb.js";
 
 const logger = createLogger({ module: "test" });
@@ -339,6 +344,74 @@ test("a readable Arabic catalog slug resolves through Cinemeta and searches rele
     JSON.stringify(apibayQueries),
   );
   assert.ok(result.streams.some((stream) => stream.infoHash === "c".repeat(40)));
+});
+
+test("a readable Arabic catalog slug resolves through the local elCinema index first", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quantum-external-id-"));
+  const file = join(dir, "elcinema-index.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      v: 1,
+      updatedAt: 1,
+      works: [
+        {
+          id: "9001",
+          type: "movie",
+          year: 2014,
+          ar: "الفيل الأزرق",
+          en: "The Blue Elephant",
+          imdbId: "tt1234567",
+        },
+        {
+          id: "9002",
+          type: "series",
+          year: 2026,
+          ar: "طالع نازل",
+          en: "Tale' Nazel",
+          tvdbId: 5555,
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const previous = process.env.ELCINEMA_INDEX_FILE;
+  process.env.ELCINEMA_INDEX_FILE = file;
+  resetElcinemaIndexCache();
+  resetElcinemaCache();
+  const seen: string[] = [];
+  const http = fakeHttp((url) => {
+    seen.push(url);
+    return { json: {}, text: "", status: 404 };
+  });
+  const config = normalizeConfig({ torrent: {}, files: { enabled: false } });
+  try {
+    const movie = await resolveExternalId(config, http, "movie", "someaddon:movie:الفيل-الأزرق");
+    assert.equal(movie.imdbId, "tt1234567");
+    assert.equal(movie.title, "The Blue Elephant");
+    assert.ok(movie.altTitles?.includes("الفيل الأزرق"), JSON.stringify(movie.altTitles));
+    assert.equal(
+      seen.some((url) => url.includes("search=")),
+      false,
+      "no catalog search needed",
+    );
+
+    const series = await resolveExternalId(config, http, "series", "someaddon:series:طالع-نازل");
+    assert.equal(series.title, "Tale' Nazel");
+    assert.equal(series.year, 2026);
+    assert.ok(series.altTitles?.includes("طالع نازل"), JSON.stringify(series.altTitles));
+    assert.equal(
+      seen.some((url) => url.includes("search=")),
+      false,
+      "no catalog search needed",
+    );
+  } finally {
+    if (previous === undefined) delete process.env.ELCINEMA_INDEX_FILE;
+    else process.env.ELCINEMA_INDEX_FILE = previous;
+    resetElcinemaIndexCache();
+    resetElcinemaCache();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("packed jstrm and pornrips adult catalog ids expose their embedded torrent hashes", async () => {

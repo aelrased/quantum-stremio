@@ -340,6 +340,8 @@ export interface ParsedRelease {
   languages?: string[];
   /** Tagged MULTi / dual audio. */
   multi?: boolean;
+  /** Streaming platform named in the release (`Shahid`, `Yango`, `Netflix`, ...). */
+  platform?: string;
   adult?: boolean;
   cam?: boolean;
   threeD?: boolean;

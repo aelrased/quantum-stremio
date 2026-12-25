@@ -321,3 +321,13 @@ export async function localElcinemaNames(title: string, opts: ElcinemaLocalLooku
   if (!state.works.length) return [];
   return elcinemaLocalNames(state, title, opts);
 }
+
+/** Runtime lookup of the stored work itself (id, year, Arabic/Latin names) from the local catalogue. */
+export async function localElcinemaWork(
+  title: string,
+  opts: ElcinemaLocalLookupOptions = {},
+): Promise<ElcinemaWork | undefined> {
+  const state = await loadRuntimeIndex();
+  if (!state.works.length) return undefined;
+  return findElcinemaWork(state, title, opts);
+}

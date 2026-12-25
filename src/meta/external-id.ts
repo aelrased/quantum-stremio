@@ -3,6 +3,7 @@ import type { Candidate, Config, Logger, MediaType } from "../core/types.js";
 import type { HttpClient } from "../core/http.js";
 import { containsArabic } from "../core/arabic.js";
 import { looksAdult, normalizeText, parseReleaseName } from "../core/title.js";
+import { localElcinemaWork } from "./elcinema-index.js";
 import { buildMagnet, normalizeHash, pickVideoFile } from "../core/util.js";
 import { parseTorrentFile } from "../sources/torrent/arabp2p.js";
 import { fetchAnimeMetaByMal } from "./anilist.js";
@@ -480,6 +481,56 @@ export interface ResolveExternalOptions {
   logger?: Logger;
 }
 
+function uniqueAltTitles(primaryName: string | undefined, candidates: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  if (primaryName) {
+    const key = normalizeText(primaryName);
+    if (key) seen.add(key);
+  }
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (!trimmed) continue;
+    const key = normalizeText(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Resolve a readable Arabic catalog title through the local elCinema catalogue before any search
+ * request. Returns the stored work's IDs/names; the caller enriches it with Cinemeta metadata
+ * when an IMDb id is known.
+ */
+async function resolveLocalElcinemaId(type: MediaType, title: string): Promise<ResolvedExternalId | undefined> {
+  if (!containsArabic(title)) return undefined;
+  try {
+    const work = await localElcinemaWork(title, { type });
+    if (!work) return undefined;
+    const display = (work.en ?? work.ar ?? title).trim();
+    const altTitles = uniqueAltTitles(work.en, [title, work.ar, work.en]);
+    const meta: AddonMeta = {
+      id: work.imdbId ?? `elcinema:${work.id}`,
+      type,
+      name: display,
+      ...(work.year ? { year: String(work.year), releaseInfo: String(work.year) } : {}),
+    };
+    return {
+      meta,
+      title: display,
+      ...(work.imdbId ? { imdbId: work.imdbId } : {}),
+      ...(altTitles.length ? { altTitles } : {}),
+      ...(work.year ? { year: work.year } : {}),
+      source: "slug",
+    };
+  } catch {
+    // The local catalogue is optional; the Cinemeta/elCinema search path remains the fallback.
+    return undefined;
+  }
+}
+
 /**
  * Resolves a catalog item id from another installed addon into metadata Quantum can query.
  * Handles IMDb ids embedded in custom ids, `tmdb:<id>`, Tarboosh ids, `mal:<id>` and readable
@@ -607,6 +658,23 @@ export async function resolveExternalId(
   const isAdult = adultIdHint(trimmed) || (derivedTitle ? looksAdult(derivedTitle) : false);
   if (derivedTitle) {
     if (!isAdult) {
+      const local = await resolveLocalElcinemaId(type, derivedTitle);
+      if (local) {
+        let meta = local.meta;
+        if (local.imdbId) {
+          const full = await fetchCinemetaMeta(http, type, local.imdbId, options.signal);
+          if (full) meta = full;
+        }
+        const altTitles = uniqueAltTitles(meta?.name, [derivedTitle, ...(local.altTitles ?? [])]);
+        return {
+          meta,
+          title: meta?.name ?? local.title,
+          ...(local.imdbId ? { imdbId: local.imdbId } : {}),
+          ...(altTitles.length ? { altTitles } : {}),
+          ...(local.year ? { year: local.year } : {}),
+          source: "slug",
+        };
+      }
       const results = await withTimeout(
         searchCinemeta(http, type, derivedTitle, options.signal, {
           ...(config.tmdb?.apiKey ? { tmdbApiKey: config.tmdb.apiKey } : {}),

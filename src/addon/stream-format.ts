@@ -5,6 +5,7 @@
 import type { Candidate, Config, MediaType, SearchQuery } from "../core/types.js";
 import { configuredDebrids, resolveFilters } from "../core/config.js";
 import { languageName } from "../core/languages.js";
+import { detectPlatform } from "../core/title.js";
 import { providerBadge } from "../debrid/types.js";
 import { hosterHasLogin, hosterLabel, hosterNeedsDebrid, hosterUnlockers } from "../sources/hosters/index.js";
 
@@ -1352,6 +1353,7 @@ function buildQuantumContext(
   const seasonPack = parsed.isPack === true || Boolean(formatSeason && !formatEpisode);
   const dubbed = parsed.multi === true || /\b(?:dubbed|dub|multi)\b/i.test(text);
   const subbed = parsed.multi === true || /\b(?:subbed|subs?|multi)\b/i.test(text);
+  const platform = parsed.platform ?? detectPlatform(text);
   const filters = resolveFilters(config);
   const userLanguages = filters.languages.map((code) => languageName(code));
   const userSubtitles = [...userLanguages];
@@ -1390,6 +1392,7 @@ function buildQuantumContext(
     visualTags,
     encode: encode ?? undefined,
     network: undefined,
+    platform: platform ?? undefined,
     hasChapters: false,
     audioTags,
     audioChannels,

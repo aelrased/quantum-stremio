@@ -9,6 +9,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Full Arabic hamza folding and word-order matching:** normalization now folds all hamza forms
+  (`أ إ آ ٱ→ا`, `ؤ→و`, `ئ→ي`, dropping standalone `ء`) while Franco transliterations keep their
+  original carriers, and Arabic-script release names match title words in any order (ignoring the
+  definite article) as a fallback after the ordered skeleton match.
+- **Local elCinema resolution for Arabic catalog slugs:** readable Arabic slug ids resolve through
+  the local elCinema catalogue's IMDb/TVDB ids and names before any Cinemeta/TMDB/TVDB/elCinema
+  search request; Cinemeta metadata is still fetched when the IMDb id is known.
+- **Streaming platform tags:** release names are parsed for streaming platforms (`Shahid`, `Yango`,
+  `Watch It`, `OSN`, `STARZPLAY`, `TOD`, `Netflix`, `Prime Video`, `Disney+`, `Apple TV+`, `HBO Max`,
+  `Paramount+`, `Hulu`, `Peacock`), stripped from the clean title, and exposed as `{stream.platform}`
+  in stream name/description templates.
+
 - **Arabic film and series search:** Arabic titles are normalized (hamza/ya/ta-marbuta and
   diacritics) and expanded into Franco/Arabizi spellings, so releases named in Arabic, Franco or
   English match the same work. An elCinema bridge (cached, sequential with 429 backoff) maps
