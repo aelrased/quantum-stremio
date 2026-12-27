@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { containsArabic, parseReleaseTiming, timingMatches, titleMatches } from "../../core/arabic.js";
 import type { ArabP2PConfig, Candidate, SearchQuery } from "../../core/types.js";
-import { buildMagnet, decodeHtmlEntities, parseSize, pickVideoFile } from "../../core/util.js";
+import {
+  buildMagnet,
+  decodeHtmlEntities,
+  normalizeHash,
+  parseSize,
+  pickVideoFile,
+  trackersFromMagnet,
+} from "../../core/util.js";
 import type { Source, SourceContext } from "../types.js";
 import {
   makeTorrentCandidate,
@@ -689,10 +696,27 @@ export const arabp2pSource: Source = {
     const cap = relevant.size ? MAX_RESULTS : Math.min(2, MAX_RESULTS);
     const selected = orderedRows.slice(0, Math.min(cap, Math.max(1, limit)));
     const candidates = await mapLimit(selected, 3, async (row): Promise<Candidate | undefined> => {
-      let detail: ArabP2PDetail = {};
-      let detailHtml = "";
-      if (!row.title || !row.downloadUrl) {
+      const metadataKey = row.downloadUrl ?? row.id ?? row.detailUrl;
+      const cached = cachedTorrent(metadataKey);
+      let infoHash: string | undefined;
+      let trackers: string[] = [];
+      let torrentName: string | undefined;
+      let files: Array<{ name: string; size?: number }> = [];
+      let torrentSize: number | undefined;
+      let magnet: string | undefined;
+      if (cached) {
+        infoHash = cached.infoHash;
+        trackers = cached.trackers;
+        torrentName = cached.name;
+        files = cached.files;
+        torrentSize = cached.size;
+      } else {
+        let detail: ArabP2PDetail = {};
+        let detailHtml = "";
         try {
+          // The detail page is plain HTML (not counted against the daily download quota) and often
+          // carries a magnet with the private passkey announce URL, so always check it before
+          // spending a download.php request.
           detailHtml = await fetchPage(base, account, ctx, row.detailUrl, ctx.signal);
           detail = parseArabP2PDetail(detailHtml, base);
           if (!row.title && detail.title) row.title = detail.title;
@@ -703,64 +727,58 @@ export const arabp2pSource: Source = {
         } catch (error) {
           ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p detail failed");
         }
-      }
-      if (!row.title && detailHtml) {
-        const text = stripHtml(detailHtml);
-        const heading = text.slice(0, 160).trim();
-        if (heading) row.title = heading;
-      }
-      let infoHash: string | undefined;
-      let trackers: string[] = [];
-      let torrentName: string | undefined;
-      let files: Array<{ name: string; size?: number }> = [];
-      let torrentSize: number | undefined;
-      let magnet = detail.magnet;
-      const metadataKey = row.downloadUrl ?? row.id ?? row.detailUrl;
-      const cached = cachedTorrent(metadataKey);
-      if (cached) {
-        infoHash = cached.infoHash;
-        trackers = cached.trackers;
-        torrentName = cached.name;
-        files = cached.files;
-        torrentSize = cached.size;
-      } else if (row.downloadUrl) {
-        try {
-          const bytes = await fetchTorrentFile(base, account, ctx, row.downloadUrl, row.detailUrl, ctx.signal);
-          const torrent = parseTorrentFile(bytes);
-          if (torrent) {
-            infoHash = torrent.infoHash;
-            trackers = torrent.trackers;
-            torrentName = torrent.name;
-            files = torrent.files;
-            torrentSize = torrent.size;
-            rememberTorrent(metadataKey, {
-              infoHash: torrent.infoHash,
-              trackers: torrent.trackers,
-              ...(torrent.name ? { name: torrent.name } : {}),
-              ...(torrent.size ? { size: torrent.size } : {}),
-              files: torrent.files,
-            });
-          }
-        } catch (error) {
-          ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p torrent fetch failed");
+        if (!row.title && detailHtml) {
+          const text = stripHtml(detailHtml);
+          const heading = text.slice(0, 160).trim();
+          if (heading) row.title = heading;
         }
-      }
-      if (!infoHash && magnet) {
-        const match = magnet.match(/urn:btih:([a-zA-Z0-9]+)/i);
-        const hash = match?.[1] ? (match[1].length === 40 ? match[1].toLowerCase() : undefined) : undefined;
-        if (hash) infoHash = hash;
-        trackers = [...magnet.matchAll(/[?&]tr=([^&]+)/gi)].map((entry) => {
+        magnet = detail.magnet;
+        const magnetHash = magnet ? normalizeHash(magnet) : undefined;
+        const magnetTrackers = magnet ? trackersFromMagnet(magnet) : [];
+        if (magnetHash && magnetTrackers.length > 0) {
+          // The magnet already has the info hash and a tracker list; no need to download the
+          // .torrent file and consume the account's limited daily quota.
+          infoHash = magnetHash;
+          trackers = magnetTrackers;
+          rememberTorrent(metadataKey, {
+            infoHash,
+            trackers,
+            ...(row.title ? { name: row.title } : {}),
+            ...(row.size ? { size: row.size } : {}),
+            files: [],
+          });
+        } else if (row.downloadUrl) {
           try {
-            return decodeURIComponent(entry[1] ?? "");
-          } catch {
-            return entry[1] ?? "";
+            const bytes = await fetchTorrentFile(base, account, ctx, row.downloadUrl, row.detailUrl, ctx.signal);
+            const torrent = parseTorrentFile(bytes);
+            if (torrent) {
+              infoHash = torrent.infoHash;
+              trackers = torrent.trackers;
+              torrentName = torrent.name;
+              files = torrent.files;
+              torrentSize = torrent.size;
+              rememberTorrent(metadataKey, {
+                infoHash: torrent.infoHash,
+                trackers: torrent.trackers,
+                ...(torrent.name ? { name: torrent.name } : {}),
+                ...(torrent.size ? { size: torrent.size } : {}),
+                files: torrent.files,
+              });
+            }
+          } catch (error) {
+            ctx.logger.debug({ err: String(error), source: "arabp2p" }, "arabp2p torrent fetch failed");
           }
-        });
+        }
+        if (!infoHash && magnetHash) {
+          infoHash = magnetHash;
+          trackers = magnetTrackers;
+        }
+        if (!infoHash && row.id && /^[a-f0-9]{40}$/i.test(row.id)) infoHash = row.id.toLowerCase();
       }
-      if (!infoHash && row.id && /^[a-f0-9]{40}$/i.test(row.id)) infoHash = row.id.toLowerCase();
       if (!infoHash) return undefined;
       const title = row.title || torrentName || files[0]?.name || infoHash;
-      const magnetUrl = magnet && magnet.toLowerCase().includes(infoHash) ? magnet : buildMagnet(infoHash, title, trackers);
+      const magnetUrl =
+        magnet && infoHash && magnet.toLowerCase().includes(infoHash) ? magnet : buildMagnet(infoHash, title, trackers);
       const candidate = makeTorrentCandidate({
         title,
         sourceId: "arabp2p",

@@ -920,6 +920,62 @@ test("ArabP2P caches torrent downloads and respects the daily download cap", asy
   assert.equal(downloads, 1, "the daily cap is remembered instead of hammering download.php");
 });
 
+test("ArabP2P prefers the detail-page magnet over a quota-limited torrent download", async () => {
+  const { arabp2pSource, resetArabP2PSessionsForTests } = await import("../src/sources/torrent/arabp2p.js");
+  const { trackersFromMagnet } = await import("../src/core/util.js");
+  resetArabP2PSessionsForTests();
+  const hash = "a".repeat(40);
+  const tracker = "https://www.arabp2p.net/announce.php?passkey=MAGNET123";
+  const loginPage = '<form action="index.php?page=login" method="post"><input name="uid"><input name="pwd"></form>';
+  const searchHtml = `<table><tr>
+    <td><a href="index.php?page=torrent-details&amp;id=${hash}">Cairo.Station.1958.ARABIC.1080p.WEB-DL</a></td>
+    <td><a href="download.php?id=${hash}&amp;f=cairo.torrent">تحميل</a></td>
+    <td>2.00 GB</td><td>Seeders: 15</td>
+  </tr></table>`;
+  const detailHtml = `<html><body><h1>Cairo.Station.1958.ARABIC.1080p.WEB-DL</h1>
+    <a href="magnet:?xt=urn:btih:${hash}&amp;dn=cairo&amp;tr=${encodeURIComponent(tracker)}">magnet</a>
+    <a href="download.php?id=${hash}&amp;f=cairo.torrent">تحميل</a></body></html>`;
+  let detailRequests = 0;
+  const http: HttpClient = {
+    json: async () => {
+      throw new Error("unexpected json");
+    },
+    text: async () => {
+      throw new Error("unexpected text");
+    },
+    buffer: async (url) => {
+      throw new Error(`download.php must not be requested when the magnet is complete: ${url}`);
+    },
+    raw: async (url, opts = {}) => {
+      const method = opts.method ?? "GET";
+      if (url.includes("page=login") && method === "GET") {
+        const headers = new Headers();
+        headers.append("set-cookie", "xbtit_sid=sid123; path=/; HttpOnly");
+        return new Response(loginPage, { status: 200, headers });
+      }
+      if (url.includes("page=login") && method === "POST") {
+        const headers = new Headers({ location: "index.php" });
+        headers.append("set-cookie", "uid=42; path=/");
+        return new Response("", { status: 302, headers });
+      }
+      if (url.includes("page=torrents")) return new Response(searchHtml, { status: 200 });
+      if (url.includes("page=torrent-details")) {
+        detailRequests += 1;
+        return new Response(detailHtml, { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  const config = normalizeConfig({ arabp2p: { username: "ap-user", password: "ap-pass" } });
+  const query = { type: "movie" as const, title: "Cairo Station", year: 1958 };
+  const first = await arabp2pSource.search(query, ctx(http, config), 5);
+  const second = await arabp2pSource.search(query, ctx(http, config), 5);
+  assert.equal(first[0]?.infoHash, hash);
+  assert.ok(trackersFromMagnet(first[0]?.magnet).includes(tracker));
+  assert.equal(second[0]?.infoHash, hash);
+  assert.equal(detailRequests, 1, "the detail magnet is cached like a downloaded torrent");
+});
+
 test("ArabP2P credentials are masked on sealed links and appear in Configure", async () => {
   const { maskSecrets, restoreSecrets } = await import("../src/core/sealed-config.js");
   const { withoutCredentials } = await import("../src/core/config.js");

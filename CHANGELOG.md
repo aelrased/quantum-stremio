@@ -47,6 +47,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **ArabP2P detail-page magnet reuse:** when a search result's detail page already exposes a
+  complete magnet (info hash and tracker announce URL), Quantum builds the stream from that
+  metadata and caches it instead of requesting `download.php`, so repeated searches avoid consuming
+  the account's limited daily torrent-download quota unless the magnet is missing or incomplete.
 - **Easynews NNTP fallback for Atlas NZBs:** if an NZB Atlas/Newznab release is missing from the
   Easynews web search index, Quantum reads the NZB, selects the matching video file and relays its
   yEnc segments on demand through the visitor's Easynews NNTP account with HTTP Range support. No
