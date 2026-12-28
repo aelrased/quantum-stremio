@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Local index merge for platform tags, missing names and Arabic audio:** `npm run merge:elcinema`
+  enriches existing local elCinema works in place from Shahid-artwork-index and Watcher-Data
+  (Netflix, Prime Video, Shahid, STARZPLAY, TOD): fills missing Arabic/English names, adds
+  bounded canonical `platforms` tags and flags `arabicAudio` from Watcher-Data full feeds using
+  strict title/type/year matching. No works are added and existing names are never overwritten.
 - **Full Arabic hamza folding and word-order matching:** normalization now folds all hamza forms
   (`أ إ آ ٱ→ا`, `ؤ→و`, `ئ→ي`, dropping standalone `ء`) while Franco transliterations keep their
   original carriers, and Arabic-script release names match title words in any order (ignoring the

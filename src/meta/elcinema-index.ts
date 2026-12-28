@@ -12,6 +12,28 @@ import type { MediaType } from "../core/types.js";
 
 export const ELCINEMA_INDEX_VERSION = 1;
 export const ELCINEMA_INDEX_MAX_WORKS = 200_000;
+export const ELCINEMA_MAX_PLATFORMS = 8;
+
+/** Display names shared with release-name platform detection (`detectPlatform`). */
+export const ELCINEMA_PLATFORM_NAMES = [
+  "Shahid",
+  "Yango",
+  "Watch It",
+  "OSN",
+  "STARZPLAY",
+  "TOD",
+  "Netflix",
+  "Prime Video",
+  "Disney+",
+  "Apple TV+",
+  "HBO Max",
+  "Paramount+",
+  "Hulu",
+  "Peacock",
+] as const;
+
+const PLATFORM_BY_KEY = new Map<string, string>(ELCINEMA_PLATFORM_NAMES.map((name) => [name.toLowerCase(), name]));
+const PLATFORM_ORDER = new Map<string, number>(ELCINEMA_PLATFORM_NAMES.map((name, index) => [name, index]));
 
 export interface ElcinemaWork {
   /** elCinema work id (`/work/<id>/`). */
@@ -26,6 +48,10 @@ export interface ElcinemaWork {
   imdbId?: string;
   /** Optional TheTVDB numeric id (primarily for series). */
   tvdbId?: number;
+  /** Streaming platforms known to carry the work (`Shahid`, `Netflix`, ...), merged offline. */
+  platforms?: string[];
+  /** True when an Arabic audio track was observed on one of the merged platforms. */
+  arabicAudio?: boolean;
 }
 
 export interface ElcinemaIndexState {
@@ -66,6 +92,30 @@ function cleanTvdbId(value: unknown): number | undefined {
   return num;
 }
 
+/** Canonical, deduplicated, bounded platform list from stored index data. */
+export function cleanPlatforms(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const canonical = PLATFORM_BY_KEY.get(item.replace(/\s+/g, " ").trim().toLowerCase());
+    if (!canonical || out.includes(canonical)) continue;
+    out.push(canonical);
+    if (out.length >= ELCINEMA_MAX_PLATFORMS) break;
+  }
+  if (!out.length) return undefined;
+  return out.sort(
+    (a, b) =>
+      (PLATFORM_ORDER.get(a) ?? ELCINEMA_PLATFORM_NAMES.length) -
+      (PLATFORM_ORDER.get(b) ?? ELCINEMA_PLATFORM_NAMES.length),
+  );
+}
+
+function mergePlatformLists(a: string[] | undefined, b: string[] | undefined): string[] | undefined {
+  if (!a && !b) return undefined;
+  return cleanPlatforms([...(a ?? []), ...(b ?? [])]);
+}
+
 function sanitizeWork(raw: unknown): ElcinemaWork | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const record = raw as Record<string, unknown>;
@@ -79,6 +129,8 @@ function sanitizeWork(raw: unknown): ElcinemaWork | undefined {
   const year = cleanYear(record.year);
   const imdbId = cleanImdbId(record.imdbId);
   const tvdbId = cleanTvdbId(record.tvdbId);
+  const platforms = cleanPlatforms(record.platforms);
+  const arabicAudio = record.arabicAudio === true ? true : undefined;
   return {
     id,
     type,
@@ -87,6 +139,8 @@ function sanitizeWork(raw: unknown): ElcinemaWork | undefined {
     ...(en ? { en } : {}),
     ...(imdbId ? { imdbId } : {}),
     ...(tvdbId !== undefined ? { tvdbId } : {}),
+    ...(platforms ? { platforms } : {}),
+    ...(arabicAudio ? { arabicAudio } : {}),
   };
 }
 
@@ -105,6 +159,8 @@ function sanitizeWorks(raw: unknown[]): ElcinemaWork[] {
     const en = work.en ?? current.en;
     const imdbId = work.imdbId ?? current.imdbId;
     const tvdbId = work.tvdbId ?? current.tvdbId;
+    const platforms = mergePlatformLists(current.platforms, work.platforms);
+    const arabicAudio = current.arabicAudio === true || work.arabicAudio === true ? true : undefined;
     byId.set(work.id, {
       id: work.id,
       type: work.type,
@@ -113,6 +169,8 @@ function sanitizeWorks(raw: unknown[]): ElcinemaWork[] {
       ...(en ? { en } : {}),
       ...(imdbId ? { imdbId } : {}),
       ...(tvdbId !== undefined ? { tvdbId } : {}),
+      ...(platforms ? { platforms } : {}),
+      ...(arabicAudio ? { arabicAudio } : {}),
     });
   }
   return [...byId.values()].sort((a, b) => compareIdDesc(a.id, b.id)).slice(0, ELCINEMA_INDEX_MAX_WORKS);
@@ -141,7 +199,7 @@ export async function loadElcinemaIndex(path = elcinemaIndexPath()): Promise<Elc
   }
 }
 
-function titleKey(value: string): string {
+export function elcinemaTitleKey(value: string): string {
   const normalized = containsArabic(value) ? arabicNormalized(value) : latinFolded(normalizeDigits(value));
   return normalized
     .toLowerCase()
@@ -180,7 +238,7 @@ function lookupMaps(works: ElcinemaWork[]): LookupMaps {
     if (work.tvdbId !== undefined && !byTvdb.has(work.tvdbId)) byTvdb.set(work.tvdbId, work);
     for (const title of [work.ar, work.en]) {
       if (!title) continue;
-      addToMap(byTitle, titleKey(title), work);
+      addToMap(byTitle, elcinemaTitleKey(title), work);
       if (!containsArabic(title)) addToMap(byPlain, plainTitle(title), work);
     }
   }
@@ -219,7 +277,7 @@ export function findElcinemaWork(
     const byId = maps.byTvdb.get(tvdb);
     if (byId) return byId;
   }
-  const key = titleKey(title);
+  const key = elcinemaTitleKey(title);
   if (!key) return undefined;
   let candidates = maps.byTitle.get(key);
   if (!candidates && !containsArabic(title)) {

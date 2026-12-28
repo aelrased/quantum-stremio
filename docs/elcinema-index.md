@@ -17,7 +17,15 @@ Only names and identifying metadata for Arabic-language films and series:
   "v": 1,
   "updatedAt": 1760000000000,
   "works": [
-    { "id": "2019662", "type": "movie", "year": 2014, "ar": "الفيل الأزرق", "en": "El Feel El Azraq" }
+    {
+      "id": "2019662",
+      "type": "movie",
+      "year": 2014,
+      "ar": "الفيل الأزرق",
+      "en": "El Feel El Azraq",
+      "platforms": ["Shahid", "Netflix"],
+      "arabicAudio": true
+    }
   ]
 }
 ```
@@ -26,9 +34,47 @@ Only names and identifying metadata for Arabic-language films and series:
 - `type` — `movie` or `series`.
 - `year` — release year, when shown in the listing.
 - `ar` / `en` — Arabic and English/Latin title from the two index listings.
+- `platforms` — optional streaming-platform tags (`Shahid`, `Netflix`, `Prime Video`, `STARZPLAY`,
+  `TOD`, ...), bounded and sanitized when loaded.
+- `arabicAudio` — optional `true` when an Arabic audio track was observed on one of the merged
+  platforms (absence means unknown, not proof there is no Arabic dub).
 
 No descriptions, ratings, posters or images are stored. The current phase covers Arabic-language
 works (`/index/work/language/ar`); the Arabic and English listing pages are merged by work id.
+
+## Merging external Arabic catalogues (optional)
+
+Two open metadata projects can fill **missing** names and platform tags on works that already
+exist in the local index:
+
+- [Shahid-artwork-index](https://github.com/hfip/Shahid-artwork-index) `data/catalog.json`
+  (Shahid movies/series with Arabic and English titles).
+- [Watcher-Data](https://github.com/redwolf966/Watcher-Data) `platforms/<platform>/index.json`
+  for Netflix, Prime Video, Shahid, STARZPLAY and TOD.
+
+```bash
+npm run merge:elcinema -- --file=/data/elcinema-index.json --backup
+npm run merge:elcinema -- --shahid=./catalog.json --watcher=./Watcher-Data --dry-run
+```
+
+Both sources default to their upstream `main` URLs; pass local paths or URLs with `--shahid` and
+`--watcher`, or skip one with `--no-shahid` / `--no-watcher`.
+
+Rules:
+
+- Only existing works are enriched — no works are added, so the index stays bounded.
+- Matching is by normalized Arabic/Latin title, media type and year (exact, or ±1 when unique).
+  Ambiguous matches are skipped rather than guessed.
+- Only missing Arabic/Latin names are filled; existing names are never overwritten.
+- Platform tags are unioned, deduplicated and limited to the canonical names above.
+- `arabicAudio` is set from the Watcher-Data `full` feeds when an Arabic audio track is observed
+  at work, season or episode level. Those releases are larger (~39 MB compressed for five
+  platforms), so `--no-audio` skips them for a quick alias-only run.
+- The file is written atomically; `--dry-run` prints statistics without writing and `--backup`
+  saves a `.bak` copy first.
+
+Source metadata remains subject to each project's terms; revisit the sources only as an offline
+enrichment step and keep the stored fields limited to names, identifiers and platform tags.
 
 ## Building the file
 
