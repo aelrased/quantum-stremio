@@ -144,12 +144,7 @@ function optionalSignal(signal: AbortSignal | undefined): { signal?: AbortSignal
   return signal ? { signal } : {};
 }
 
-async function login(
-  base: string,
-  account: ArabP2PConfig,
-  ctx: SourceContext,
-  signal?: AbortSignal,
-): Promise<string> {
+async function login(base: string, account: ArabP2PConfig, ctx: SourceContext, signal?: AbortSignal): Promise<string> {
   const jar = new Map<string, string>();
   const loginUrl = `${base}/index.php?page=login`;
   const first = await ctx.http.raw(loginUrl, {
@@ -350,13 +345,16 @@ export function parseArabP2PSearch(html: string, base = ARABP2P_BASE): ArabP2PRo
     const rowStart = html.lastIndexOf("<tr", start);
     const rowEnd = html.indexOf("</tr>", start);
     const block =
-      rowStart >= 0 && rowEnd > rowStart ? html.slice(rowStart, rowEnd + 5) : html.slice(Math.max(0, start - 700), start + 700);
+      rowStart >= 0 && rowEnd > rowStart
+        ? html.slice(rowStart, rowEnd + 5)
+        : html.slice(Math.max(0, start - 700), start + 700);
     const cells = [...block.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => stripHtml(cell[1] ?? ""));
     const anchorTitle = stripHtml(match[2] ?? "");
     const fallbackTitle = cells
       .filter((cell) => cell.length >= 4 && !/^(?:details|تفاصيل|download|تحميل)$/i.test(cell))
       .sort((a, b) => b.length - a.length)[0];
-    const title = anchorTitle && !/^(?:details|تفاصيل|download|تحميل)$/i.test(anchorTitle) ? anchorTitle : (fallbackTitle ?? "");
+    const title =
+      anchorTitle && !/^(?:details|تفاصيل|download|تحميل)$/i.test(anchorTitle) ? anchorTitle : (fallbackTitle ?? "");
     if (!title) continue;
     const blockText = stripHtml(block);
     const size = sizeFromText(blockText);
@@ -395,7 +393,10 @@ export function parseArabP2PDetail(html: string, base = ARABP2P_BASE): ArabP2PDe
     html.match(/class=["'][^"']*torrent-title[^"']*["'][^>]*>([\s\S]*?)<\/(?:h\d|div|td)>/i)?.[1] ??
     html.match(/<td[^>]*class=["'][^"']*header[^"']*["'][^>]*>[\s\S]*?<b>([\s\S]*?)<\/b>/i)?.[1];
   const titleText = heading ? stripHtml(heading) : undefined;
-  const title = titleText && titleText.length >= 2 ? titleText.replace(/\s*[-|–]\s*(?:ArabP2P|عرب تورنت).*$/i, "").trim() : undefined;
+  const title =
+    titleText && titleText.length >= 2
+      ? titleText.replace(/\s*[-|–]\s*(?:ArabP2P|عرب تورنت).*$/i, "").trim()
+      : undefined;
   let downloadUrl: string | undefined;
   let magnet: string | undefined;
   const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>/gi;
@@ -473,7 +474,8 @@ function decodeBencode(buf: Buffer, pos: number): BNode {
     const colon = buf.indexOf(0x3a, pos);
     if (colon < 0) throw new Error("Truncated torrent string");
     const length = Number(buf.subarray(pos, colon).toString("ascii"));
-    if (!Number.isInteger(length) || length < 0 || colon + 1 + length > buf.length) throw new Error("Invalid torrent string");
+    if (!Number.isInteger(length) || length < 0 || colon + 1 + length > buf.length)
+      throw new Error("Invalid torrent string");
     const end = colon + 1 + length;
     return { value: buf.subarray(colon + 1, end), next: end, start, end };
   }
@@ -498,7 +500,11 @@ export function parseTorrentFile(input: Buffer): ParsedTorrent | undefined {
     const info = root.value.get("info");
     if (!(info instanceof Map)) return undefined;
     const text = (value: BValue | undefined): string | undefined =>
-      Buffer.isBuffer(value) ? value.toString("utf8").trim() || undefined : typeof value === "string" ? value : undefined;
+      Buffer.isBuffer(value)
+        ? value.toString("utf8").trim() || undefined
+        : typeof value === "string"
+          ? value
+          : undefined;
     const name = text(info.get("name"));
     const rawTrackers: string[] = [];
     const announce = text(root.value.get("announce"));
@@ -524,7 +530,10 @@ export function parseTorrentFile(input: Buffer): ParsedTorrent | undefined {
         if (!(entry instanceof Map)) continue;
         const length = entry.get("length");
         const path = Array.isArray(entry.get("path"))
-          ? (entry.get("path") as BValue[]).map((part) => text(part) ?? "").filter(Boolean).join("/")
+          ? (entry.get("path") as BValue[])
+              .map((part) => text(part) ?? "")
+              .filter(Boolean)
+              .join("/")
           : "";
         const fileName = path || name || "video";
         files.push({
@@ -546,7 +555,11 @@ export function parseTorrentFile(input: Buffer): ParsedTorrent | undefined {
   }
 }
 
-async function mapLimit<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R | undefined>): Promise<R[]> {
+async function mapLimit<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R | undefined>,
+): Promise<R[]> {
   const results: R[] = [];
   let next = 0;
   const run = async () => {
@@ -792,7 +805,12 @@ export const arabp2pSource: Source = {
         fileCount: files.length || undefined,
       });
       if (!candidate) return undefined;
-      const picked = files.length ? pickVideoFile(files.map((file, index) => ({ id: index, ...file })), query) : undefined;
+      const picked = files.length
+        ? pickVideoFile(
+            files.map((file, index) => ({ id: index, ...file })),
+            query,
+          )
+        : undefined;
       return {
         ...candidate,
         ...(picked ? { fileIdx: picked.index } : {}),

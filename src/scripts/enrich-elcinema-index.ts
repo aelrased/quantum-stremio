@@ -183,9 +183,7 @@ function cleanAndOrganizeWorks(works: ElcinemaWork[]): { works: ElcinemaWork[]; 
 }
 
 function normTitleForCompare(value: string): string {
-  return containsArabic(value)
-    ? arabicNormalized(value).toLowerCase()
-    : plainTitle(latinFolded(value));
+  return containsArabic(value) ? arabicNormalized(value).toLowerCase() : plainTitle(latinFolded(value));
 }
 
 function titlesClose(work: ElcinemaWork, candidateTitle: string): boolean {
@@ -198,7 +196,11 @@ function titlesClose(work: ElcinemaWork, candidateTitle: string): boolean {
   return false;
 }
 
-async function fetchJson<T>(url: string, headers: Record<string, string> = {}, timeoutMs = 8_000): Promise<T | undefined> {
+async function fetchJson<T>(
+  url: string,
+  headers: Record<string, string> = {},
+  timeoutMs = 8_000,
+): Promise<T | undefined> {
   try {
     const res = await fetch(url, {
       headers: { accept: "application/json", "user-agent": "quantum-stremio/1.0", ...headers },
@@ -237,7 +239,15 @@ async function lookupImdbSuggestion(work: ElcinemaWork): Promise<string | undefi
 }
 
 interface TmdbSearchResult {
-  results?: Array<{ id?: number; title?: string; name?: string; original_title?: string; original_name?: string; release_date?: string; first_air_date?: string }>;
+  results?: Array<{
+    id?: number;
+    title?: string;
+    name?: string;
+    original_title?: string;
+    original_name?: string;
+    release_date?: string;
+    first_air_date?: string;
+  }>;
 }
 
 interface TmdbExternalIds {
@@ -245,17 +255,15 @@ interface TmdbExternalIds {
   tvdb_id?: number | null;
 }
 
-async function lookupTmdbIds(
-  work: ElcinemaWork,
-  apiKey: string,
-): Promise<{ imdbId?: string; tvdbId?: number }> {
+async function lookupTmdbIds(work: ElcinemaWork, apiKey: string): Promise<{ imdbId?: string; tvdbId?: number }> {
   const queryTitle = work.en ?? work.ar;
   if (!queryTitle) return {};
   const kind = work.type === "movie" ? "movie" : "tv";
   const url = new URL(`https://api.themoviedb.org/3/search/${kind}`);
   url.searchParams.set("api_key", apiKey);
   url.searchParams.set("query", queryTitle);
-  if (work.year !== undefined) url.searchParams.set(kind === "movie" ? "year" : "first_air_date_year", String(work.year));
+  if (work.year !== undefined)
+    url.searchParams.set(kind === "movie" ? "year" : "first_air_date_year", String(work.year));
   const data = await fetchJson<TmdbSearchResult>(url.toString());
   const results = data?.results ?? [];
   let matchedId: number | undefined;
@@ -265,7 +273,9 @@ async function lookupTmdbIds(
     const yearMatch = date.match(/^(\d{4})/);
     const candYear = yearMatch?.[1] ? Number(yearMatch[1]) : undefined;
     if (work.year !== undefined && candYear !== undefined && Math.abs(candYear - work.year) > 1) continue;
-    const names = [item.title, item.name, item.original_title, item.original_name].filter((v): v is string => Boolean(v));
+    const names = [item.title, item.name, item.original_title, item.original_name].filter((v): v is string =>
+      Boolean(v),
+    );
     if (names.some((name) => titlesClose(work, name))) {
       matchedId = item.id;
       break;
@@ -364,7 +374,9 @@ async function main(): Promise<void> {
       if (unsaved >= opts.saveEvery) {
         unsaved = 0;
         await saveIndex(opts.filePath, works, opts.dryRun);
-        console.log(`Progress: ${processed}/${slice.length} | +imdbId: ${matchedImdb} | +tvdbId: ${matchedTvdb} (saved)`);
+        console.log(
+          `Progress: ${processed}/${slice.length} | +imdbId: ${matchedImdb} | +tvdbId: ${matchedTvdb} (saved)`,
+        );
       } else if (processed % 50 === 0 || processed === slice.length) {
         console.log(`Progress: ${processed}/${slice.length} | +imdbId: ${matchedImdb} | +tvdbId: ${matchedTvdb}`);
       }

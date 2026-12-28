@@ -503,7 +503,9 @@ async function main() {
         unsavedProcessed = 0;
         await persist();
         const pct = slice.length ? ((processed / slice.length) * 100).toFixed(1) : "100.0";
-        console.log(`Progress: ${processed}/${slice.length} (${pct}%) | +imdbId: ${matchedImdb} | +tvdbId: ${matchedTvdb} (saved)`);
+        console.log(
+          `Progress: ${processed}/${slice.length} (${pct}%) | +imdbId: ${matchedImdb} | +tvdbId: ${matchedTvdb} (saved)`,
+        );
       }
       if (opts.delayMs > 0) await sleep(opts.delayMs);
     }

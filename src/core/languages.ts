@@ -69,8 +69,13 @@ export function isArabicSubtitlesOnly(text: string): boolean {
 const TAGS_START =
   /\b(?:(?:19|20)\d{2}|S\d{1,2}(?:E\d{1,3})?|\d{1,2}x\d{2,3}|\d{3,4}p|4k|uhd|web(?:-?dl|rip)?|blu-?ray|bdrip|brrip|hdtv|dvdrip|hdrip|remux)\b/i;
 
+const ANY_LANGUAGE_TAG = new RegExp(
+  `(?:${[...LANGUAGES.map((language) => language.pattern.source), NORDIC.source, MULTI.source].join("|")})`,
+  "iu",
+);
+
 function isLanguageWord(word: string): boolean {
-  return MULTI.test(word) || NORDIC.test(word) || LANGUAGES.some((language) => language.pattern.test(word));
+  return ANY_LANGUAGE_TAG.test(word);
 }
 
 /** Quality and source tags: where the technical part of a release name reliably starts. */
@@ -118,6 +123,8 @@ export function languageFlag(code: string): string {
 /** Language codes and the multi-language marker found after the title. */
 export function detectLanguages(spacedName: string): { languages: string[]; multi: boolean } {
   const tail = tagTail(spacedName);
+  // Untagged releases are the common case; one combined scan beats 30 pattern tests.
+  if (!ANY_LANGUAGE_TAG.test(tail)) return { languages: [], multi: false };
   const subtitlesOnly = ARABIC_SUBTITLES_ONLY.test(spacedName) && !ARABIC_AUDIO_TAG.test(spacedName);
   const languages: string[] = [];
   for (const language of LANGUAGES) {

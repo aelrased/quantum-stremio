@@ -114,7 +114,18 @@ const STOPWORDS = new Set([
   "film",
 ]);
 
+const ASCII_ONLY = /^[\x20-\x7e\s]*$/;
+
 export function normalizeText(value: string): string {
+  // Pure ASCII dominates release names; skip the Unicode folding pipeline wholesale.
+  if (ASCII_ONLY.test(value)) {
+    return value
+      .toLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
   return arabicNormalized(
     normalizeDigits(
       latinFolded(value)
@@ -140,14 +151,39 @@ export function significantTokens(value: string): string[] {
 
 /** Significant tokens from a string that is already `normalizeText`-normalised. */
 export function tokensFromNormalized(normalized: string): string[] {
-  return normalized.split(" ").filter((token) => token.length > 1 && !STOPWORDS.has(token));
+  const out: string[] = [];
+  let start = 0;
+  while (start < normalized.length) {
+    let end = normalized.indexOf(" ", start);
+    if (end < 0) end = normalized.length;
+    const token = normalized.slice(start, end);
+    if (token.length > 1 && !STOPWORDS.has(token)) out.push(token);
+    start = end + 1;
+  }
+  return out;
+}
+
+const QUALITY_QUICK = /\b(2160p?|4k|uhd|1080p?|720p?|576p?|480p?|360p?)\b/i;
+
+function qualityFromMatch(match: RegExpExecArray | null): string | undefined {
+  const token = match?.[1]?.toLowerCase();
+  if (!token) return undefined;
+  if (token === "4k" || token === "uhd" || token.startsWith("2160")) return "2160p";
+  if (token.startsWith("1080")) return "1080p";
+  if (token.startsWith("720")) return "720p";
+  if (token.startsWith("576")) return "576p";
+  if (token.startsWith("480")) return "480p";
+  return "360p";
 }
 
 /** Quality tag only: the hot path for index search does not need the full release parse. */
 export function quickQuality(value: string): string | undefined {
-  const spaced = value.replace(/[._]+/g, " ");
-  for (const [re, quality] of QUALITY_PATTERNS) if (re.test(spaced)) return quality;
-  return undefined;
+  return qualityFromMatch(QUALITY_QUICK.exec(value.replace(/[._]+/g, " ")));
+}
+
+/** `quickQuality` for text that is already `normalizeText`-normalised (no separators to replace). */
+export function quickQualityNormalized(normalized: string): string | undefined {
+  return qualityFromMatch(QUALITY_QUICK.exec(normalized));
 }
 
 /** Season/episode/pack marker only (no full release parse). */
