@@ -169,7 +169,9 @@ All sources are on by default. Only values that differ from the default are stor
 | `tmdb` | `{ apiKey }` | Optional TMDB v3 API key (Configure → Sources & metadata → Metadata search). Resolves Arabic titles to English/Latin/translated aliases first for movies (and as series fallback); elCinema is queried only when the primary lookup returns no usable name. Falls back to the server's `TMDB_API_KEY` when unset. |
 | `tvdb` | `{ apiKey, pin? }` | Optional TheTVDB v4 API key + subscriber PIN (Configure → Sources & metadata → Metadata search). Series use TVDB English/Arabic names first; TMDB remains the series fallback and is used for movies. Falls back to the server's `TVDB_API_KEY` / `TVDB_PIN`. |
 
-NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**.
+NZB results need a Usenet-capable debrid provider: **TorBox** or **Offcloud**. Newznab aggregators
+(such as nzb.life) are only queried when one of those accounts is configured; torrent-only users
+do not pay the search latency or rate-limit cost.
 
 ## Anime
 
@@ -236,9 +238,12 @@ Keep2Share, TezFiles, Rapidgator, Nitroflare, DDownload and the wider set of 150
 (Mega, Dropbox, Google Drive, ClicknUpload, Filer.net, UploadGig, Fikper, …) are unlocked by the
 debrid providers that still list them (the server refreshes Real-Debrid's, TorBox's, AllDebrid's,
 Debrid-Link's and Premiumize's published host lists every six hours; Offcloud follows its
-documented list; a verified snapshot covers cold starts), so a hoster login is optional. FileJoker is no longer listed by the major debrid services and needs its own login. Links
-whose host nothing in the document can open are kept but labelled
-"Needs debrid", and rank below links the visitor can actually play.
+documented list; a verified snapshot covers cold starts), so a hoster login is optional. FileJoker is no longer listed by the major debrid services and needs its own login. K2S/TezFiles
+auth tokens and successful FileJoker login sessions are cached per account (short TTL) so multiple
+links do not trigger a login per play. If a debrid fails to unlock a host, it is deprioritized for
+that host for five minutes so the next link tries a working provider first. Links whose host
+nothing in the document can open are kept but labelled "Needs debrid", and rank below links the
+visitor can actually play.
 
 ### `files.index`
 

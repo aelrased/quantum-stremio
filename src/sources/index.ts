@@ -34,8 +34,14 @@ export function buildSources(config: Config): Source[] {
   for (const indexer of config.torznab ?? []) {
     sources.push(createTorznabSource(indexer));
   }
-  for (const indexer of config.newznab ?? []) {
-    sources.push(createNewznabSource(indexer));
+  // NZB results are only playable through a Usenet-capable debrid account (TorBox or Offcloud)
+  // or the direct Easynews NNTP backend. Without one, do not spend a request and timeout budget
+  // querying Newznab aggregators such as nzb.life just to drop every result later.
+  const usenetDebrid = Boolean(config.debrid?.torbox || config.debrid?.offcloud || config.easynews);
+  if (usenetDebrid) {
+    for (const indexer of config.newznab ?? []) {
+      sources.push(createNewznabSource(indexer));
+    }
   }
   if (config.prowlarr) sources.push(createProwlarrSource(config.prowlarr));
   if (config.arabp2p) sources.push(arabp2pSource);

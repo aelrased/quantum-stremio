@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
+import { cacheKey, createCache } from "../core/cache.js";
 import { configuredDebrids } from "../core/config.js";
-import type { Candidate, Config, DebridId, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
+import type { CachedResult, Candidate, Config, DebridId, Logger, ResolvedLink, SearchQuery } from "../core/types.js";
 import { uniqueBy } from "../core/util.js";
 import { allDebridProvider, unlockWebLink } from "./alldebrid.js";
 import { debridLinkProvider, addWebLink } from "./debridlink.js";
@@ -36,6 +38,26 @@ export interface CacheCheckOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Short-TTL per-account cache of provider cache checks. Repeated searches for the same title hit
+ * provider APIs far less often (RD/TorBox/Debrid-Link rate limits), while positive results live a
+ * little longer than negative ones so newly warmed releases become visible quickly. Scoped by
+ * provider and a hash of the account key; never shared across accounts.
+ */
+const cacheCheckMemo = createCache<boolean>({ max: 50_000, ttlMs: 60_000 });
+const CACHE_CHECK_POSITIVE_TTL_MS = 2 * 60_000;
+const CACHE_CHECK_NEGATIVE_TTL_MS = 45_000;
+
+function cacheCheckMemoKey(providerId: DebridId, key: string, hash: string): string {
+  const account = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  return cacheKey(["cc", providerId, account, hash.toLowerCase()]);
+}
+
+/** Test hook. */
+export function resetCacheCheckMemoForTests(): void {
+  cacheCheckMemo.clear();
+}
+
 export async function checkCachedForCandidates(
   candidates: Candidate[],
   providers: DebridProvider[],
@@ -56,11 +78,28 @@ export async function checkCachedForCandidates(
   const results = await Promise.allSettled(
     eligible.map(async (provider) => {
       const key = config.debrid[provider.id];
-      if (!key) return { id: provider.id, map: new Map() };
-      const signal = ctx.signal
-        ? AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs);
-      const map = await provider.checkCached(hashes, { ...ctx, key, signal });
+      if (!key) return { id: provider.id, map: new Map<string, CachedResult>() };
+      const map = new Map<string, CachedResult>();
+      const pending: string[] = [];
+      for (const hash of hashes) {
+        const memo = cacheCheckMemo.get(cacheCheckMemoKey(provider.id, key, hash));
+        if (memo === undefined) pending.push(hash);
+        else map.set(hash, { cached: memo });
+      }
+      if (pending.length) {
+        const signal = ctx.signal
+          ? AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs);
+        const fresh = await provider.checkCached(pending, { ...ctx, key, signal });
+        for (const [hash, result] of fresh) {
+          map.set(hash, result);
+          cacheCheckMemo.set(
+            cacheCheckMemoKey(provider.id, key, hash),
+            Boolean(result.cached),
+            result.cached ? CACHE_CHECK_POSITIVE_TTL_MS : CACHE_CHECK_NEGATIVE_TTL_MS,
+          );
+        }
+      }
       return { id: provider.id, map };
     }),
   );
@@ -98,32 +137,83 @@ export async function resolveWithFallback(
   if (!chain.length) throw new Error("No debrid provider supports this result");
   const deadline = Date.now() + Math.max(5_000, timeoutMs);
   let lastError: unknown;
-  for (const id of chain) {
+  const attempt = async (
+    id: DebridId,
+    attemptCtx: DebridContext,
+    budgetMs: number,
+    quietOnAbort = false,
+  ): Promise<ResolvedLink> => {
+    const provider = PROVIDERS[id];
+    const key = config.debrid[id];
+    if (!provider || !key) throw new Error(`Debrid provider ${id} is not configured`);
+    try {
+      return await provider.resolve(
+        candidate,
+        query,
+        { ...attemptCtx, key },
+        { timeoutMs: Math.min(budgetMs, 65_000) },
+      );
+    } catch (error) {
+      if (!(quietOnAbort && attemptCtx.signal?.aborted)) {
+        ctx.logger.warn(
+          {
+            provider: id,
+            candidate: candidate.title.slice(0, 100),
+            err: error instanceof Error ? error.message : String(error),
+          },
+          "debrid resolve failed",
+        );
+      }
+      throw error;
+    }
+  };
+
+  // When more than one provider already has the release cached, they are all instant candidates:
+  // start them together and return the first success so a slow/rate-limited account cannot hold
+  // up playback while another account can serve the link immediately. Losers are aborted.
+  const cached = new Set(candidate.cachedBy ?? []);
+  const cachedChain = chain.filter((id) => cached.has(id) && PROVIDERS[id] && config.debrid[id]);
+  if (cachedChain.length > 1) {
+    const raceController = new AbortController();
+    const onAbort = () => raceController.abort();
+    if (ctx.signal?.aborted) raceController.abort();
+    else ctx.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const raceSignal = ctx.signal ? AbortSignal.any([ctx.signal, raceController.signal]) : raceController.signal;
+      const winner = await new Promise<ResolvedLink | undefined>((resolve) => {
+        let pending = cachedChain.length;
+        for (const id of cachedChain) {
+          const budget = Math.max(1_000, deadline - Date.now());
+          void attempt(id, { ...ctx, signal: raceSignal }, budget, true).then(
+            (resolved) => {
+              raceController.abort();
+              resolve(resolved);
+            },
+            (error) => {
+              lastError = error;
+              pending -= 1;
+              if (pending === 0) resolve(undefined);
+            },
+          );
+        }
+      });
+      if (winner) return winner;
+    } finally {
+      ctx.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  const sequential = cachedChain.length === 1 ? chain : chain.filter((id) => !cachedChain.includes(id));
+  for (const id of sequential) {
     const remaining = deadline - Date.now();
     if (remaining <= 1_000) break;
     const provider = PROVIDERS[id];
     const key = config.debrid[id];
     if (!provider || !key) continue;
     try {
-      const resolved = await provider.resolve(
-        candidate,
-        query,
-        { ...ctx, key },
-        {
-          timeoutMs: Math.min(remaining, 65_000),
-        },
-      );
-      return resolved;
+      return await attempt(id, ctx, remaining);
     } catch (error) {
       lastError = error;
-      ctx.logger.warn(
-        {
-          provider: id,
-          candidate: candidate.title.slice(0, 100),
-          err: error instanceof Error ? error.message : String(error),
-        },
-        "debrid resolve failed",
-      );
     }
   }
   throw lastError instanceof Error ? lastError : new Error("All debrid providers failed");
@@ -142,6 +232,22 @@ export interface WebUnrestrictContext {
  * configured debrid service that supports it. This is what lets debrid-only
  * users stream premium file hosts without a hoster account.
  */
+/** Remember recently failed provider→host combinations so a working account is tried first. */
+const hosterFailures = createCache<boolean>({ max: 2_000, ttlMs: 5 * 60_000 });
+
+/** Test hook. */
+export function resetHosterDebridStateForTests(): void {
+  hosterFailures.clear();
+}
+
+function hostKey(link: string): string {
+  try {
+    return new URL(link).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 export async function unrestrictWithDebrid(
   link: string,
   config: Config,
@@ -154,10 +260,19 @@ export async function unrestrictWithDebrid(
   const order = preferred.length
     ? [...ids.filter((id) => preferred.includes(id)), ...ids.filter((id) => !preferred.includes(id))]
     : ids;
+  const host = hostKey(link);
+  if (host) {
+    // Within the same host, put accounts that recently failed to unlock it after ones that have
+    // not: the next link on that host avoids paying the same timeout twice.
+    const healthy = order.filter((id) => !hosterFailures.get(`${id}|${host}`));
+    const failing = order.filter((id) => hosterFailures.get(`${id}|${host}`));
+    order.splice(0, order.length, ...healthy, ...failing);
+  }
   for (const id of order) {
     const key = config.debrid[id];
     if (!key) continue;
     const debridCtx: DebridContext = { ...ctx, key };
+    const failureKey = host ? `${id}|${host}` : "";
     try {
       const resolved =
         id === "realdebrid"
@@ -171,8 +286,13 @@ export async function unrestrictWithDebrid(
                 : id === "premiumize"
                   ? await premiumizeWebLink(debridCtx, link)
                   : await webDownloadLink(debridCtx, link);
-      if (resolved?.url) return resolved;
+      if (resolved?.url) {
+        if (failureKey) hosterFailures.delete(failureKey);
+        return resolved;
+      }
+      if (failureKey) hosterFailures.set(failureKey, true);
     } catch (error) {
+      if (failureKey) hosterFailures.set(failureKey, true);
       ctx.logger.debug(
         {
           provider: id,
